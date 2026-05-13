@@ -17,6 +17,7 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <cstdlib>
 #include <memory>
 #include <optional>
 
@@ -154,13 +155,11 @@ private:
 
     for (auto It : llvm::enumerate(Parallel.getIVs())) {
       BlockArgument IV = It.value();
-      FailureOr<Value> Coordinate = emitDomainCoordinate(
+      Value Coordinate = emitDomainCoordinate(
           Parallel.getLoc(), IV.getType(), Context.Bounds, It.index(), *Parallel);
-      if (failed(Coordinate))
-        return failure();
-      bindValue(IV, *Coordinate);
+      bindValue(IV, Coordinate);
       Context.IVs.push_back(IV);
-      Context.Coordinates.push_back(*Coordinate);
+      Context.Coordinates.push_back(Coordinate);
     }
     Context.LaneIndex = Context.Coordinates.back();
 
@@ -184,17 +183,15 @@ private:
       return If.emitError("tilelift lower does not support affine.if with else "
                           "yet");
 
-    FailureOr<Value> Mask = emitMask(If.getLoc(), If.getIntegerSet(),
-                                     If.getOperands(), *If);
-    if (failed(Mask))
-      return failure();
+    Value Mask =
+        emitMask(If.getLoc(), If.getIntegerSet(), If.getOperands(), *If);
 
     std::optional<Value> SavedMask = CurrentMask;
     if (SavedMask) {
       CurrentMask =
-          Builder.create<arith::AndIOp>(If.getLoc(), *SavedMask, *Mask);
+          Builder.create<arith::AndIOp>(If.getLoc(), *SavedMask, Mask);
     } else {
-      CurrentMask = *Mask;
+      CurrentMask = Mask;
     }
 
     if (failed(executeRegion(If.getThenRegion())))
@@ -265,19 +262,13 @@ private:
       return Load.emitError(
           "tilelift lower does not support masked affine.load yet");
 
-    FailureOr<Value> Ptr =
-        emitTilePointer(Load.getLoc(), Load.getMemref(), Load.getMap(),
-                        Load.getIndices(), Load.getType(), *Load);
-    if (failed(Ptr))
-      return failure();
+    Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemref(), Load.getMap(),
+                                Load.getIndices(), Load.getType(), *Load);
 
-    FailureOr<Type> ResultTy =
-        tileValueTypeForPointer((*Ptr).getType(), Load.getType(), *Load);
-    if (failed(ResultTy))
-      return failure();
+    Type ResultTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
 
     auto TileLoad = Builder.create<tile::LoadOp>(
-        Load.getLoc(), *ResultTy, *Ptr, Value(), Value(),
+        Load.getLoc(), ResultTy, Ptr, Value(), Value(),
         tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
     bindValue(Load.getResult(), TileLoad.getResult());
     return success();
@@ -288,27 +279,17 @@ private:
       return Store.emitError("tilelift lower requires affine.store in a thread "
                              "context");
 
-    FailureOr<Value> Ptr =
-        emitTilePointer(Store.getLoc(), Store.getMemref(), Store.getMap(),
-                        Store.getIndices(),
-                        Store.getMemRefType().getElementType(), *Store);
-    if (failed(Ptr))
-      return failure();
+    Value Ptr = emitTilePointer(Store.getLoc(), Store.getMemref(), Store.getMap(),
+                                Store.getIndices(),
+                                Store.getMemRefType().getElementType(), *Store);
 
-    FailureOr<Value> Stored = materializeOperand(Store.getValue(), *Store);
-    if (failed(Stored))
-      return failure();
+    Value Stored = materializeOperand(Store.getValue(), *Store);
 
-    FailureOr<Type> ExpectedTy = tileValueTypeForPointer(
-        (*Ptr).getType(), Store.getMemRefType().getElementType(), *Store);
-    if (failed(ExpectedTy))
-      return failure();
-    FailureOr<Value> Coerced =
-        coerceValueToType(Store.getLoc(), *Stored, *ExpectedTy, *Store);
-    if (failed(Coerced))
-      return failure();
+    Type ExpectedTy = tileValueTypeForPointer(
+        Ptr.getType(), Store.getMemRefType().getElementType(), *Store);
+    Value Coerced = coerceValueToType(Store.getLoc(), Stored, ExpectedTy, *Store);
 
-    Builder.create<tile::StoreOp>(Store.getLoc(), *Ptr, *Coerced,
+    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Coerced,
                                   CurrentMask.value_or(Value()),
                                   tile::CacheModifier::NONE,
                                   tile::EvictionPolicy::NORMAL);
@@ -348,26 +329,20 @@ private:
     std::optional<SmallVector<int64_t, 4>> TargetShape;
 
     for (Value Operand : Op.getOperands()) {
-      FailureOr<Value> Materialized = materializeOperand(Operand, Op);
-      if (failed(Materialized))
-        return failure();
+      Value Materialized = materializeOperand(Operand, Op);
       if (std::optional<ArrayRef<int64_t>> Shape =
-              rankedShape((*Materialized).getType())) {
+              rankedShape(Materialized.getType())) {
         if (!TargetShape)
           TargetShape = SmallVector<int64_t, 4>(Shape->begin(), Shape->end());
         else if (!llvm::equal(*TargetShape, *Shape))
           return Op.emitError("tilelift lower found mismatched tile shapes");
       }
-      Operands.push_back(*Materialized);
+      Operands.push_back(Materialized);
     }
 
     if (TargetShape) {
       for (Value &Operand : Operands) {
-        FailureOr<Value> Coerced =
-            coerceToShape(Op.getLoc(), Operand, *TargetShape, Op);
-        if (failed(Coerced))
-          return failure();
-        Operand = *Coerced;
+        Operand = coerceToShape(Op.getLoc(), Operand, *TargetShape, Op);
       }
     }
 
@@ -391,7 +366,12 @@ private:
     return success();
   }
 
-  FailureOr<Value> materializeOperand(Value Old, Operation &ErrorOp) {
+  [[noreturn]] void fail(Operation &Op, StringRef Message) {
+    Op.emitError() << Message;
+    std::exit(1);
+  }
+
+  Value materializeOperand(Value Old, Operation &ErrorOp) {
     auto It = ValueMap.find(Old);
     if (It != ValueMap.end())
       return It->second;
@@ -399,7 +379,7 @@ private:
     if (!isDefinedInCurrentThreadContext(Old))
       return Old;
 
-    return ErrorOp.emitError("tilelift lower missing lifted value for operand");
+    fail(ErrorOp, "tilelift lower missing lifted value for operand");
   }
 
   bool isDefinedInCurrentThreadContext(Value Value) const {
@@ -412,75 +392,59 @@ private:
     return Def && Scope->isAncestor(Def);
   }
 
-  FailureOr<Value> coerceToShape(Location Loc, Value Input,
-                                 ArrayRef<int64_t> Shape,
-                                 Operation &ErrorOp) {
+  Value coerceToShape(Location Loc, Value Input, ArrayRef<int64_t> Shape,
+                      Operation &ErrorOp) {
     if (auto TensorTy = dyn_cast<RankedTensorType>(Input.getType())) {
       if (llvm::equal(TensorTy.getShape(), Shape))
         return Input;
-      return ErrorOp.emitError("tilelift lower cannot reshape tile operand yet");
+      fail(ErrorOp, "tilelift lower cannot reshape tile operand yet");
     }
 
     if (isa<ShapedType>(Input.getType()))
-      return ErrorOp.emitError("tilelift lower can only splat scalar values");
+      fail(ErrorOp, "tilelift lower can only splat scalar values");
 
     Type ResultTy = RankedTensorType::get(Shape, Input.getType());
     return Builder.create<tile::SplatOp>(Loc, ResultTy, Input).getResult();
   }
 
-  FailureOr<Value> coerceValueToType(Location Loc, Value Input, Type TargetTy,
-                                     Operation &ErrorOp) {
+  Value coerceValueToType(Location Loc, Value Input, Type TargetTy,
+                          Operation &ErrorOp) {
     if (Input.getType() == TargetTy)
       return Input;
     if (auto TargetTensor = dyn_cast<RankedTensorType>(TargetTy))
       return coerceToShape(Loc, Input, TargetTensor.getShape(), ErrorOp);
-    return ErrorOp.emitError("tilelift lower cannot coerce value to target "
-                             "type");
+    fail(ErrorOp, "tilelift lower cannot coerce value to target type");
   }
 
-  LogicalResult coerceBinaryOperands(Location Loc, Value &Lhs, Value &Rhs,
-                                     Operation &ErrorOp) {
+  void coerceBinaryOperands(Location Loc, Value &Lhs, Value &Rhs,
+                            Operation &ErrorOp) {
     std::optional<ArrayRef<int64_t>> LhsShape = rankedShape(Lhs.getType());
     std::optional<ArrayRef<int64_t>> RhsShape = rankedShape(Rhs.getType());
     if (!LhsShape && !RhsShape)
-      return success();
+      return;
     if (LhsShape && RhsShape) {
       if (llvm::equal(*LhsShape, *RhsShape))
-        return success();
-      return ErrorOp.emitError("tilelift lower found mismatched tile shapes");
+        return;
+      fail(ErrorOp, "tilelift lower found mismatched tile shapes");
     }
 
     ArrayRef<int64_t> Shape = LhsShape ? *LhsShape : *RhsShape;
-    if (!LhsShape) {
-      FailureOr<Value> Coerced = coerceToShape(Loc, Lhs, Shape, ErrorOp);
-      if (failed(Coerced))
-        return failure();
-      Lhs = *Coerced;
-    }
-    if (!RhsShape) {
-      FailureOr<Value> Coerced = coerceToShape(Loc, Rhs, Shape, ErrorOp);
-      if (failed(Coerced))
-        return failure();
-      Rhs = *Coerced;
-    }
-    return success();
+    if (!LhsShape)
+      Lhs = coerceToShape(Loc, Lhs, Shape, ErrorOp);
+    if (!RhsShape)
+      Rhs = coerceToShape(Loc, Rhs, Shape, ErrorOp);
   }
 
-  FailureOr<Value> emitMask(Location Loc, IntegerSet Set, ValueRange Operands,
-                            Operation &ErrorOp) {
+  Value emitMask(Location Loc, IntegerSet Set, ValueRange Operands,
+                 Operation &ErrorOp) {
     SmallVector<Value, 4> Inputs;
     SmallVector<int64_t, 4> Shape = currentThreadShape();
     Type MaskTy = RankedTensorType::get(Shape, Builder.getI1Type());
     Type IndexTensorTy = RankedTensorType::get(Shape, Builder.getIndexType());
     for (Value Operand : Operands) {
-      FailureOr<Value> Materialized = materializeOperand(Operand, ErrorOp);
-      if (failed(Materialized))
-        return failure();
-      FailureOr<Value> Coerced =
-          coerceValueToType(Loc, *Materialized, IndexTensorTy, ErrorOp);
-      if (failed(Coerced))
-        return failure();
-      Inputs.push_back(*Coerced);
+      Value Materialized = materializeOperand(Operand, ErrorOp);
+      Inputs.push_back(coerceValueToType(Loc, Materialized, IndexTensorTy,
+                                         ErrorOp));
     }
     return Builder
         .create<tile::MaskOp>(Loc, MaskTy, Builder.getStringAttr(integerSetText(Set)),
@@ -488,43 +452,35 @@ private:
         .getResult();
   }
 
-  FailureOr<Value> emitAffineExpr(Location Loc, AffineExpr Expr,
-                                  ValueRange MapOperands, unsigned NumDims,
-                                  Operation &ErrorOp) {
+  Value emitAffineExpr(Location Loc, AffineExpr Expr, ValueRange MapOperands,
+                       unsigned NumDims, Operation &ErrorOp) {
     if (auto Constant = Expr.dyn_cast<AffineConstantExpr>())
       return Builder.create<arith::ConstantIndexOp>(Loc, Constant.getValue())
           .getResult();
 
     if (auto Dim = Expr.dyn_cast<AffineDimExpr>()) {
       if (Dim.getPosition() >= NumDims || Dim.getPosition() >= MapOperands.size())
-        return ErrorOp.emitError("tilelift lower affine dim out of range");
+        fail(ErrorOp, "tilelift lower affine dim out of range");
       return materializeOperand(MapOperands[Dim.getPosition()], ErrorOp);
     }
 
     if (auto Symbol = Expr.dyn_cast<AffineSymbolExpr>()) {
       unsigned OperandIndex = NumDims + Symbol.getPosition();
       if (OperandIndex >= MapOperands.size())
-        return ErrorOp.emitError("tilelift lower affine symbol out of range");
+        fail(ErrorOp, "tilelift lower affine symbol out of range");
       return materializeOperand(MapOperands[OperandIndex], ErrorOp);
     }
 
     auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>();
     if (!Binary)
-      return ErrorOp.emitError("tilelift lower unsupported affine expression");
+      fail(ErrorOp, "tilelift lower unsupported affine expression");
 
-    FailureOr<Value> Lhs =
+    Value LhsValue =
         emitAffineExpr(Loc, Binary.getLHS(), MapOperands, NumDims, ErrorOp);
-    if (failed(Lhs))
-      return failure();
-    FailureOr<Value> Rhs =
+    Value RhsValue =
         emitAffineExpr(Loc, Binary.getRHS(), MapOperands, NumDims, ErrorOp);
-    if (failed(Rhs))
-      return failure();
 
-    Value LhsValue = *Lhs;
-    Value RhsValue = *Rhs;
-    if (failed(coerceBinaryOperands(Loc, LhsValue, RhsValue, ErrorOp)))
-      return failure();
+    coerceBinaryOperands(Loc, LhsValue, RhsValue, ErrorOp);
 
     switch (Expr.getKind()) {
     case AffineExprKind::Add:
@@ -536,34 +492,28 @@ private:
     case AffineExprKind::Mod:
       return Builder.create<arith::RemSIOp>(Loc, LhsValue, RhsValue).getResult();
     case AffineExprKind::CeilDiv:
-      return ErrorOp.emitError("tilelift lower does not support affine ceildiv "
-                               "yet");
+      fail(ErrorOp, "tilelift lower does not support affine ceildiv yet");
     default:
-      return ErrorOp.emitError("tilelift lower unsupported affine binary op");
+      fail(ErrorOp, "tilelift lower unsupported affine binary op");
     }
   }
 
-  FailureOr<SmallVector<Value, 4>>
-  emitAffineIndices(Location Loc, AffineMap Map, ValueRange MapOperands,
-                    Operation &ErrorOp) {
+  SmallVector<Value, 4> emitAffineIndices(Location Loc, AffineMap Map,
+                                          ValueRange MapOperands,
+                                          Operation &ErrorOp) {
     SmallVector<Value, 4> Indices;
     for (AffineExpr Expr : Map.getResults()) {
-      FailureOr<Value> Index =
-          emitAffineExpr(Loc, Expr, MapOperands, Map.getNumDims(), ErrorOp);
-      if (failed(Index))
-        return failure();
-      Indices.push_back(*Index);
+      Indices.push_back(
+          emitAffineExpr(Loc, Expr, MapOperands, Map.getNumDims(), ErrorOp));
     }
     return Indices;
   }
 
-  FailureOr<Value> emitElementOffset(Location Loc, Value MemRef,
-                                     ArrayRef<Value> Indices,
-                                     Operation &ErrorOp) {
+  Value emitElementOffset(Location Loc, Value MemRef, ArrayRef<Value> Indices,
+                          Operation &ErrorOp) {
     auto MemRefTy = dyn_cast<MemRefType>(MemRef.getType());
     if (!MemRefTy)
-      return ErrorOp.emitError("tilelift lower requires memref base for memory "
-                               "access");
+      fail(ErrorOp, "tilelift lower requires memref base for memory access");
 
     SmallVector<Value, 4> FullIndices(Indices.begin(), Indices.end());
     if (static_cast<int64_t>(FullIndices.size()) < MemRefTy.getRank()) {
@@ -576,7 +526,7 @@ private:
     }
 
     if (MemRefTy.getRank() != static_cast<int64_t>(FullIndices.size()))
-      return ErrorOp.emitError("tilelift lower memory access rank mismatch");
+      fail(ErrorOp, "tilelift lower memory access rank mismatch");
 
     if (FullIndices.empty())
       return Builder.create<arith::ConstantIndexOp>(Loc, 0).getResult();
@@ -588,87 +538,70 @@ private:
       if (Stride != 1) {
         Value StrideValue =
             Builder.create<arith::ConstantIndexOp>(Loc, Stride).getResult();
-        if (failed(coerceBinaryOperands(Loc, Term, StrideValue, ErrorOp)))
-          return failure();
+        coerceBinaryOperands(Loc, Term, StrideValue, ErrorOp);
         Term = Builder.create<arith::MulIOp>(Loc, Term, StrideValue).getResult();
       }
 
       if (!Offset) {
         Offset = Term;
       } else {
-        if (failed(coerceBinaryOperands(Loc, Term, Offset, ErrorOp)))
-          return failure();
+        coerceBinaryOperands(Loc, Term, Offset, ErrorOp);
         Offset = Builder.create<arith::AddIOp>(Loc, Term, Offset).getResult();
       }
 
       int64_t Size = MemRefTy.getDimSize(Dim);
       if (ShapedType::isDynamic(Size) && Dim != 0)
-        return ErrorOp.emitError("tilelift lower only supports static trailing "
-                                 "memref dimensions for offsets");
+        fail(ErrorOp,
+             "tilelift lower only supports static trailing memref dimensions "
+             "for offsets");
       if (!ShapedType::isDynamic(Size))
         Stride *= Size;
     }
     return Offset;
   }
 
-  FailureOr<Value> emitTilePointer(Location Loc, Value MemRef, AffineMap Map,
-                                   ValueRange MapOperands, Type ElementTy,
-                                   Operation &ErrorOp) {
-    FailureOr<SmallVector<Value, 4>> Indices =
+  Value emitTilePointer(Location Loc, Value MemRef, AffineMap Map,
+                        ValueRange MapOperands, Type ElementTy,
+                        Operation &ErrorOp) {
+    SmallVector<Value, 4> Indices =
         emitAffineIndices(Loc, Map, MapOperands, ErrorOp);
-    if (failed(Indices))
-      return failure();
+    Value Offset = emitElementOffset(Loc, MemRef, Indices, ErrorOp);
 
-    FailureOr<Value> Offset =
-        emitElementOffset(Loc, MemRef, *Indices, ErrorOp);
-    if (failed(Offset))
-      return failure();
+    Value Base = materializeOperand(MemRef, ErrorOp);
+    if (!isa<tile::PointerType>(Base.getType()))
+      fail(ErrorOp, "tilelift lower requires memref base to map to tt.ptr");
 
-    FailureOr<Value> Base = materializeOperand(MemRef, ErrorOp);
-    if (failed(Base))
-      return failure();
-    if (!isa<tile::PointerType>((*Base).getType()))
-      return ErrorOp.emitError("tilelift lower requires memref base to map to "
-                               "tt.ptr");
-
-    FailureOr<Type> PtrTy =
-        tilePointerTypeForOffset((*Offset).getType(), ElementTy, ErrorOp);
-    if (failed(PtrTy))
-      return failure();
-    return Builder.create<tile::AddPtrOp>(Loc, *PtrTy, *Base, *Offset)
-        .getResult();
+    Type PtrTy = tilePointerTypeForOffset(Offset.getType(), ElementTy, ErrorOp);
+    return Builder.create<tile::AddPtrOp>(Loc, PtrTy, Base, Offset).getResult();
   }
 
-  FailureOr<Type> tilePointerTypeForOffset(Type OffsetTy, Type ElementTy,
-                                           Operation &ErrorOp) {
+  Type tilePointerTypeForOffset(Type OffsetTy, Type ElementTy,
+                                Operation &ErrorOp) {
     Type PtrTy = tile::PointerType::get(Func.getContext(), ElementTy);
     if (auto Tensor = dyn_cast<RankedTensorType>(OffsetTy))
       return RankedTensorType::get(Tensor.getShape(), PtrTy);
     if (OffsetTy.isIndex() || isa<IntegerType>(OffsetTy))
       return PtrTy;
-    return ErrorOp.emitError("tilelift lower requires integer/index offset");
+    fail(ErrorOp, "tilelift lower requires integer/index offset");
   }
 
-  FailureOr<Type> tileValueTypeForPointer(Type PtrTy, Type ElementTy,
-                                          Operation &ErrorOp) {
+  Type tileValueTypeForPointer(Type PtrTy, Type ElementTy, Operation &ErrorOp) {
     if (auto Tensor = dyn_cast<RankedTensorType>(PtrTy))
       return RankedTensorType::get(Tensor.getShape(), ElementTy);
     if (isa<tile::PointerType>(PtrTy))
       return ElementTy;
-    return ErrorOp.emitError("tilelift lower requires tile pointer type");
+    fail(ErrorOp, "tilelift lower requires tile pointer type");
   }
 
-  FailureOr<Value>
-  emitDomainCoordinate(Location Loc, Type ElementTy,
-                       ArrayRef<std::pair<int64_t, int64_t>> Bounds,
-                       unsigned Axis, Operation &ErrorOp) {
+  Value emitDomainCoordinate(Location Loc, Type ElementTy,
+                             ArrayRef<std::pair<int64_t, int64_t>> Bounds,
+                             unsigned Axis, Operation &ErrorOp) {
     if (Axis >= Bounds.size())
-      return ErrorOp.emitError("tilelift lower domain axis out of bounds");
+      fail(ErrorOp, "tilelift lower domain axis out of bounds");
 
     auto [Lower, Upper] = Bounds[Axis];
     if (Upper <= Lower)
-      return ErrorOp.emitError(
-          "tilelift lower requires positive affine.parallel bounds");
+      fail(ErrorOp, "tilelift lower requires positive affine.parallel bounds");
 
     Type RangeTy = RankedTensorType::get({Upper - Lower}, ElementTy);
     Value Range = Builder.create<tile::MakeRangeOp>(
@@ -682,8 +615,7 @@ private:
     Shape.reserve(Bounds.size());
     for (auto [DimLower, DimUpper] : Bounds) {
       if (DimUpper <= DimLower)
-        return ErrorOp.emitError(
-            "tilelift lower requires positive affine.parallel bounds");
+        fail(ErrorOp, "tilelift lower requires positive affine.parallel bounds");
       Shape.push_back(DimUpper - DimLower);
     }
 
