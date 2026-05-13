@@ -134,7 +134,7 @@ private:
         .Case<affine::AffineApplyOp>(
             [&](auto Apply) { return executeUnsupported(Apply); })
         .Case<scf::ForOp>([&](auto For) { return executeUnsupported(For); })
-        .Case<scf::IfOp>([&](auto If) { return executeUnsupported(If); })
+        .Case<scf::IfOp>([&](auto If) { return executeScfIf(If); })
         .Case<scf::ParallelOp>(
             [&](auto Parallel) { return executeUnsupported(Parallel); })
         .Case<scf::WhileOp>(
@@ -239,8 +239,7 @@ private:
             [&](auto Alloc) { return executeUnsupported(Alloc); })
         .Case<memref::CastOp>(
             [&](auto Cast) { return executeUnsupported(Cast); })
-        .Case<func::CallOp>(
-            [&](auto Call) { return executeUnsupported(Call); })
+        .Case<func::CallOp>([&](auto Call) { return executeCall(Call); })
         .Default([&](Operation *Leaf) {
           if (isa<tile::TileDialect>(Leaf->getDialect()))
             return success();
@@ -294,6 +293,45 @@ private:
     return success();
   }
 
+  LogicalResult executeScfIf(scf::IfOp If) {
+    if (ContextStack.empty())
+      return If.emitError("tilelift lower requires scf.if in a thread context");
+    if (If.getNumResults() != 1 || If.getThenRegion().empty() ||
+        If.getElseRegion().empty())
+      return executeUnsupported(If);
+    if (!If.getThenRegion().hasOneBlock() || !If.getElseRegion().hasOneBlock())
+      return executeUnsupported(If);
+
+    auto ThenYield =
+        dyn_cast<scf::YieldOp>(If.getThenRegion().front().getTerminator());
+    auto ElseYield =
+        dyn_cast<scf::YieldOp>(If.getElseRegion().front().getTerminator());
+    if (!ThenYield || !ElseYield || ThenYield.getNumOperands() != 1 ||
+        ElseYield.getNumOperands() != 1)
+      return executeUnsupported(If);
+
+    if (failed(executeRegion(If.getThenRegion())))
+      return failure();
+    Value ThenValue = materializeOperand(ThenYield.getOperand(0), *If);
+
+    if (failed(executeRegion(If.getElseRegion())))
+      return failure();
+    Value ElseValue = materializeOperand(ElseYield.getOperand(0), *If);
+
+    Value Condition = materializeOperand(If.getCondition(), *If);
+    coerceBinaryOperands(If.getLoc(), ThenValue, ElseValue, *If);
+    if (auto Shape = rankedShape(ThenValue.getType()))
+      Condition = coerceToShape(If.getLoc(), Condition, *Shape, *If);
+
+    Value Result = Builder.create<arith::SelectOp>(
+        If.getLoc(), Condition, ThenValue, ElseValue);
+    bindValue(If.getResult(0), Result);
+
+    EraseRoots.push_back(If.getOperation());
+    EraseRootSet.insert(If.getOperation());
+    return success();
+  }
+
   LogicalResult executePointwise(Operation &Op) {
     LogicalResult Supported = llvm::TypeSwitch<Operation *, LogicalResult>(&Op)
         .Case<arith::ConstantOp, arith::IndexCastOp, arith::ExtFOp,
@@ -308,7 +346,8 @@ private:
               arith::ShRSIOp, arith::ShRUIOp, arith::NegFOp,
               arith::CmpIOp, arith::CmpFOp, arith::SelectOp, math::PowFOp,
               math::AbsFOp, math::ExpOp, math::SqrtOp, math::LogOp,
-              math::SinOp, math::CosOp, math::RoundEvenOp>([](auto) {
+              math::SinOp, math::CosOp, math::TanhOp,
+              math::RoundEvenOp>([](auto) {
               return success();
             })
         .Default([&](Operation *Unsupported) {
@@ -361,6 +400,41 @@ private:
 
     for (auto It : llvm::zip_equal(Op.getResults(), NewOp->getResults()))
       bindValue(std::get<0>(It), std::get<1>(It));
+    return success();
+  }
+
+  LogicalResult executeCall(func::CallOp Call) {
+    StringRef Callee = Call.getCallee();
+    if (Callee == "__nv_fmaxf")
+      return executeBinaryCall<arith::MaximumFOp>(Call);
+    if (Callee == "__nv_fminf")
+      return executeBinaryCall<arith::MinimumFOp>(Call);
+    if (Callee == "__nv_tanhf")
+      return executeUnaryCall<math::TanhOp>(Call);
+    return executeUnsupported(Call);
+  }
+
+  template <typename OpTy>
+  LogicalResult executeBinaryCall(func::CallOp Call) {
+    if (Call.getNumOperands() != 2 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    Value Lhs = materializeOperand(Call.getOperand(0), *Call);
+    Value Rhs = materializeOperand(Call.getOperand(1), *Call);
+    coerceBinaryOperands(Call.getLoc(), Lhs, Rhs, *Call);
+    Value Result = Builder.create<OpTy>(Call.getLoc(), Lhs, Rhs).getResult();
+    bindValue(Call.getResult(0), Result);
+    return success();
+  }
+
+  template <typename OpTy>
+  LogicalResult executeUnaryCall(func::CallOp Call) {
+    if (Call.getNumOperands() != 1 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    Value Input = materializeOperand(Call.getOperand(0), *Call);
+    Value Result = Builder.create<OpTy>(Call.getLoc(), Input).getResult();
+    bindValue(Call.getResult(0), Result);
     return success();
   }
 
