@@ -3,6 +3,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Pass/PassRegistry.h"
 #include "polygeist/Passes/Passes.h"
 
 #include <memory>
@@ -32,8 +33,23 @@ std::unique_ptr<Pass> createTileLiftLowerToTileIRPass() {
   return std::make_unique<TileLiftLowerToTileIRPass>();
 }
 
+void registerTileLiftPasses() {
+  static bool Registered = false;
+  if (Registered)
+    return;
+  Registered = true;
+
+  registerPass([] { return createTileExtractBlockPass(); });
+  registerPass([] { return createTileLiftLiftReductionsPass(); });
+  registerPass([] { return createTileLiftLowerToTileIRPass(); });
+  PassPipelineRegistration<> Pipeline(
+      "tilelift-pipeline", "Run the TileLift pipeline",
+      [](OpPassManager &PM) { addTileLiftPipeline(PM); });
+}
+
 void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createTileExtractBlockPass());
+  PM.addPass(createTileLiftLiftReductionsPass());
   PM.addPass(polygeist::createCPUifyPass(CPUifyMethod));
   PM.addPass(createTileLiftLowerToTileIRPass());
 }

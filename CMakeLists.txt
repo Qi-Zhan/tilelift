@@ -65,6 +65,7 @@ add_public_tablegen_target(TileLiftOpsIncGen)
 add_mlir_library(TileLiftIR
   lib/TileIR.cpp
   lib/TileExtractBlockPass.cpp
+  lib/LiftReductionsPass.cpp
   lib/Passes.cpp
 
   DEPENDS
@@ -108,4 +109,19 @@ target_link_libraries(tilelift-opt PRIVATE
 add_custom_target(tilelift
   DEPENDS tilelift-opt
   COMMENT "TileLift skeleton target"
+)
+
+find_program(TILELIFT_FILECHECK FileCheck
+  HINTS "${LLVM_TOOLS_BINARY_DIR}" "${POLYGEIST_BUILD_DIR}/bin")
+
+configure_lit_site_cfg(
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/lit.site.cfg.py.in
+  ${CMAKE_CURRENT_BINARY_DIR}/tests/lit.site.cfg.py
+  MAIN_CONFIG
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/lit.cfg.py
+)
+
+add_lit_testsuite(check-tilelift "Running TileLift regression tests"
+  ${CMAKE_CURRENT_BINARY_DIR}/tests
+  DEPENDS tilelift-opt
 )

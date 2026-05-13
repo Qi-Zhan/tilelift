@@ -73,7 +73,7 @@ static tile::ProgramDim blockProgramDim(unsigned Index, Operation &ErrorOp) {
   case 2:
     return tile::ProgramDim::Z;
   default:
-    ErrorOp.emitError("tile-extract-block only supports x/y/z block ids");
+    ErrorOp.emitError("tilelift-extract-block only supports x/y/z block ids");
     std::exit(1);
   }
 }
@@ -185,7 +185,7 @@ cloneBlockProgram(func::FuncOp Func, Operation &BlockOp, SymbolTable &Symbols) {
       BlockId = Builder.create<arith::IndexCastOp>(
           Func.getLoc(), Builder.getIndexType(), ProgramId);
     else if (It.value().getType() != ProgramId.getType()) {
-      BlockOp.emitError("tile-extract-block unsupported block id type");
+      BlockOp.emitError("tilelift-extract-block unsupported block id type");
       std::exit(1);
     }
     BlockId.setLoc(NameLoc::get(
@@ -235,7 +235,7 @@ class TileExtractBlockPass
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileExtractBlockPass)
 
-  StringRef getArgument() const final { return "tile-extract-block"; }
+  StringRef getArgument() const final { return "tilelift-extract-block"; }
 
   StringRef getDescription() const final {
     return "Extract a single CUDA block program from Polygeist GPU noop MLIR.";
@@ -271,7 +271,7 @@ public:
     }
 
     if (!Extracted) {
-      Module.emitError("tile-extract-block found no gpu_kernel.block noop");
+      Module.emitError("tilelift-extract-block found no gpu_kernel.block noop");
       signalPassFailure();
     }
   }

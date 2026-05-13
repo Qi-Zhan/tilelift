@@ -17,8 +17,10 @@
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/IR/MLIRContext.h"
 #include "mlir/IR/OwningOpRef.h"
+#include "mlir/IR/AsmState.h"
 #include "mlir/Parser/Parser.h"
 #include "mlir/Pass/PassManager.h"
+#include "mlir/Pass/PassRegistry.h"
 #include "mlir/Support/FileUtilities.h"
 #include "polygeist/Dialect.h"
 #include "llvm/Support/CommandLine.h"
@@ -60,6 +62,10 @@ static llvm::cl::opt<bool> DebugPrintIR(
 
 int main(int Argc, char **Argv) {
   llvm::InitLLVM Init(Argc, Argv);
+  tile_lift::registerTileLiftPasses();
+  registerPassManagerCLOptions();
+  registerAsmPrinterCLOptions();
+  PassPipelineCLParser PassPipeline("", "Compiler passes to run", "p");
   llvm::cl::ParseCommandLineOptions(Argc, Argv, "tilelift tool\n");
 
   DialectRegistry Registry;
@@ -131,6 +137,16 @@ int main(int Argc, char **Argv) {
   }
   if (RunTileLift)
     tile_lift::addTileLiftPipeline(PM);
+  if (PassPipeline.hasAnyOccurrences()) {
+    auto ErrorHandler = [&](const Twine &Message) {
+      emitError(UnknownLoc::get(&Context)) << Message;
+      return failure();
+    };
+    if (failed(PassPipeline.addToPipeline(PM, ErrorHandler)))
+      return 1;
+  }
+  if (failed(applyPassManagerCLOptions(PM)))
+    return 1;
 
   if (failed(PM.run(Module.get()))) {
     llvm::errs() << "pass pipeline failed\n";

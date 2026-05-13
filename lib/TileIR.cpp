@@ -208,6 +208,59 @@ LogicalResult SelectOp::verify() {
   return success();
 }
 
+static LogicalResult verifyScalarReduce(Operation *Op, OperandRange Operands,
+                                        ResultRange Results, Region &Combiner,
+                                        StringRef Mode) {
+  if (Operands.empty())
+    return Op->emitOpError("requires at least one source");
+  if (Operands.size() != Results.size())
+    return Op->emitOpError("requires the same number of sources and results");
+  if (Mode.empty())
+    return Op->emitOpError("requires a non-empty shuffle mode");
+  if (!Combiner.hasOneBlock())
+    return Op->emitOpError("requires a single-block combiner region");
+
+  for (auto It : llvm::enumerate(Operands)) {
+    Type SrcTy = It.value().getType();
+    Type ResultTy = Results[It.index()].getType();
+    if (SrcTy != ResultTy)
+      return Op->emitOpError("source and result types must match");
+    if (!isScalarType(SrcTy))
+      return Op->emitOpError("sources and results must be scalar SPMD values");
+  }
+
+  Block &Body = Combiner.front();
+  if (Body.getNumArguments() != Operands.size() * 2)
+    return Op->emitOpError("combiner must take two values per source");
+  for (auto It : llvm::enumerate(Operands)) {
+    Type SrcTy = It.value().getType();
+    if (Body.getArgument(It.index()).getType() != SrcTy ||
+        Body.getArgument(It.index() + Operands.size()).getType() != SrcTy)
+      return Op->emitOpError("combiner argument types must match sources");
+  }
+
+  auto Return = dyn_cast<ReduceReturnOp>(Body.getTerminator());
+  if (!Return)
+    return Op->emitOpError("combiner must terminate with tt.reduce.return");
+  if (Return.getResult().size() != Results.size())
+    return Op->emitOpError("combiner return count must match results");
+  for (auto It : llvm::enumerate(Return.getResult())) {
+    if (It.value().getType() != Results[It.index()].getType())
+      return Op->emitOpError("combiner return types must match results");
+  }
+  return success();
+}
+
+LogicalResult WarpReduceOp::verify() {
+  return verifyScalarReduce(*this, getOperands(), getResults(), getCombiner(),
+                            getMode());
+}
+
+LogicalResult BlockReduceOp::verify() {
+  return verifyScalarReduce(*this, getOperands(), getResults(), getCombiner(),
+                            getMode());
+}
+
 } // namespace tile
 } // namespace tile_lift
 

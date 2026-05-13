@@ -13,7 +13,10 @@ class Pass;
 namespace tile_lift {
 
 std::unique_ptr<mlir::Pass> createTileExtractBlockPass();
+std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
+
+void registerTileLiftPasses();
 
 void addTileLiftPipeline(mlir::OpPassManager &PM,
                          llvm::StringRef CPUifyMethod = "distribute-mincut");

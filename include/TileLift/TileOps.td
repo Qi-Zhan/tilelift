@@ -365,8 +365,31 @@ def Tile_ReduceOp : Tile_Op<"reduce", [Pure]> {
   let assemblyFormat = "$srcs `axis` `=` $axis attr-dict-with-keyword $combiner `:` functional-type($srcs, results)";
 }
 
+def Tile_WarpReduceOp : Tile_Op<"warp.reduce", [Pure]> {
+  let summary = "SPMD warp-level reduction operation";
+  let arguments = (ins
+    Variadic<Tile_Type>:$srcs,
+    StrAttr:$mode
+  );
+  let regions = (region SizedRegion<1>:$combiner);
+  let results = (outs Variadic<Tile_Type>:$results);
+  let hasVerifier = 1;
+  let assemblyFormat = "$srcs `mode` `=` $mode attr-dict-with-keyword $combiner `:` functional-type($srcs, results)";
+}
+
+def Tile_BlockReduceOp : Tile_Op<"block.reduce", [Pure]> {
+  let summary = "SPMD block-level reduction operation";
+  let arguments = (ins
+    Variadic<Tile_Type>:$srcs,
+    StrAttr:$mode
+  );
+  let regions = (region SizedRegion<1>:$combiner);
+  let results = (outs Variadic<Tile_Type>:$results);
+  let hasVerifier = 1;
+  let assemblyFormat = "$srcs `mode` `=` $mode attr-dict-with-keyword $combiner `:` functional-type($srcs, results)";
+}
+
 def Tile_ReduceReturnOp : Tile_Op<"reduce.return", [
-    HasParent<"ReduceOp">,
     Pure,
     Terminator
   ]> {
