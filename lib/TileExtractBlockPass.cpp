@@ -1,0 +1,286 @@
+#include "TileLift/Passes.h"
+
+#include "TileLift/TileIR.h"
+
+#include "mlir/Dialect/Affine/IR/AffineOps.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Async/IR/Async.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/IR/Builders.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/IRMapping.h"
+#include "mlir/IR/SymbolTable.h"
+#include "mlir/Pass/Pass.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/StringRef.h"
+
+#include <cstdlib>
+#include <memory>
+
+using namespace mlir;
+
+namespace tile_lift {
+namespace {
+
+static bool isPolygeistNoop(Operation &Op, StringRef Type) {
+  if (Op.getName().getStringRef() != "polygeist.noop")
+    return false;
+  auto Attr = Op.getAttrOfType<StringAttr>("polygeist.noop_type");
+  return Attr && Attr.getValue() == Type;
+}
+
+static bool isAnyPolygeistNoop(Operation &Op) {
+  return Op.getName().getStringRef() == "polygeist.noop";
+}
+
+static Block *parallelBody(Operation &Op) {
+  if (auto Parallel = dyn_cast<affine::AffineParallelOp>(Op))
+    return Parallel.getBody();
+  if (auto Parallel = dyn_cast<scf::ParallelOp>(Op))
+    return Parallel.getBody();
+  return nullptr;
+}
+
+static void parallelIVs(Operation &Op, SmallVectorImpl<Value> &IVs) {
+  if (auto Parallel = dyn_cast<affine::AffineParallelOp>(Op)) {
+    IVs.append(Parallel.getIVs().begin(), Parallel.getIVs().end());
+    return;
+  }
+  if (auto Parallel = dyn_cast<scf::ParallelOp>(Op)) {
+    IVs.append(Parallel.getInductionVars().begin(),
+               Parallel.getInductionVars().end());
+    return;
+  }
+}
+
+static std::string blockAxisName(unsigned Index) {
+  if (Index < 3)
+    return std::string(1, "xyz"[Index]);
+  return std::to_string(Index);
+}
+
+static std::string blockArgumentName(unsigned Index) {
+  return "block_" + blockAxisName(Index);
+}
+
+static tile::ProgramDim blockProgramDim(unsigned Index, Operation &ErrorOp) {
+  switch (Index) {
+  case 0:
+    return tile::ProgramDim::X;
+  case 1:
+    return tile::ProgramDim::Y;
+  case 2:
+    return tile::ProgramDim::Z;
+  default:
+    ErrorOp.emitError("tile-extract-block only supports x/y/z block ids");
+    std::exit(1);
+  }
+}
+
+static bool hasDirectBlockNoop(Operation &Op) {
+  Block *Body = parallelBody(Op);
+  if (!Body)
+    return false;
+  for (Operation &Nested : Body->without_terminator()) {
+    if (isPolygeistNoop(Nested, "gpu_kernel.block"))
+      return true;
+  }
+  return false;
+}
+
+static Operation *findBlockParallel(func::FuncOp Func) {
+  Block &Entry = Func.getBody().front();
+  for (Operation &Op : Entry.without_terminator()) {
+    if (hasDirectBlockNoop(Op))
+      return &Op;
+  }
+  return nullptr;
+}
+
+static bool unwrapUnusedAsyncExecute(func::FuncOp Func) {
+  bool Changed = false;
+  SmallVector<async::ExecuteOp> AsyncOps;
+  Func.walk([&](async::ExecuteOp Execute) {
+    if (!Execute->use_empty())
+      return;
+    if (!Execute.getRegion().hasOneBlock())
+      return;
+    AsyncOps.push_back(Execute);
+  });
+
+  for (async::ExecuteOp Execute : AsyncOps) {
+    Block &Body = Execute.getRegion().front();
+    SmallVector<Operation *> ToMove;
+    for (Operation &Op : Body.without_terminator())
+      ToMove.push_back(&Op);
+    for (Operation *Op : ToMove)
+      Op->moveBefore(Execute);
+    Execute.erase();
+    Changed = true;
+  }
+  return Changed;
+}
+
+static void erasePolygeistNoops(func::FuncOp Func) {
+  SmallVector<Operation *> Noops;
+  Func.walk([&](Operation *Op) {
+    if (isAnyPolygeistNoop(*Op))
+      Noops.push_back(Op);
+  });
+  for (Operation *Op : Noops)
+    Op->erase();
+}
+
+static FailureOr<func::FuncOp>
+cloneBlockProgram(func::FuncOp Func, Operation &BlockOp, SymbolTable &Symbols) {
+  Block *BlockBody = parallelBody(BlockOp);
+  if (!BlockBody)
+    return failure();
+
+  SmallVector<Value> BlockIVs;
+  parallelIVs(BlockOp, BlockIVs);
+  if (BlockIVs.empty())
+    return Func.emitError("block parallel has no induction values");
+
+  MLIRContext *Ctx = Func.getContext();
+  SmallVector<Type> InputTypes;
+  InputTypes.append(Func.getFunctionType().getInputs().begin(),
+                    Func.getFunctionType().getInputs().end());
+
+  std::string BlockName = (Func.getName() + "_block").str();
+  if (Operation *Existing = Symbols.lookup(BlockName))
+    Existing->erase();
+
+  OpBuilder Builder(Func);
+  Builder.setInsertionPointAfter(Func);
+  auto BlockFunc = Builder.create<func::FuncOp>(
+      Func.getLoc(), BlockName, FunctionType::get(Ctx, InputTypes, {}));
+  for (NamedAttribute Attr : Func->getAttrs()) {
+    StringRef Name = Attr.getName().getValue();
+    if (Name == SymbolTable::getSymbolAttrName() || Name == "function_type")
+      continue;
+    BlockFunc->setAttr(Attr.getName(), Attr.getValue());
+  }
+  BlockFunc->setAttr("tile.extracted_block", UnitAttr::get(Ctx));
+  BlockFunc->setAttr("tile.source_func",
+                     SymbolRefAttr::get(Ctx, Func.getName()));
+  Block *Entry = BlockFunc.addEntryBlock();
+
+  IRMapping Mapping;
+  for (auto It : llvm::zip_equal(
+           Func.getArguments(),
+           Entry->getArguments().take_front(Func.getNumArguments())))
+    Mapping.map(std::get<0>(It), std::get<1>(It));
+
+  Builder.setInsertionPointToEnd(Entry);
+  for (auto It : llvm::enumerate(BlockIVs)) {
+    Value ProgramId =
+        Builder
+            .create<tile::GetProgramIdOp>(Func.getLoc(), Builder.getI32Type(),
+                                          blockProgramDim(It.index(), BlockOp))
+            .getResult();
+    Value BlockId = ProgramId;
+    if (It.value().getType().isIndex())
+      BlockId = Builder.create<arith::IndexCastOp>(
+          Func.getLoc(), Builder.getIndexType(), ProgramId);
+    else if (It.value().getType() != ProgramId.getType()) {
+      BlockOp.emitError("tile-extract-block unsupported block id type");
+      std::exit(1);
+    }
+    BlockId.setLoc(NameLoc::get(
+        StringAttr::get(Ctx, blockArgumentName(It.index())), BlockId.getLoc()));
+    Mapping.map(It.value(), BlockId);
+  }
+
+  Block &OriginalEntry = Func.getBody().front();
+  for (Operation &Op : OriginalEntry.without_terminator()) {
+    if (&Op == &BlockOp)
+      break;
+    Builder.clone(Op, Mapping);
+  }
+  for (Operation &Op : BlockBody->without_terminator()) {
+    if (isPolygeistNoop(Op, "gpu_kernel.block"))
+      continue;
+    Builder.clone(Op, Mapping);
+  }
+  Builder.create<func::ReturnOp>(Func.getLoc());
+
+  erasePolygeistNoops(BlockFunc);
+  return BlockFunc;
+}
+
+static void replaceBlockProgramWithCall(func::FuncOp Func, Operation &BlockOp,
+                                        func::FuncOp BlockFunc) {
+  Block *BlockBody = parallelBody(BlockOp);
+
+  SmallVector<Value> CallArgs;
+  CallArgs.append(Func.getArguments().begin(), Func.getArguments().end());
+
+  Operation *Terminator = BlockBody->getTerminator();
+  SmallVector<Operation *> ToErase;
+  for (Operation &Op : BlockBody->without_terminator())
+    ToErase.push_back(&Op);
+
+  OpBuilder Builder(Terminator);
+  Builder.create<func::CallOp>(BlockOp.getLoc(), BlockFunc.getName(),
+                               TypeRange(), CallArgs);
+
+  for (Operation *Op : llvm::reverse(ToErase))
+    Op->erase();
+}
+
+class TileExtractBlockPass
+    : public PassWrapper<TileExtractBlockPass, OperationPass<ModuleOp>> {
+public:
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileExtractBlockPass)
+
+  StringRef getArgument() const final { return "tile-extract-block"; }
+
+  StringRef getDescription() const final {
+    return "Extract a single CUDA block program from Polygeist GPU noop MLIR.";
+  }
+
+  void getDependentDialects(DialectRegistry &Registry) const override {
+    Registry.insert<affine::AffineDialect, arith::ArithDialect,
+                    async::AsyncDialect,
+                    func::FuncDialect, scf::SCFDialect, tile::TileDialect>();
+  }
+
+  void runOnOperation() final {
+    ModuleOp Module = getOperation();
+    SymbolTable Symbols(Module);
+
+    bool Extracted = false;
+    for (func::FuncOp Func :
+         llvm::make_early_inc_range(Module.getOps<func::FuncOp>())) {
+      if (Func.isDeclaration())
+        continue;
+      unwrapUnusedAsyncExecute(Func);
+      Operation *BlockOp = findBlockParallel(Func);
+      if (!BlockOp)
+        continue;
+      FailureOr<func::FuncOp> BlockFunc =
+          cloneBlockProgram(Func, *BlockOp, Symbols);
+      if (failed(BlockFunc)) {
+        signalPassFailure();
+        return;
+      }
+      replaceBlockProgramWithCall(Func, *BlockOp, *BlockFunc);
+      Extracted = true;
+    }
+
+    if (!Extracted) {
+      Module.emitError("tile-extract-block found no gpu_kernel.block noop");
+      signalPassFailure();
+    }
+  }
+};
+
+} // namespace
+
+std::unique_ptr<Pass> createTileExtractBlockPass() {
+  return std::make_unique<TileExtractBlockPass>();
+}
+
+} // namespace tile_lift
