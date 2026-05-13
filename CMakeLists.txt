@@ -67,6 +67,7 @@ add_mlir_library(TileLiftIR
   lib/TileExtractBlockPass.cpp
   lib/LiftReductionsPass.cpp
   lib/LowerToTileIRPass.cpp
+  lib/TileLangPrintPass.cpp
   lib/TritonPrintPass.cpp
   lib/Passes.cpp
 

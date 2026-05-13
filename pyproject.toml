@@ -1,0 +1,14 @@
+[project]
+name = "tilelift"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "setuptools>=82.0.1",
+    "tilelang>=0.1.7.post3",
+    "torch>=2.2",
+]
+
+[tool.uv]
+override-dependencies = [
+    "triton==3.7.0; platform_machine == 'x86_64' and sys_platform == 'linux'",
+]

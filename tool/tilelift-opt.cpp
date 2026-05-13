@@ -61,6 +61,11 @@ static llvm::cl::opt<bool> RunTritonPrint(
     llvm::cl::desc("Print Tile IR as a Triton Python program"),
     llvm::cl::init(false));
 
+static llvm::cl::opt<bool> RunTileLangPrint(
+    "tile-print-tilelang",
+    llvm::cl::desc("Print Tile IR as a TileLang Python program"),
+    llvm::cl::init(false));
+
 static llvm::cl::opt<bool> DebugPrintIR(
     "debug-print-ir",
     llvm::cl::desc("Print IR before and after each pass in the pipeline"),
@@ -73,6 +78,11 @@ int main(int Argc, char **Argv) {
   registerAsmPrinterCLOptions();
   PassPipelineCLParser PassPipeline("", "Compiler passes to run", "p");
   llvm::cl::ParseCommandLineOptions(Argc, Argv, "tilelift tool\n");
+  if (RunTritonPrint && RunTileLangPrint) {
+    llvm::errs() << "--tile-print-triton and --tile-print-tilelang are "
+                    "mutually exclusive\n";
+    return 1;
+  }
 
   DialectRegistry Registry;
   Registry.insert<affine::AffineDialect, arith::ArithDialect,
@@ -155,13 +165,16 @@ int main(int Argc, char **Argv) {
     return 1;
 
   std::unique_ptr<llvm::ToolOutputFile> Output;
-  if (RunTritonPrint) {
+  if (RunTritonPrint || RunTileLangPrint) {
     Output = openOutputFile(OutputFilename, &ErrorMessage);
     if (!Output) {
       llvm::errs() << ErrorMessage << "\n";
       return 1;
     }
-    PM.addPass(tile_lift::createTritonPrintPass(Output->os()));
+    if (RunTritonPrint)
+      PM.addPass(tile_lift::createTritonPrintPass(Output->os()));
+    if (RunTileLangPrint)
+      PM.addPass(tile_lift::createTileLangPrintPass(Output->os()));
   }
 
   if (failed(PM.run(Module.get()))) {
@@ -169,7 +182,7 @@ int main(int Argc, char **Argv) {
     return 1;
   }
 
-  if (RunTritonPrint) {
+  if (RunTritonPrint || RunTileLangPrint) {
     Output->keep();
     return 0;
   }

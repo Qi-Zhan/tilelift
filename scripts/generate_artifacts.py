@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+
+BACKENDS = ("triton", "tilelang")
+DEFAULT_PIPELINE = "builtin.module(tilelift-pipeline)"
+
+
+@dataclass(frozen=True)
+class Impl:
+    case_dir: Path
+    case_name: str
+    name: str
+    mlir: Path
+    lifted_mlir: Path
+
+    def backend_python(self, backend: str) -> Path:
+        return self.case_dir / f"{self.name}.{backend}.py"
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def resolve_path(path: Path) -> Path:
+    return path if path.is_absolute() else repo_root() / path
+
+
+def discover_cases(path: Path) -> list[Path]:
+    if (path / "case.json").exists():
+        return [path]
+    return sorted(p.parent for p in path.rglob("case.json"))
+
+
+def discover_impls(path: Path, only_impl: str | None) -> list[Impl]:
+    impls: list[Impl] = []
+    for case_dir in discover_cases(path):
+        data = json.loads((case_dir / "case.json").read_text())
+        case_name = data["case"]["name"]
+        for impl in data["implementations"]:
+            name = impl["name"]
+            if only_impl is not None and name != only_impl:
+                continue
+            impls.append(
+                Impl(
+                    case_dir=case_dir,
+                    case_name=case_name,
+                    name=name,
+                    mlir=case_dir / f"{name}.mlir",
+                    lifted_mlir=case_dir / f"{name}.lift.mlir",
+                )
+            )
+    return impls
+
+
+def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def lower_to_tile_ir(opt: Path, impl: Impl, pipeline: str) -> dict:
+    if not impl.mlir.exists():
+        return {
+            "case": impl.case_name,
+            "implementation": impl.name,
+            "status": "missing_mlir",
+            "input": str(impl.mlir),
+        }
+
+    cmd = [
+        str(opt),
+        f"--pass-pipeline={pipeline}",
+        str(impl.mlir),
+        "-o",
+        str(impl.lifted_mlir),
+    ]
+    result = run(cmd)
+    if result.returncode != 0:
+        return {
+            "case": impl.case_name,
+            "implementation": impl.name,
+            "status": "lower_failed",
+            "input": str(impl.mlir),
+            "cmd": cmd,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+        }
+    return {
+        "case": impl.case_name,
+        "implementation": impl.name,
+        "status": "ok",
+        "input": str(impl.mlir),
+        "lifted_mlir": str(impl.lifted_mlir),
+    }
+
+
+def print_backend(opt: Path, impl: Impl, backend: str) -> dict:
+    output = impl.backend_python(backend)
+    if backend == "triton":
+        pass_name = "--tile-print-triton"
+    elif backend == "tilelang":
+        pass_name = "--tile-print-tilelang"
+    else:
+        raise ValueError(f"unsupported backend: {backend}")
+
+    cmd = [str(opt), pass_name, str(impl.lifted_mlir), "-o", str(output)]
+    result = run(cmd)
+    if result.returncode != 0:
+        return {
+            "case": impl.case_name,
+            "implementation": impl.name,
+            "backend": backend,
+            "status": "print_failed",
+            "input": str(impl.lifted_mlir),
+            "output": str(output),
+            "cmd": cmd,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+        }
+    return {
+        "case": impl.case_name,
+        "implementation": impl.name,
+        "backend": backend,
+        "status": "ok",
+        "input": str(impl.lifted_mlir),
+        "python": str(output),
+    }
+
+
+def report_failure(report: dict) -> None:
+    backend = f" [{report['backend']}]" if "backend" in report else ""
+    print(
+        f"\n[{report['status']}] {report['case']}/{report['implementation']}{backend}",
+        file=sys.stderr,
+    )
+    stderr = report.get("stderr", "").strip()
+    stdout = report.get("stdout", "").strip()
+    if stderr:
+        print(stderr, file=sys.stderr)
+    if stdout:
+        print(stdout, file=sys.stderr)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Generate lifted MLIR and backend Python artifacts in each bench case directory."
+    )
+    parser.add_argument("path", type=Path, nargs="?", default=Path("bench/cases"))
+    parser.add_argument("--impl", help="only generate one implementation name")
+    parser.add_argument(
+        "--backend",
+        choices=(*BACKENDS, "all"),
+        default="triton",
+        help="backend Python artifact to generate",
+    )
+    parser.add_argument("--opt", type=Path, default=Path("build/tilelift-opt"))
+    parser.add_argument("--pipeline", default=DEFAULT_PIPELINE)
+    parser.add_argument("--keep-going", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+
+    opt = resolve_path(args.opt)
+    path = resolve_path(args.path)
+    backends = list(BACKENDS) if args.backend == "all" else [args.backend]
+    status_out = sys.stderr if args.json else sys.stdout
+
+    reports: list[dict] = []
+    for impl in discover_impls(path, args.impl):
+        lower_report = lower_to_tile_ir(opt, impl, args.pipeline)
+        reports.append(lower_report)
+        if lower_report["status"] != "ok":
+            print(f"{lower_report['status']} {impl.case_name}/{impl.name}", file=status_out)
+            if not args.keep_going:
+                break
+            continue
+
+        for backend in backends:
+            backend_report = print_backend(opt, impl, backend)
+            reports.append(backend_report)
+            status = backend_report["status"]
+            print(f"{status} {impl.case_name}/{impl.name} [{backend}]", file=status_out)
+            if status != "ok" and not args.keep_going:
+                break
+        if reports[-1]["status"] != "ok" and not args.keep_going:
+            break
+
+    failed = [report for report in reports if report["status"] != "ok"]
+    if args.json:
+        print(json.dumps({"reports": reports}, indent=2))
+    print(
+        f"summary: ok={len(reports) - len(failed)} failed={len(failed)} total={len(reports)}",
+        file=status_out,
+    )
+    for report in failed:
+        report_failure(report)
+    if failed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

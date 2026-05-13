@@ -19,6 +19,7 @@ namespace tile_lift {
 std::unique_ptr<mlir::Pass> createTileExtractBlockPass();
 std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
+std::unique_ptr<mlir::Pass> createTileLangPrintPass(llvm::raw_ostream &OS);
 std::unique_ptr<mlir::Pass> createTritonPrintPass(llvm::raw_ostream &OS);
 
 void registerTileLiftPasses();
