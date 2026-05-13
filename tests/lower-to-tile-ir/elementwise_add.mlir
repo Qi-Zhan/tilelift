@@ -1,9 +1,7 @@
 // RUN: %tilelift-opt %s --pass-pipeline='builtin.module(tilelift-lower-to-tile-ir)' | %FileCheck %s --implicit-check-not=affine.parallel --implicit-check-not=affine.load --implicit-check-not=affine.store
 
-// CHECK-LABEL: func.func @elementwise_add_block
-// CHECK: tt.make_ptr
-// CHECK: tt.make_ptr
-// CHECK: tt.make_ptr
+// CHECK-LABEL: func.func @elementwise_add_block({{%[^:]+}}: !tt.ptr<f32>, {{%[^:]+}}: !tt.ptr<f32>, {{%[^:]+}}: !tt.ptr<f32>
+// CHECK-NOT: tt.make_ptr
 // CHECK: tt.make_range 0 to 256 : tensor<256xindex>
 // CHECK: tt.addptr
 // CHECK: tt.load

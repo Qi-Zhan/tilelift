@@ -86,6 +86,7 @@ public:
     if (failed(executeRegion(Func.getBody())))
       return failure();
     eraseRoots();
+    rewriteFunctionArgumentPointers();
     return success();
   }
 
@@ -100,6 +101,7 @@ private:
         Ptr->setAttr("tile.source_arg",
                      Builder.getI32IntegerAttr(Arg.getArgNumber()));
         bindValue(Arg, Ptr.getResult());
+        ArgumentPointers.push_back({Arg.getArgNumber(), Ptr});
         continue;
       }
       bindValue(Arg, Arg);
@@ -258,17 +260,13 @@ private:
     if (ContextStack.empty())
       return Load.emitError("tilelift lower requires affine.load in a thread "
                             "context");
-    if (CurrentMask)
-      return Load.emitError(
-          "tilelift lower does not support masked affine.load yet");
-
     Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemref(), Load.getMap(),
                                 Load.getIndices(), Load.getType(), *Load);
 
     Type ResultTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
 
     auto TileLoad = Builder.create<tile::LoadOp>(
-        Load.getLoc(), ResultTy, Ptr, Value(), Value(),
+        Load.getLoc(), ResultTy, Ptr, CurrentMask.value_or(Value()), Value(),
         tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
     bindValue(Load.getResult(), TileLoad.getResult());
     return success();
@@ -663,6 +661,64 @@ private:
       Root->erase();
   }
 
+  Type tilePointerTypeForArgument(Type Ty) {
+    auto MemRefTy = dyn_cast<MemRefType>(Ty);
+    if (!MemRefTy)
+      return {};
+    return tile::PointerType::get(Func.getContext(), MemRefTy.getElementType());
+  }
+
+  void rewriteFunctionArgumentPointers() {
+    if (ArgumentPointers.empty())
+      return;
+
+    FunctionType OldType = Func.getFunctionType();
+    SmallVector<Type, 8> Inputs(OldType.getInputs().begin(),
+                                OldType.getInputs().end());
+    SmallVector<std::pair<unsigned, tile::MakePtrOp>, 4> RewrittenPointers;
+    Block &Entry = Func.getBody().front();
+    for (auto [Index, Ptr] : ArgumentPointers) {
+      BlockArgument Arg = Entry.getArgument(Index);
+      if (!Arg.use_empty())
+        continue;
+      Inputs[Index] = Ptr.getType();
+      RewrittenPointers.push_back({Index, Ptr});
+    }
+    if (RewrittenPointers.empty())
+      return;
+
+    Func.setFunctionType(
+        FunctionType::get(Func.getContext(), Inputs, OldType.getResults()));
+
+    for (auto [Index, Ptr] : RewrittenPointers) {
+      BlockArgument Arg = Entry.getArgument(Index);
+      Arg.setType(Ptr.getType());
+      Ptr.getResult().replaceAllUsesWith(Arg);
+      Ptr.erase();
+    }
+
+    ModuleOp Module = Func->getParentOfType<ModuleOp>();
+    if (!Module)
+      return;
+
+    StringRef FuncName = Func.getName();
+    Module.walk([&](func::CallOp Call) {
+      if (Call.getCallee() != FuncName)
+        return;
+
+      OpBuilder Builder(Call);
+      for (auto [Index, Ptr] : RewrittenPointers) {
+        Value Operand = Call.getOperand(Index);
+        Type PtrTy = tilePointerTypeForArgument(Operand.getType());
+        if (!PtrTy)
+          fail(*Call, "tilelift lower expected memref call operand for lifted "
+                      "block pointer argument");
+        Value CallPtr = Builder.create<tile::MakePtrOp>(Call.getLoc(), PtrTy);
+        Call->setOperand(Index, CallPtr);
+      }
+    });
+  }
+
   func::FuncOp Func;
   OpBuilder Builder;
   DenseMap<Value, Value> ValueMap;
@@ -670,6 +726,7 @@ private:
   std::optional<Value> CurrentMask;
   SmallVector<Operation *, 8> EraseRoots;
   SmallPtrSet<Operation *, 8> EraseRootSet;
+  SmallVector<std::pair<unsigned, tile::MakePtrOp>, 4> ArgumentPointers;
 };
 
 class TileLiftLowerToTileIRPass
@@ -690,8 +747,15 @@ public:
   }
 
   void runOnOperation() final {
+    bool HasExtractedBlock = llvm::any_of(
+        getOperation().getOps<func::FuncOp>(), [](func::FuncOp Func) {
+          return Func->hasAttr("tile.extracted_block");
+        });
+
     for (func::FuncOp Func : getOperation().getOps<func::FuncOp>()) {
       if (Func.isDeclaration())
+        continue;
+      if (HasExtractedBlock && !Func->hasAttr("tile.extracted_block"))
         continue;
       if (failed(TileLowerer(Func).run())) {
         signalPassFailure();
