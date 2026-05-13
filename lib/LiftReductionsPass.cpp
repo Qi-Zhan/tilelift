@@ -554,6 +554,59 @@ static bool mergeBlockReductions(ModuleOp Module) {
   return Changed;
 }
 
+static bool isZeroConstant(Value Value) {
+  auto Constant = Value.getDefiningOp<arith::ConstantOp>();
+  if (!Constant)
+    return false;
+  Attribute Attr = Constant.getValue();
+  if (auto Integer = dyn_cast<IntegerAttr>(Attr))
+    return Integer.getValue().isZero();
+  return false;
+}
+
+static bool foldBlockReduceBroadcasts(ModuleOp Module) {
+  SmallVector<func::CallOp, 4> Broadcasts;
+  Module.walk([&](func::CallOp Call) {
+    StringRef Mode;
+    if (!isShuffleCall(*Call, &Mode) || Mode != "idx")
+      return;
+    if (Call.getNumResults() != 1 || Call.getNumOperands() < 3)
+      return;
+    if (!isZeroConstant(Call.getOperand(2)))
+      return;
+    if (!isBlockReduceOp(Call.getOperand(1).getDefiningOp()))
+      return;
+    Broadcasts.push_back(Call);
+  });
+
+  for (func::CallOp Call : Broadcasts) {
+    Call.getResult(0).replaceAllUsesWith(Call.getOperand(1));
+    Call.erase();
+  }
+  return !Broadcasts.empty();
+}
+
+static bool eraseEmptyAffineIfs(ModuleOp Module) {
+  SmallVector<affine::AffineIfOp, 4> EmptyIfs;
+  Module.walk([&](affine::AffineIfOp If) {
+    if (If.getNumResults() != 0)
+      return;
+    if (!If.getThenRegion().hasOneBlock())
+      return;
+    if (!If.getThenRegion().front().without_terminator().empty())
+      return;
+    if (If.hasElse() &&
+        (!If.getElseRegion().hasOneBlock() ||
+         !If.getElseRegion().front().without_terminator().empty()))
+      return;
+    EmptyIfs.push_back(If);
+  });
+
+  for (affine::AffineIfOp If : EmptyIfs)
+    If.erase();
+  return !EmptyIfs.empty();
+}
+
 static bool eraseTemporaryReduceAttrs(ModuleOp Module) {
   bool Changed = false;
   Module.walk([&](Operation *Op) {
@@ -705,6 +758,8 @@ public:
     });
 
     Changed |= mergeBlockReductions(Module);
+    Changed |= foldBlockReduceBroadcasts(Module);
+    Changed |= eraseEmptyAffineIfs(Module);
     Changed |= eraseTemporaryReduceAttrs(Module);
 
     if (!Changed)

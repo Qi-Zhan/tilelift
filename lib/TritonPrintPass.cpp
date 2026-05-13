@@ -95,12 +95,15 @@ public:
     }
   }
 
+  bool failed() const { return Failed; }
+
 private:
   ModuleOp Module;
   raw_ostream &OS;
   DenseMap<Value, std::string> Names;
   unsigned NextValueName;
   unsigned NextMaskName;
+  bool Failed = false;
 
   void resetNames() {
     Names.clear();
@@ -847,10 +850,9 @@ private:
       bind(Op.getResult(), "arg" + std::to_string(SourceArg.getInt()));
       return;
     }
-    std::string Result = freshValue();
-    bind(Op.getResult(), Result);
-    OS << "    " << Result
-       << " = None  # tt.make_ptr local/shared pointer placeholder\n";
+    Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+    Failed = true;
+    bind(Op.getResult(), valueLiteral(Op.getResult()));
   }
 
   void printTileMakeRange(tile::MakeRangeOp Op) {
@@ -1064,8 +1066,26 @@ private:
       return "sum";
     if (isa_and_nonnull<arith::MaximumFOp>(Result.getDefiningOp()))
       return "max";
+    if (isa_and_nonnull<arith::MinimumFOp>(Result.getDefiningOp()))
+      return "min";
+    if (StringRef CallKind = reduceCallKind(Result); !CallKind.empty())
+      return CallKind;
     if (isIntegerMaxSelect(Result))
       return "max";
+    if (isIntegerMinSelect(Result))
+      return "min";
+    return {};
+  }
+
+  StringRef reduceCallKind(Value Result) {
+    auto Call = Result.getDefiningOp<func::CallOp>();
+    if (!Call)
+      return {};
+    StringRef Callee = Call.getCallee();
+    if (Callee.contains("fmax"))
+      return "max";
+    if (Callee.contains("fmin"))
+      return "min";
     return {};
   }
 
@@ -1092,6 +1112,34 @@ private:
     case arith::CmpIPredicate::ult:
     case arith::CmpIPredicate::ule:
       return TrueValue == Rhs && FalseValue == Lhs;
+    default:
+      return false;
+    }
+  }
+
+  bool isIntegerMinSelect(Value Result) {
+    auto Select = Result.getDefiningOp<arith::SelectOp>();
+    if (!Select)
+      return false;
+    auto Cmp = Select.getCondition().getDefiningOp<arith::CmpIOp>();
+    if (!Cmp)
+      return false;
+
+    Value TrueValue = Select.getTrueValue();
+    Value FalseValue = Select.getFalseValue();
+    Value Lhs = Cmp.getLhs();
+    Value Rhs = Cmp.getRhs();
+    switch (Cmp.getPredicate()) {
+    case arith::CmpIPredicate::sgt:
+    case arith::CmpIPredicate::sge:
+    case arith::CmpIPredicate::ugt:
+    case arith::CmpIPredicate::uge:
+      return TrueValue == Rhs && FalseValue == Lhs;
+    case arith::CmpIPredicate::slt:
+    case arith::CmpIPredicate::sle:
+    case arith::CmpIPredicate::ult:
+    case arith::CmpIPredicate::ule:
+      return TrueValue == Lhs && FalseValue == Rhs;
     default:
       return false;
     }
@@ -1419,7 +1467,12 @@ public:
     return "Print lifted tile IR as a Triton program.";
   }
 
-  void runOnOperation() final { TritonPrinter(getOperation(), OS).print(); }
+  void runOnOperation() final {
+    TritonPrinter Printer(getOperation(), OS);
+    Printer.print();
+    if (Printer.failed())
+      signalPassFailure();
+  }
 
 private:
   raw_ostream &OS;

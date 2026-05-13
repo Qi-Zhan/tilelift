@@ -101,6 +101,8 @@ public:
     }
   }
 
+  bool failed() const { return Failed; }
+
 private:
   ModuleOp Module;
   raw_ostream &OS;
@@ -119,6 +121,7 @@ private:
   SmallVector<std::string, 3> BlockIds;
   int64_t CurrentThreads;
   unsigned NextValueName;
+  bool Failed = false;
 
   void resetNames() {
     Names.clear();
@@ -1245,11 +1248,9 @@ private:
   }
 
   bool printMakePtr(tile::MakePtrOp Op, StringRef Indent) {
-    bind(Op.getResult(), freshValue());
-    PointerBases[Op.getResult()] = name(Op.getResult());
-    PointerBaseValues[Op.getResult()] = Op.getResult();
-    OS << Indent << name(Op.getResult())
-       << " = 0  # standalone tt.make_ptr placeholder\n";
+    Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+    Failed = true;
+    bind(Op.getResult(), valueLiteral(Op.getResult()));
     return true;
   }
 
@@ -1655,41 +1656,34 @@ private:
       std::string Var = resultName(Result);
       OS << Indent << Var << " = T.alloc_fragment((1,), "
          << tileLangType(Result.getType()) << ")\n";
-      if (emitReduceLayout(Src, name(Src), Src.getType(), Result, Var, {1}, Axis,
-                           Indent)) {
-        if (Kind == "sum")
-          OS << Indent << "T.reduce_sum(" << name(Src) << ", " << Var
-             << ", dim=" << Axis << ", clear=True)\n";
-        else
-          OS << Indent << "T.reduce_max(" << name(Src) << ", " << Var
-             << ", dim=" << Axis << ", clear=True)\n";
-        bind(Result, Var + "[0]");
-        return true;
-      }
-      OS << Indent << Var << "[0] = " << (Kind == "sum" ? "0.0" : "-3.0e38")
-         << "\n";
-      bind(Result, Var + "[0]");
-      OS << Indent << "for r in T.serial(0, " << SrcShape[Axis] << "):\n";
-      SmallVector<std::string, 4> SrcIndices;
-      for (unsigned I = 0; I < SrcShape.size(); ++I)
-        SrcIndices.push_back(I == Axis ? "r" : "0");
+      if (!emitReduceLayout(Src, name(Src), Src.getType(), Result, Var, {1},
+                            Axis, Indent))
+        return false;
       if (Kind == "sum")
-        OS << Indent << "    " << Var << "[0] = " << Var
-           << "[0] + " << exprAt(Src, SrcIndices) << "\n";
+        OS << Indent << "T.reduce_sum(" << name(Src) << ", " << Var
+           << ", dim=" << Axis << ", clear=True)\n";
+      else if (Kind == "max")
+        OS << Indent << "T.reduce_max(" << name(Src) << ", " << Var
+           << ", dim=" << Axis << ", clear=True)\n";
       else
-        OS << Indent << "    " << Var << "[0] = T.max("
-           << Var << "[0], " << exprAt(Src, SrcIndices) << ")\n";
+        OS << Indent << "T.reduce_min(" << name(Src) << ", " << Var
+           << ", dim=" << Axis << ", clear=True)\n";
+      bind(Result, Var + "[0]");
       return true;
     }
 
     allocFragment(Result, Indent);
-    emitReduceLayout(Src, name(Src), Src.getType(), Result, name(Result),
-                     shape(Result.getType()), Axis, Indent);
+    if (!emitReduceLayout(Src, name(Src), Src.getType(), Result, name(Result),
+                          shape(Result.getType()), Axis, Indent))
+      return false;
     if (Kind == "sum")
       OS << Indent << "T.reduce_sum(" << name(Src) << ", " << name(Result)
          << ", dim=" << Axis << ", clear=True)\n";
-    else
+    else if (Kind == "max")
       OS << Indent << "T.reduce_max(" << name(Src) << ", " << name(Result)
+         << ", dim=" << Axis << ", clear=True)\n";
+    else
+      OS << Indent << "T.reduce_min(" << name(Src) << ", " << name(Result)
          << ", dim=" << Axis << ", clear=True)\n";
     return true;
   }
@@ -1707,8 +1701,26 @@ private:
       return "sum";
     if (isa_and_nonnull<arith::MaximumFOp>(Result.getDefiningOp()))
       return "max";
+    if (isa_and_nonnull<arith::MinimumFOp>(Result.getDefiningOp()))
+      return "min";
+    if (StringRef CallKind = reduceCallKind(Result); !CallKind.empty())
+      return CallKind;
     if (isIntegerMaxSelect(Result))
       return "max";
+    if (isIntegerMinSelect(Result))
+      return "min";
+    return {};
+  }
+
+  StringRef reduceCallKind(Value Result) {
+    auto Call = Result.getDefiningOp<func::CallOp>();
+    if (!Call)
+      return {};
+    StringRef Callee = Call.getCallee();
+    if (Callee.contains("fmax"))
+      return "max";
+    if (Callee.contains("fmin"))
+      return "min";
     return {};
   }
 
@@ -1735,6 +1747,34 @@ private:
     case arith::CmpIPredicate::ult:
     case arith::CmpIPredicate::ule:
       return TrueValue == Rhs && FalseValue == Lhs;
+    default:
+      return false;
+    }
+  }
+
+  bool isIntegerMinSelect(Value Result) {
+    auto Select = Result.getDefiningOp<arith::SelectOp>();
+    if (!Select)
+      return false;
+    auto Cmp = Select.getCondition().getDefiningOp<arith::CmpIOp>();
+    if (!Cmp)
+      return false;
+
+    Value TrueValue = Select.getTrueValue();
+    Value FalseValue = Select.getFalseValue();
+    Value Lhs = Cmp.getLhs();
+    Value Rhs = Cmp.getRhs();
+    switch (Cmp.getPredicate()) {
+    case arith::CmpIPredicate::sgt:
+    case arith::CmpIPredicate::sge:
+    case arith::CmpIPredicate::ugt:
+    case arith::CmpIPredicate::uge:
+      return TrueValue == Rhs && FalseValue == Lhs;
+    case arith::CmpIPredicate::slt:
+    case arith::CmpIPredicate::sle:
+    case arith::CmpIPredicate::ult:
+    case arith::CmpIPredicate::ule:
+      return TrueValue == Lhs && FalseValue == Rhs;
     default:
       return false;
     }
@@ -1889,7 +1929,12 @@ public:
     return "Print lifted tile IR as a scalarized TileLang program.";
   }
 
-  void runOnOperation() final { TileLangPrinter(getOperation(), OS).print(); }
+  void runOnOperation() final {
+    TileLangPrinter Printer(getOperation(), OS);
+    Printer.print();
+    if (Printer.failed())
+      signalPassFailure();
+  }
 
 private:
   raw_ostream &OS;

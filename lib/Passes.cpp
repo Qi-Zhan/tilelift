@@ -4,6 +4,7 @@
 #include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
+#include "mlir/Transforms/Passes.h"
 #include "polygeist/Passes/Passes.h"
 
 #include <memory>
@@ -31,6 +32,9 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createTileLiftLiftReductionsPass());
   PM.addPass(polygeist::createCPUifyPass(CPUifyMethod));
   PM.addPass(createTileLiftLowerToTileIRPass());
+  PM.addPass(createCanonicalizerPass());
+  PM.addPass(createCSEPass());
+  PM.addPass(createSymbolDCEPass());
 }
 
 } // namespace tile_lift

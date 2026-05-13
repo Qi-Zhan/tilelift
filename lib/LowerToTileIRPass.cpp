@@ -9,6 +9,7 @@
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/IRMapping.h"
 #include "mlir/IR/IntegerSet.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
@@ -40,6 +41,7 @@ struct ThreadContext {
   SmallVector<Value, 4> IVs;
   SmallVector<Value, 4> Coordinates;
   Value LaneIndex;
+  unsigned LaneAxis = 0;
 };
 
 static bool isTileScalarType(Type Ty) { return !isa<ShapedType>(Ty); }
@@ -117,10 +119,22 @@ private:
 
   LogicalResult executeBlock(Block &Block) {
     for (Operation &Op : llvm::make_early_inc_range(Block.without_terminator())) {
+      alignInsertionPointBefore(Op);
       if (failed(executeOperation(Op)))
         return failure();
     }
     return success();
+  }
+
+  void alignInsertionPointBefore(Operation &Op) {
+    if (Op.getBlock() != Builder.getInsertionBlock())
+      return;
+    auto InsertIt = Builder.getInsertionPoint();
+    if (InsertIt == Builder.getInsertionBlock()->end())
+      return;
+    Operation *InsertOp = &*InsertIt;
+    if (InsertOp == &Op || InsertOp->isBeforeInBlock(&Op))
+      Builder.setInsertionPoint(&Op);
   }
 
   LogicalResult executeOperation(Operation &Op) {
@@ -139,7 +153,22 @@ private:
             [&](auto Parallel) { return executeUnsupported(Parallel); })
         .Case<scf::WhileOp>(
             [&](auto While) { return executeUnsupported(While); })
+        .Case<memref::AllocaScopeOp>(
+            [&](auto Scope) { return executeAllocaScope(Scope); })
         .Default([&](Operation *Leaf) { return executeLeaf(*Leaf); });
+  }
+
+  LogicalResult executeAllocaScope(memref::AllocaScopeOp Scope) {
+    if (Scope.getNumResults() != 0)
+      return executeUnsupported(Scope);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (failed(executeRegion(Scope.getBodyRegion())))
+      return failure();
+
+    EraseRoots.push_back(Scope.getOperation());
+    EraseRootSet.insert(Scope.getOperation());
+    return success();
   }
 
   LogicalResult executeAffineParallel(affine::AffineParallelOp Parallel) {
@@ -149,7 +178,9 @@ private:
       return Parallel.emitError(
           "tilelift lower currently requires constant affine.parallel bounds");
 
-    Builder.setInsertionPoint(Parallel);
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == Parallel->getBlock())
+      Builder.setInsertionPoint(Parallel);
 
     ThreadContext Context;
     Context.Scope = Parallel.getOperation();
@@ -164,6 +195,7 @@ private:
       Context.Coordinates.push_back(Coordinate);
     }
     Context.LaneIndex = Context.Coordinates.back();
+    Context.LaneAxis = Context.Coordinates.size() - 1;
 
     ContextStack.push_back(std::move(Context));
     if (failed(executeRegion(Parallel.getRegion())))
@@ -181,12 +213,53 @@ private:
     if (ContextStack.empty())
       return If.emitError("tilelift lower requires affine.if in a thread "
                           "context");
-    if (If.hasElse())
-      return If.emitError("tilelift lower does not support affine.if with else "
-                          "yet");
 
+    OpBuilder::InsertionGuard Guard(Builder);
     Value Mask =
         emitMask(If.getLoc(), If.getIntegerSet(), If.getOperands(), *If);
+
+    if (If.hasElse()) {
+      if (If.getNumResults() != 1)
+        return executeUnsupported(If);
+      if (!If.getThenRegion().hasOneBlock() || !If.getElseRegion().hasOneBlock())
+        return executeUnsupported(If);
+
+      auto ThenYield = dyn_cast<affine::AffineYieldOp>(
+          If.getThenRegion().front().getTerminator());
+      auto ElseYield = dyn_cast<affine::AffineYieldOp>(
+          If.getElseRegion().front().getTerminator());
+      if (!ThenYield || !ElseYield || ThenYield.getNumOperands() != 1 ||
+          ElseYield.getNumOperands() != 1)
+        return executeUnsupported(If);
+
+      std::optional<Value> SavedMask = CurrentMask;
+      if (SavedMask)
+        CurrentMask = Builder.create<arith::AndIOp>(If.getLoc(), *SavedMask, Mask);
+      else
+        CurrentMask = Mask;
+
+      if (failed(executeRegion(If.getThenRegion())))
+        return failure();
+      Value ThenValue = materializeOperand(ThenYield.getOperand(0), *If);
+
+      CurrentMask = SavedMask;
+      if (failed(executeRegion(If.getElseRegion())))
+        return failure();
+      Value ElseValue = materializeOperand(ElseYield.getOperand(0), *If);
+
+      coerceBinaryOperands(If.getLoc(), ThenValue, ElseValue, *If);
+      if (auto Shape = rankedShape(ThenValue.getType()))
+        Mask = coerceToShape(If.getLoc(), Mask, *Shape, *If);
+
+      Value Result =
+          Builder.create<arith::SelectOp>(If.getLoc(), Mask, ThenValue, ElseValue);
+      bindValue(If.getResult(0), Result);
+      CurrentMask = SavedMask;
+
+      EraseRoots.push_back(If.getOperation());
+      EraseRootSet.insert(If.getOperation());
+      return success();
+    }
 
     std::optional<Value> SavedMask = CurrentMask;
     if (SavedMask) {
@@ -228,25 +301,94 @@ private:
         .Case<tile::GetProgramIdOp>(
             [&](auto ProgramId) { return bindResultsToSelf(*ProgramId); })
         .Case<memref::LoadOp>(
-            [&](auto Load) { return executeUnsupported(Load); })
+            [&](auto Load) { return executeMemRefLoad(Load); })
         .Case<memref::StoreOp>(
-            [&](auto Store) { return executeUnsupported(Store); })
+            [&](auto Store) { return executeMemRefStore(Store); })
         .Case<affine::AffineLoadOp>(
             [&](auto Load) { return executeAffineLoad(Load); })
         .Case<affine::AffineStoreOp>(
             [&](auto Store) { return executeAffineStore(Store); })
         .Case<memref::AllocaOp>(
-            [&](auto Alloc) { return executeUnsupported(Alloc); })
+            [&](auto Alloc) { return executeMemRefAlloca(Alloc); })
         .Case<memref::CastOp>(
             [&](auto Cast) { return executeUnsupported(Cast); })
         .Case<func::CallOp>([&](auto Call) { return executeCall(Call); })
         .Default([&](Operation *Leaf) {
           if (isa<tile::TileDialect>(Leaf->getDialect()))
-            return success();
+            return executeExistingTileOp(*Leaf);
           if (ContextStack.empty())
             return success();
           return executePointwise(*Leaf);
         });
+  }
+
+  LogicalResult executeExistingTileOp(Operation &Op) {
+    if (isa<tile::WarpReduceOp, tile::BlockReduceOp>(Op))
+      return executeSpmdReduce(Op);
+
+    IRMapping Mapping;
+    bool NeedsClone = false;
+    for (Value Operand : Op.getOperands()) {
+      Value Materialized = materializeOperand(Operand, Op);
+      if (Materialized == Operand)
+        continue;
+      Mapping.map(Operand, Materialized);
+      NeedsClone = true;
+    }
+
+    if (!NeedsClone)
+      return bindResultsToSelf(Op);
+
+    Operation *Cloned = Builder.clone(Op, Mapping);
+    for (auto It : llvm::zip_equal(Op.getResults(), Cloned->getResults()))
+      bindValue(std::get<0>(It), std::get<1>(It));
+    EraseRoots.push_back(&Op);
+    EraseRootSet.insert(&Op);
+    return success();
+  }
+
+  LogicalResult executeSpmdReduce(Operation &Op) {
+    SmallVector<Value, 4> Srcs;
+    SmallVector<Type, 4> ResultTypes;
+    unsigned Axis = ContextStack.back().LaneAxis;
+
+    for (Value Operand : Op.getOperands()) {
+      Value Src = materializeOperand(Operand, Op);
+      auto SrcTy = dyn_cast<RankedTensorType>(Src.getType());
+      if (!SrcTy)
+        return Op.emitError("tilelift lower expected lifted tensor input for "
+                            "SPMD reduce");
+      if (SrcTy.getRank() == 0)
+        return Op.emitError("tilelift lower cannot reduce rank-0 tensor");
+      if (Axis >= static_cast<unsigned>(SrcTy.getRank()))
+        return Op.emitError("tilelift lower reduce axis is out of range");
+
+      SmallVector<int64_t, 4> ResultShape(SrcTy.getShape().begin(),
+                                          SrcTy.getShape().end());
+      ResultShape.erase(ResultShape.begin() + Axis);
+      if (ResultShape.empty())
+        ResultTypes.push_back(SrcTy.getElementType());
+      else
+        ResultTypes.push_back(
+            RankedTensorType::get(ResultShape, SrcTy.getElementType()));
+      Srcs.push_back(Src);
+    }
+
+    OperationState State(Op.getLoc(), "tt.reduce");
+    State.addOperands(Srcs);
+    State.addTypes(ResultTypes);
+    State.addAttribute("axis", Builder.getI32IntegerAttr(Axis));
+    State.addRegion(std::make_unique<Region>());
+    Operation *Reduce = Builder.create(State);
+
+    IRMapping Mapping;
+    Op.getRegion(0).cloneInto(&Reduce->getRegion(0), Mapping);
+    for (auto It : llvm::zip_equal(Op.getResults(), Reduce->getResults()))
+      bindValue(std::get<0>(It), std::get<1>(It));
+
+    EraseRoots.push_back(&Op);
+    EraseRootSet.insert(&Op);
+    return success();
   }
 
   LogicalResult bindResultsToSelf(Operation &Op) {
@@ -260,6 +402,22 @@ private:
       return Load.emitError("tilelift lower requires affine.load in a thread "
                             "context");
     Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemref(), Load.getMap(),
+                                Load.getIndices(), Load.getType(), *Load);
+
+    Type ResultTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
+
+    auto TileLoad = Builder.create<tile::LoadOp>(
+        Load.getLoc(), ResultTy, Ptr, CurrentMask.value_or(Value()), Value(),
+        tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
+    bindValue(Load.getResult(), TileLoad.getResult());
+    return success();
+  }
+
+  LogicalResult executeMemRefLoad(memref::LoadOp Load) {
+    if (ContextStack.empty())
+      return Load.emitError("tilelift lower requires memref.load in a thread "
+                            "context");
+    Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemRef(),
                                 Load.getIndices(), Load.getType(), *Load);
 
     Type ResultTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
@@ -293,6 +451,39 @@ private:
     return success();
   }
 
+  LogicalResult executeMemRefStore(memref::StoreOp Store) {
+    if (ContextStack.empty())
+      return Store.emitError("tilelift lower requires memref.store in a thread "
+                             "context");
+
+    Value Ptr = emitTilePointer(Store.getLoc(), Store.getMemRef(),
+                                Store.getIndices(),
+                                Store.getMemRefType().getElementType(), *Store);
+
+    Value Stored = materializeOperand(Store.getValue(), *Store);
+
+    Type ExpectedTy = tileValueTypeForPointer(
+        Ptr.getType(), Store.getMemRefType().getElementType(), *Store);
+    Value Coerced = coerceValueToType(Store.getLoc(), Stored, ExpectedTy, *Store);
+
+    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Coerced,
+                                  CurrentMask.value_or(Value()),
+                                  tile::CacheModifier::NONE,
+                                  tile::EvictionPolicy::NORMAL);
+    return success();
+  }
+
+  LogicalResult executeMemRefAlloca(memref::AllocaOp Alloca) {
+    auto MemRefTy = cast<MemRefType>(Alloca.getMemref().getType());
+    Type PtrTy =
+        tile::PointerType::get(Func.getContext(), MemRefTy.getElementType());
+    auto Ptr = Builder.create<tile::MakePtrOp>(Alloca.getLoc(), PtrTy);
+    bindValue(Alloca.getMemref(), Ptr.getResult());
+    EraseRoots.push_back(Alloca.getOperation());
+    EraseRootSet.insert(Alloca.getOperation());
+    return success();
+  }
+
   LogicalResult executeScfIf(scf::IfOp If) {
     if (ContextStack.empty())
       return If.emitError("tilelift lower requires scf.if in a thread context");
@@ -310,6 +501,7 @@ private:
         ElseYield.getNumOperands() != 1)
       return executeUnsupported(If);
 
+    OpBuilder::InsertionGuard Guard(Builder);
     if (failed(executeRegion(If.getThenRegion())))
       return failure();
     Value ThenValue = materializeOperand(ThenYield.getOperand(0), *If);
@@ -357,9 +549,6 @@ private:
         });
     if (failed(Supported))
       return failure();
-
-    if (ContextStack.empty())
-      Builder.setInsertionPoint(&Op);
 
     SmallVector<Value, 4> Operands;
     Operands.reserve(Op.getNumOperands());
@@ -485,7 +674,10 @@ private:
       return Input;
     if (auto TargetTensor = dyn_cast<RankedTensorType>(TargetTy))
       return coerceToShape(Loc, Input, TargetTensor.getShape(), ErrorOp);
-    fail(ErrorOp, "tilelift lower cannot coerce value to target type");
+    ErrorOp.emitError() << "tilelift lower cannot coerce value for op "
+                        << ErrorOp.getName() << " from type "
+                        << Input.getType() << " to target type " << TargetTy;
+    std::exit(1);
   }
 
   void coerceBinaryOperands(Location Loc, Value &Lhs, Value &Rhs,
@@ -587,7 +779,10 @@ private:
     if (!MemRefTy)
       fail(ErrorOp, "tilelift lower requires memref base for memory access");
 
-    SmallVector<Value, 4> FullIndices(Indices.begin(), Indices.end());
+    SmallVector<Value, 4> FullIndices;
+    FullIndices.reserve(Indices.size());
+    for (Value Index : Indices)
+      FullIndices.push_back(materializeOperand(Index, ErrorOp));
     if (static_cast<int64_t>(FullIndices.size()) < MemRefTy.getRank()) {
       int64_t OriginalRank = FullIndices.size();
       for (int64_t Dim = OriginalRank; Dim < MemRefTy.getRank(); ++Dim) {
@@ -637,7 +832,13 @@ private:
                         Operation &ErrorOp) {
     SmallVector<Value, 4> Indices =
         emitAffineIndices(Loc, Map, MapOperands, ErrorOp);
-    Value Offset = emitElementOffset(Loc, MemRef, Indices, ErrorOp);
+    return emitTilePointer(Loc, MemRef, Indices, ElementTy, ErrorOp);
+  }
+
+  Value emitTilePointer(Location Loc, Value MemRef, ValueRange Indices,
+                        Type ElementTy, Operation &ErrorOp) {
+    SmallVector<Value, 4> IndexValues(Indices.begin(), Indices.end());
+    Value Offset = emitElementOffset(Loc, MemRef, IndexValues, ErrorOp);
 
     Value Base = materializeOperand(MemRef, ErrorOp);
     if (!isa<tile::PointerType>(Base.getType()))
