@@ -10,11 +10,16 @@ class OpPassManager;
 class Pass;
 } // namespace mlir
 
+namespace llvm {
+class raw_ostream;
+} // namespace llvm
+
 namespace tile_lift {
 
 std::unique_ptr<mlir::Pass> createTileExtractBlockPass();
 std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
+std::unique_ptr<mlir::Pass> createTritonPrintPass(llvm::raw_ostream &OS);
 
 void registerTileLiftPasses();
 

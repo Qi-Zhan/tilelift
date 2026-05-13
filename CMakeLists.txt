@@ -67,15 +67,20 @@ add_mlir_library(TileLiftIR
   lib/TileExtractBlockPass.cpp
   lib/LiftReductionsPass.cpp
   lib/LowerToTileIRPass.cpp
+  lib/TritonPrintPass.cpp
   lib/Passes.cpp
 
   DEPENDS
   TileLiftOpsIncGen
 
   LINK_LIBS PUBLIC
+  MLIRAffineDialect
   MLIRArithDialect
+  MLIRFuncDialect
   MLIRIR
+  MLIRMathDialect
   MLIRPass
+  MLIRSCFDialect
   MLIRSupport
 )
 target_link_libraries(TileLiftIR PUBLIC tilelift_config)

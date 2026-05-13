@@ -19,6 +19,7 @@
 #include "mlir/IR/OwningOpRef.h"
 #include "mlir/IR/AsmState.h"
 #include "mlir/Parser/Parser.h"
+#include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
 #include "mlir/Support/FileUtilities.h"
@@ -54,6 +55,11 @@ static llvm::cl::opt<bool>
 static llvm::cl::opt<bool>
     RunTileLift("tilelift", llvm::cl::desc("Run the TileLift pipeline"),
                 llvm::cl::init(false));
+
+static llvm::cl::opt<bool> RunTritonPrint(
+    "tile-print-triton",
+    llvm::cl::desc("Print Tile IR as a Triton Python program"),
+    llvm::cl::init(false));
 
 static llvm::cl::opt<bool> DebugPrintIR(
     "debug-print-ir",
@@ -148,12 +154,27 @@ int main(int Argc, char **Argv) {
   if (failed(applyPassManagerCLOptions(PM)))
     return 1;
 
+  std::unique_ptr<llvm::ToolOutputFile> Output;
+  if (RunTritonPrint) {
+    Output = openOutputFile(OutputFilename, &ErrorMessage);
+    if (!Output) {
+      llvm::errs() << ErrorMessage << "\n";
+      return 1;
+    }
+    PM.addPass(tile_lift::createTritonPrintPass(Output->os()));
+  }
+
   if (failed(PM.run(Module.get()))) {
     llvm::errs() << "pass pipeline failed\n";
     return 1;
   }
 
-  auto Output = openOutputFile(OutputFilename, &ErrorMessage);
+  if (RunTritonPrint) {
+    Output->keep();
+    return 0;
+  }
+
+  Output = openOutputFile(OutputFilename, &ErrorMessage);
   if (!Output) {
     llvm::errs() << ErrorMessage << "\n";
     return 1;

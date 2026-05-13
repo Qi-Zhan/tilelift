@@ -1,0 +1,1434 @@
+#include "TileLift/Passes.h"
+#include "TileLift/TileIR.h"
+
+#include "mlir/Dialect/Affine/IR/AffineOps.h"
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Math/IR/Math.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/IR/AffineExpr.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/Pass/Pass.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/StringExtras.h"
+#include "llvm/Support/raw_ostream.h"
+
+#include <string>
+
+using namespace mlir;
+
+namespace tile_lift {
+namespace {
+
+static std::string attrToString(Attribute Attr) {
+  std::string Result;
+  llvm::raw_string_ostream OS(Result);
+  Attr.print(OS);
+  return Result;
+}
+
+static std::string sanitize(StringRef Name) {
+  std::string Result;
+  Result.reserve(Name.size());
+  for (char C : Name) {
+    if (llvm::isAlnum(C) || C == '_')
+      Result.push_back(C);
+    else
+      Result.push_back('_');
+  }
+  if (Result.empty() || llvm::isDigit(Result.front()))
+    Result.insert(Result.begin(), '_');
+  return Result;
+}
+
+static void replaceAllInPlace(std::string &Text, StringRef From, StringRef To) {
+  if (From.empty())
+    return;
+  size_t Pos = 0;
+  while ((Pos = Text.find(From.str(), Pos)) != std::string::npos) {
+    Text.replace(Pos, From.size(), To.str());
+    Pos += To.size();
+  }
+}
+
+static std::string valueLiteral(Value V) {
+  std::string Result;
+  llvm::raw_string_ostream OS(Result);
+  V.printAsOperand(OS, OpPrintingFlags().skipRegions());
+  return sanitize(Result);
+}
+
+static Value memsetMemRefOperand(func::CallOp Call) {
+  if (Call.getCallee() != "cudaMemsetAsync" || Call.getNumOperands() < 1)
+    return {};
+
+  Operation *PointerToMemRef = Call.getOperand(0).getDefiningOp();
+  if (!PointerToMemRef ||
+      PointerToMemRef->getName().getStringRef() != "polygeist.pointer2memref" ||
+      PointerToMemRef->getNumOperands() != 1)
+    return {};
+
+  Operation *MemRefToPointer = PointerToMemRef->getOperand(0).getDefiningOp();
+  if (!MemRefToPointer ||
+      MemRefToPointer->getName().getStringRef() != "polygeist.memref2pointer" ||
+      MemRefToPointer->getNumOperands() != 1)
+    return {};
+
+  return MemRefToPointer->getOperand(0);
+}
+
+class TritonPrinter {
+public:
+  TritonPrinter(ModuleOp Module, raw_ostream &OS) : Module(Module), OS(OS) {}
+
+  void print() {
+    OS << "import torch\n";
+    OS << "import triton\n";
+    OS << "import triton.language as tl\n";
+    OS << "from triton.language.extra import libdevice\n\n";
+
+    for (func::FuncOp Func : Module.getOps<func::FuncOp>()) {
+      if (Func.isDeclaration() || Func->hasAttr("tile.extracted_block"))
+        continue;
+      printHost(Func);
+      OS << "\n";
+    }
+  }
+
+private:
+  ModuleOp Module;
+  raw_ostream &OS;
+  DenseMap<Value, std::string> Names;
+  unsigned NextValueName;
+  unsigned NextMaskName;
+
+  void resetNames() {
+    Names.clear();
+    NextValueName = 0;
+    NextMaskName = 0;
+  }
+
+  std::string name(Value V) {
+    auto It = Names.find(V);
+    if (It != Names.end())
+      return It->second;
+    std::string Result = valueLiteral(V);
+    Names[V] = Result;
+    return Result;
+  }
+
+  void bind(Value V, StringRef Name) { Names[V] = Name.str(); }
+
+  std::string freshValue() { return "v" + std::to_string(NextValueName++); }
+
+  std::string freshMask() { return "mask" + std::to_string(NextMaskName++); }
+
+  std::string resultName(Value V) {
+    auto It = Names.find(V);
+    if (It != Names.end())
+      return It->second;
+    std::string Result = freshValue();
+    bind(V, Result);
+    return Result;
+  }
+
+  unsigned axisNumber(tile::ProgramDim Axis) {
+    return static_cast<unsigned>(Axis);
+  }
+
+  std::string scalarArgType(Type Ty) {
+    if (Ty.isIndex() || Ty.isInteger(32) || Ty.isInteger(64))
+      return "";
+    return "";
+  }
+
+  std::string tritonType(Type Ty) {
+    Ty = getElementTypeOrSelf(Ty);
+    if (Ty.isF32())
+      return "tl.float32";
+    if (Ty.isF16())
+      return "tl.float16";
+    if (Ty.isInteger(1))
+      return "tl.int1";
+    if (Ty.isInteger(8))
+      return "tl.int8";
+    if (Ty.isInteger(16))
+      return "tl.int16";
+    if (Ty.isInteger(32) || Ty.isIndex())
+      return "tl.int32";
+    if (Ty.isInteger(64))
+      return "tl.int64";
+    return "tl.float32";
+  }
+
+  std::string affineExpr(AffineExpr Expr, ArrayRef<std::string> Dims,
+                         ArrayRef<std::string> Symbols) {
+    if (auto Dim = Expr.dyn_cast<AffineDimExpr>())
+      return Dims[Dim.getPosition()];
+    if (auto Symbol = Expr.dyn_cast<AffineSymbolExpr>())
+      return Symbols[Symbol.getPosition()];
+    if (auto Constant = Expr.dyn_cast<AffineConstantExpr>())
+      return std::to_string(Constant.getValue());
+    if (auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>()) {
+      std::string Lhs = affineExpr(Binary.getLHS(), Dims, Symbols);
+      std::string Rhs = affineExpr(Binary.getRHS(), Dims, Symbols);
+      switch (Binary.getKind()) {
+      case AffineExprKind::Add:
+        return "(" + Lhs + " + " + Rhs + ")";
+      case AffineExprKind::Mul:
+        return "(" + Lhs + " * " + Rhs + ")";
+      case AffineExprKind::FloorDiv:
+        return "(" + Lhs + " // " + Rhs + ")";
+      case AffineExprKind::CeilDiv:
+        return "tl.cdiv(" + Lhs + ", " + Rhs + ")";
+      case AffineExprKind::Mod:
+        return "(" + Lhs + " % " + Rhs + ")";
+      default:
+        return "<affine-expr>";
+      }
+    }
+    return "<affine-expr>";
+  }
+
+  std::string affineMapResult(AffineMap Map, ValueRange Operands) {
+    SmallVector<std::string, 4> Dims;
+    SmallVector<std::string, 4> Symbols;
+    for (unsigned I = 0; I < Map.getNumDims(); ++I)
+      Dims.push_back(I == 0 ? "lane0" : ("lane" + std::to_string(I)));
+    for (Value Operand : Operands)
+      Symbols.push_back(name(Operand));
+    while (Symbols.size() < Map.getNumSymbols())
+      Symbols.push_back("sym" + std::to_string(Symbols.size()));
+    if (Map.getNumResults() == 0)
+      return "0";
+    return affineExpr(Map.getResult(0), Dims, Symbols);
+  }
+
+  std::string integerSetPredicate(StringRef Predicate, ValueRange Operands) {
+    std::string Text = Predicate.str();
+    size_t Colon = Text.find(':');
+    unsigned NumDims = 0;
+    if (Colon != std::string::npos) {
+      StringRef Header(Text.data(), Colon);
+      for (unsigned I = 0; I < 8; ++I) {
+        std::string Dim = "d" + std::to_string(I);
+        if (Header.contains(Dim))
+          NumDims = I + 1;
+      }
+    }
+    if (Colon != std::string::npos)
+      Text = Text.substr(Colon + 1);
+    Text = llvm::StringRef(Text).trim().str();
+    if (!Text.empty() && Text.front() == '(' && Text.back() == ')')
+      Text = Text.substr(1, Text.size() - 2);
+
+    for (unsigned I = 0; I < 8; ++I) {
+      std::string Replacement = I < Operands.size()
+                                    ? name(Operands[I])
+                                    : ("lane" + std::to_string(I));
+      replaceAllInPlace(Text, "d" + std::to_string(I), Replacement);
+    }
+    for (auto It : llvm::enumerate(Operands.drop_front(NumDims))) {
+      std::string Symbol = "s" + std::to_string(It.index());
+      replaceAllInPlace(Text, Symbol, name(It.value()));
+    }
+    replaceAllInPlace(Text, " mod ", " % ");
+    replaceAllInPlace(Text, " floordiv ", " // ");
+    if (Text.find(',') != std::string::npos) {
+      replaceAllInPlace(Text, ",", ") & (");
+      Text = "(" + Text + ")";
+    }
+    return Text;
+  }
+
+  std::string binaryKind(StringRef Kind) {
+    return llvm::StringSwitch<std::string>(Kind)
+        .Case("arith.addf", "+")
+        .Case("arith.addi", "+")
+        .Case("arith.subf", "-")
+        .Case("arith.subi", "-")
+        .Case("arith.mulf", "*")
+        .Case("arith.muli", "*")
+        .Case("arith.divf", "/")
+        .Case("arith.divsi", "//")
+        .Case("arith.maximumf", "max")
+        .Default("");
+  }
+
+  std::string constantLiteral(Attribute Value) {
+    if (auto Int = dyn_cast<IntegerAttr>(Value))
+      return std::to_string(Int.getInt());
+    if (auto Float = dyn_cast<FloatAttr>(Value)) {
+      const APFloat &APF = Float.getValue();
+      if (APF.isInfinity())
+        return APF.isNegative() ? "-float(\"inf\")" : "float(\"inf\")";
+      std::string Result;
+      llvm::raw_string_ostream OS(Result);
+      APF.print(OS);
+      return Result;
+    }
+    return attrToString(Value);
+  }
+
+  std::optional<unsigned> dynamicBlockArg(func::FuncOp BlockFunc) {
+    std::optional<unsigned> ArgIndex;
+    WalkResult Result = BlockFunc.walk([&](tile::MakeRangeOp Range) {
+      auto Attr = Range->getAttrOfType<IntegerAttr>("tile.dynamic_bound_arg");
+      if (!Attr)
+        return WalkResult::advance();
+      unsigned Index = static_cast<unsigned>(Attr.getInt());
+      if (ArgIndex && *ArgIndex != Index)
+        return WalkResult::interrupt();
+      ArgIndex = Index;
+      return WalkResult::advance();
+    });
+    if (Result.wasInterrupted())
+      return std::nullopt;
+    return ArgIndex;
+  }
+
+  std::string blockTileSize(func::FuncOp BlockFunc) {
+    if (std::optional<unsigned> ArgIndex = dynamicBlockArg(BlockFunc))
+      return "triton.next_power_of_2(arg" + std::to_string(*ArgIndex) + ")";
+
+    int64_t Size = 1;
+    WalkResult Result = BlockFunc.walk([&](Operation *Op) {
+      auto Shape = Op->getAttrOfType<ArrayAttr>("shape");
+      if (!Shape || Shape.empty())
+        return WalkResult::advance();
+      for (Attribute Attr : Shape) {
+        if (auto Int = dyn_cast<IntegerAttr>(Attr))
+          Size *= Int.getInt();
+      }
+      return WalkResult::interrupt();
+    });
+    return std::to_string(Result.wasInterrupted() ? Size : 128);
+  }
+
+  std::optional<int64_t> staticLaneExtent(func::FuncOp BlockFunc) {
+    std::optional<int64_t> Extent;
+    BlockFunc.walk([&](tile::MakeRangeOp Range) {
+      int64_t Start = Range.getStartAttr().getValue().getSExtValue();
+      int64_t End = Range.getEndAttr().getValue().getSExtValue();
+      if (End <= Start)
+        return;
+      if (!Extent)
+        Extent = End - Start;
+    });
+    return Extent;
+  }
+
+  std::optional<std::string>
+  stripGridLaneFactor(AffineExpr Expr, ArrayRef<std::string> Dims,
+                      ArrayRef<std::string> Symbols, int64_t LaneExtent) {
+    auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>();
+    if (!Binary || Binary.getKind() != AffineExprKind::Mul)
+      return std::nullopt;
+
+    if (auto Rhs = Binary.getRHS().dyn_cast<AffineConstantExpr>()) {
+      if (Rhs.getValue() == LaneExtent)
+        return affineExpr(Binary.getLHS(), Dims, Symbols);
+    }
+    if (auto Lhs = Binary.getLHS().dyn_cast<AffineConstantExpr>()) {
+      if (Lhs.getValue() == LaneExtent)
+        return affineExpr(Binary.getRHS(), Dims, Symbols);
+    }
+    return std::nullopt;
+  }
+
+  void printKernelHeader(func::FuncOp HostFunc, func::FuncOp BlockFunc) {
+    OS << "@triton.jit\n";
+    OS << "def " << sanitize(HostFunc.getSymName()) << "_kernel(";
+    SmallVector<std::string, 8> Args;
+    for (auto It : llvm::enumerate(HostFunc.getArguments())) {
+      std::string ArgName = "arg" + std::to_string(It.index());
+      Args.push_back(ArgName + scalarArgType(It.value().getType()));
+    }
+    Args.push_back("BLOCK: tl.constexpr");
+    OS << llvm::join(Args, ", ") << "):\n";
+  }
+
+  void printHost(func::FuncOp Func) {
+    resetNames();
+
+    affine::AffineParallelOp Launch;
+    func::CallOp LaunchCall;
+    for (Operation &Op : Func.getBody().front().without_terminator()) {
+      if (auto Call = dyn_cast<func::CallOp>(Op)) {
+        func::FuncOp BlockFunc = Module.lookupSymbol<func::FuncOp>(
+            Call.getCallee());
+        if (BlockFunc && BlockFunc->hasAttr("tile.extracted_block")) {
+          LaunchCall = Call;
+          break;
+        }
+      }
+
+      auto Parallel = dyn_cast<affine::AffineParallelOp>(Op);
+      if (!Parallel)
+        continue;
+      for (Operation &Nested : Parallel.getBody()->without_terminator()) {
+        if (auto Call = dyn_cast<func::CallOp>(Nested)) {
+          Launch = Parallel;
+          LaunchCall = Call;
+          break;
+        }
+      }
+      if (Launch)
+        break;
+    }
+
+    if (!LaunchCall) {
+      OS << "# unsupported host function: " << Func.getSymName() << "\n";
+      return;
+    }
+
+    func::FuncOp BlockFunc =
+        Module.lookupSymbol<func::FuncOp>(LaunchCall.getCallee());
+    if (!BlockFunc) {
+      OS << "# missing extracted block function: " << LaunchCall.getCallee()
+         << "\n";
+      return;
+    }
+
+    bindBlockArguments(BlockFunc, LaunchCall);
+
+    printKernelHeader(Func, BlockFunc);
+    bindHostArguments(Func);
+    bindBlockArguments(BlockFunc, LaunchCall);
+    printBlockBody(BlockFunc);
+    printLauncher(Func, Launch, LaunchCall, BlockFunc);
+  }
+
+  void bindHostArguments(func::FuncOp Func) {
+    for (auto It : llvm::enumerate(Func.getArguments()))
+      bind(It.value(), "arg" + std::to_string(It.index()));
+  }
+
+  void bindBlockArguments(func::FuncOp BlockFunc, func::CallOp Call) {
+    for (auto It : llvm::enumerate(BlockFunc.getArguments())) {
+      if (It.index() >= Call.getNumOperands())
+        continue;
+      Value Operand = Call.getOperand(It.index());
+      if (isa<tile::PointerType>(It.value().getType()) &&
+          Operand.getDefiningOp<tile::MakePtrOp>()) {
+        bind(It.value(), "arg" + std::to_string(It.index()));
+        continue;
+      }
+      bind(It.value(), name(Operand));
+    }
+  }
+
+  void printPrefix(func::FuncOp Func, affine::AffineParallelOp Launch) {
+    for (Operation &Op : Func.getBody().front().without_terminator()) {
+      if (&Op == Launch.getOperation())
+        break;
+      if (printScalarOperation(Op, "    ", /*Host=*/true))
+        continue;
+      OS << "    # unsupported prefix: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+    }
+  }
+
+  bool printScalarOperation(Operation &Op, StringRef Indent, bool Host) {
+    if (auto Constant = dyn_cast<arith::ConstantOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Constant.getResult(), Result);
+      OS << Indent << Result << " = " << constantLiteral(Constant.getValue())
+         << "\n";
+      return true;
+    }
+    if (auto Cast = dyn_cast<arith::IndexCastOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Cast.getResult(), Result);
+      if (Host)
+        OS << Indent << Result << " = int(" << name(Cast.getIn()) << ")\n";
+      else
+        OS << Indent << Result << " = " << name(Cast.getIn()) << "\n";
+      return true;
+    }
+    if (auto Cast = dyn_cast<arith::ExtSIOp>(Op)) {
+      return printCast(Cast.getOut(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    }
+    if (auto Cast = dyn_cast<arith::ExtUIOp>(Op)) {
+      return printCast(Cast.getOut(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    }
+    if (auto Cast = dyn_cast<arith::TruncIOp>(Op)) {
+      return printCast(Cast.getOut(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    }
+    if (auto Cast = dyn_cast<arith::ExtFOp>(Op))
+      return printCast(Cast.getResult(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    if (auto Cast = dyn_cast<arith::TruncFOp>(Op))
+      return printCast(Cast.getResult(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    if (auto Cast = dyn_cast<arith::SIToFPOp>(Op))
+      return printCast(Cast.getOut(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    if (auto Cast = dyn_cast<arith::FPToSIOp>(Op))
+      return printCast(Cast.getOut(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    if (auto Cast = dyn_cast<arith::FPToUIOp>(Op))
+      return printCast(Cast.getOut(), name(Cast.getIn()),
+                       tritonType(Cast.getType()), Indent, Host);
+    if (auto Cast = dyn_cast<arith::BitcastOp>(Op))
+      return printBitcast(Cast.getResult(), name(Cast.getIn()),
+                          tritonType(Cast.getType()), Indent, Host);
+    if (auto Add = dyn_cast<arith::AddIOp>(Op))
+      return printBinary(Add.getResult(), name(Add.getLhs()), "+",
+                         name(Add.getRhs()), Indent);
+    if (auto Add = dyn_cast<arith::AddFOp>(Op))
+      return printBinary(Add.getResult(), name(Add.getLhs()), "+",
+                         name(Add.getRhs()), Indent);
+    if (auto Sub = dyn_cast<arith::SubIOp>(Op))
+      return printBinary(Sub.getResult(), name(Sub.getLhs()), "-",
+                         name(Sub.getRhs()), Indent);
+    if (auto Sub = dyn_cast<arith::SubFOp>(Op))
+      return printBinary(Sub.getResult(), name(Sub.getLhs()), "-",
+                         name(Sub.getRhs()), Indent);
+    if (auto Mul = dyn_cast<arith::MulIOp>(Op))
+      return printBinary(Mul.getResult(), name(Mul.getLhs()), "*",
+                         name(Mul.getRhs()), Indent);
+    if (auto Mul = dyn_cast<arith::MulFOp>(Op))
+      return printBinary(Mul.getResult(), name(Mul.getLhs()), "*",
+                         name(Mul.getRhs()), Indent);
+    if (auto Div = dyn_cast<arith::DivSIOp>(Op))
+      return printBinary(Div.getResult(), name(Div.getLhs()), "//",
+                         name(Div.getRhs()), Indent);
+    if (auto Div = dyn_cast<arith::DivUIOp>(Op))
+      return printBinary(Div.getResult(), name(Div.getLhs()), "//",
+                         name(Div.getRhs()), Indent);
+    if (auto Div = dyn_cast<arith::DivFOp>(Op))
+      return printBinary(Div.getResult(), name(Div.getLhs()), "/",
+                         name(Div.getRhs()), Indent);
+    if (auto Div = dyn_cast<arith::FloorDivSIOp>(Op))
+      return printBinary(Div.getResult(), name(Div.getLhs()), "//",
+                         name(Div.getRhs()), Indent);
+    if (auto Max = dyn_cast<arith::MaximumFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Max.getResult(), Result);
+      OS << Indent << Result << " = tl.maximum(" << name(Max.getLhs()) << ", "
+         << name(Max.getRhs()) << ")\n";
+      return true;
+    }
+    if (auto Min = dyn_cast<arith::MinimumFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Min.getResult(), Result);
+      OS << Indent << Result << " = tl.minimum(" << name(Min.getLhs()) << ", "
+         << name(Min.getRhs()) << ")\n";
+      return true;
+    }
+    if (auto Neg = dyn_cast<arith::NegFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Neg.getResult(), Result);
+      OS << Indent << Result << " = -" << name(Neg.getOperand()) << "\n";
+      return true;
+    }
+    if (auto Rem = dyn_cast<arith::RemSIOp>(Op))
+      return printBinary(Rem.getResult(), name(Rem.getLhs()), "%",
+                         name(Rem.getRhs()), Indent);
+    if (auto Rem = dyn_cast<arith::RemUIOp>(Op))
+      return printBinary(Rem.getResult(), name(Rem.getLhs()), "%",
+                         name(Rem.getRhs()), Indent);
+    if (auto XOr = dyn_cast<arith::XOrIOp>(Op))
+      return printBinary(XOr.getResult(), name(XOr.getLhs()), "^",
+                         name(XOr.getRhs()), Indent);
+    if (auto And = dyn_cast<arith::AndIOp>(Op))
+      return printBinary(And.getResult(), name(And.getLhs()), "&",
+                         name(And.getRhs()), Indent);
+    if (auto Or = dyn_cast<arith::OrIOp>(Op))
+      return printBinary(Or.getResult(), name(Or.getLhs()), "|",
+                         name(Or.getRhs()), Indent);
+    if (auto Shift = dyn_cast<arith::ShLIOp>(Op))
+      return printBinary(Shift.getResult(), name(Shift.getLhs()), "<<",
+                         name(Shift.getRhs()), Indent);
+    if (auto Shift = dyn_cast<arith::ShRSIOp>(Op))
+      return printBinary(Shift.getResult(), name(Shift.getLhs()), ">>",
+                         name(Shift.getRhs()), Indent);
+    if (auto Shift = dyn_cast<arith::ShRUIOp>(Op))
+      return printBinary(Shift.getResult(), name(Shift.getLhs()), ">>",
+                         name(Shift.getRhs()), Indent);
+    if (auto Exp = dyn_cast<math::ExpOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Exp.getResult(), Result);
+      OS << Indent << Result << " = tl.exp(" << name(Exp.getOperand())
+         << ")\n";
+      return true;
+    }
+    if (auto Sin = dyn_cast<math::SinOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Sin.getResult(), Result);
+      OS << Indent << Result << " = tl.sin(" << name(Sin.getOperand())
+         << ")\n";
+      return true;
+    }
+    if (auto Cos = dyn_cast<math::CosOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Cos.getResult(), Result);
+      OS << Indent << Result << " = tl.cos(" << name(Cos.getOperand())
+         << ")\n";
+      return true;
+    }
+    if (auto Sqrt = dyn_cast<math::SqrtOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Sqrt.getResult(), Result);
+      OS << Indent << Result << " = tl.sqrt(" << name(Sqrt.getOperand())
+         << ")\n";
+      return true;
+    }
+    if (auto Abs = dyn_cast<math::AbsFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Abs.getResult(), Result);
+      OS << Indent << Result << " = tl.abs(" << name(Abs.getOperand())
+         << ")\n";
+      return true;
+    }
+    if (auto Log = dyn_cast<math::LogOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Log.getResult(), Result);
+      OS << Indent << Result << " = tl.log(" << name(Log.getOperand())
+         << ")\n";
+      return true;
+    }
+    if (auto Pow = dyn_cast<math::PowFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Pow.getResult(), Result);
+      OS << Indent << Result << " = tl.exp(" << name(Pow.getRhs())
+         << " * tl.log(" << name(Pow.getLhs()) << "))\n";
+      return true;
+    }
+    if (auto Tanh = dyn_cast<math::TanhOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Tanh.getResult(), Result);
+      OS << Indent << Result << " = libdevice.tanh("
+         << name(Tanh.getOperand()) << ")\n";
+      return true;
+    }
+    if (auto Rsqrt = dyn_cast<math::RsqrtOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Rsqrt.getResult(), Result);
+      OS << Indent << Result << " = libdevice.rsqrt("
+         << name(Rsqrt.getOperand()) << ")\n";
+      return true;
+    }
+    if (auto RoundEven = dyn_cast<math::RoundEvenOp>(Op)) {
+      std::string Result = freshValue();
+      bind(RoundEven.getResult(), Result);
+      OS << Indent << Result << " = libdevice.nearbyint("
+         << name(RoundEven.getOperand()) << ")\n";
+      return true;
+    }
+    if (auto Call = dyn_cast<func::CallOp>(Op)) {
+      if (Call.getCallee() == "__nv_rsqrtf" && Call.getNumOperands() == 1 &&
+          Call.getNumResults() == 1) {
+        std::string Result = freshValue();
+        bind(Call.getResult(0), Result);
+        OS << Indent << Result << " = libdevice.rsqrt("
+           << name(Call.getOperand(0)) << ")\n";
+        return true;
+      }
+      if (Call.getCallee() == "__nv_sqrtf" && Call.getNumOperands() == 1 &&
+          Call.getNumResults() == 1) {
+        std::string Result = freshValue();
+        bind(Call.getResult(0), Result);
+        OS << Indent << Result << " = tl.sqrt(" << name(Call.getOperand(0))
+           << ")\n";
+        return true;
+      }
+      if (Call.getCallee() == "__nv_logf" && Call.getNumOperands() == 1 &&
+          Call.getNumResults() == 1) {
+        std::string Result = freshValue();
+        bind(Call.getResult(0), Result);
+        OS << Indent << Result << " = tl.log(" << name(Call.getOperand(0))
+           << ")\n";
+        return true;
+      }
+    }
+    if (auto Cmp = dyn_cast<arith::CmpIOp>(Op)) {
+      std::string Predicate = llvm::StringSwitch<std::string>(
+                                  stringifyCmpIPredicate(Cmp.getPredicate()))
+                                  .Case("slt", "<")
+                                  .Case("sle", "<=")
+                                  .Case("sgt", ">")
+                                  .Case("sge", ">=")
+                                  .Case("ult", "<")
+                                  .Case("ule", "<=")
+                                  .Case("ugt", ">")
+                                  .Case("uge", ">=")
+                                  .Case("eq", "==")
+                                  .Case("ne", "!=")
+                                  .Default("<cmp>");
+      return printBinary(Cmp.getResult(), name(Cmp.getLhs()), Predicate,
+                         name(Cmp.getRhs()), Indent);
+    }
+    if (auto Cmp = dyn_cast<arith::CmpFOp>(Op)) {
+      std::string Predicate = llvm::StringSwitch<std::string>(
+                                  stringifyCmpFPredicate(Cmp.getPredicate()))
+                                  .Case("olt", "<")
+                                  .Case("ole", "<=")
+                                  .Case("ogt", ">")
+                                  .Case("oge", ">=")
+                                  .Case("ult", "<")
+                                  .Case("ule", "<=")
+                                  .Case("ugt", ">")
+                                  .Case("uge", ">=")
+                                  .Case("oeq", "==")
+                                  .Case("one", "!=")
+                                  .Case("ueq", "==")
+                                  .Case("une", "!=")
+                                  .Default("<cmp>");
+      return printBinary(Cmp.getResult(), name(Cmp.getLhs()), Predicate,
+                         name(Cmp.getRhs()), Indent);
+    }
+    if (auto Select = dyn_cast<arith::SelectOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Select.getResult(), Result);
+      if (Host) {
+        OS << Indent << Result << " = " << name(Select.getTrueValue())
+           << " if " << name(Select.getCondition()) << " else "
+           << name(Select.getFalseValue()) << "\n";
+      } else {
+        OS << Indent << Result << " = tl.where(" << name(Select.getCondition())
+           << ", " << name(Select.getTrueValue()) << ", "
+           << name(Select.getFalseValue()) << ")\n";
+      }
+      return true;
+    }
+    return false;
+  }
+
+  bool printCast(Value ResultValue, StringRef Operand, StringRef Type,
+                 StringRef Indent, bool Host) {
+    std::string Result = resultName(ResultValue);
+    if (Host)
+      OS << Indent << Result << " = int(" << Operand << ")\n";
+    else
+      OS << Indent << Result << " = " << Operand << ".to(" << Type << ")\n";
+    return true;
+  }
+
+  bool printBitcast(Value ResultValue, StringRef Operand, StringRef Type,
+                    StringRef Indent, bool Host) {
+    std::string Result = resultName(ResultValue);
+    if (Host)
+      OS << Indent << Result << " = " << Operand << "\n";
+    else
+      OS << Indent << Result << " = " << Operand << ".to(" << Type
+         << ", bitcast=True)\n";
+    return true;
+  }
+
+  bool printBinary(Value ResultValue, StringRef Lhs, StringRef Op,
+                   StringRef Rhs, StringRef Indent) {
+    std::string Result = resultName(ResultValue);
+    OS << Indent << Result << " = " << Lhs << " " << Op << " " << Rhs << "\n";
+    return true;
+  }
+
+  void printBlockBody(func::FuncOp BlockFunc) {
+    for (Operation &Op : BlockFunc.getBody().front().without_terminator()) {
+      if (printScalarOperation(Op, "    ", /*Host=*/false))
+        continue;
+      if (auto ProgramId = dyn_cast<tile::GetProgramIdOp>(Op)) {
+        printTileGetProgramId(ProgramId);
+        continue;
+      }
+      if (auto NumPrograms = dyn_cast<tile::GetNumProgramsOp>(Op)) {
+        printTileGetNumPrograms(NumPrograms);
+        continue;
+      }
+      if (auto MakePtr = dyn_cast<tile::MakePtrOp>(Op)) {
+        printTileMakePtr(MakePtr);
+        continue;
+      }
+      if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
+        printTileMakeRange(MakeRange);
+        continue;
+      }
+      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
+        printTileAddPtr(AddPtr);
+        continue;
+      }
+      if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
+        printTileMask(Mask);
+        continue;
+      }
+      if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
+        printTileSplat(Splat);
+        continue;
+      }
+      if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
+        printTileExpandDims(ExpandDims);
+        continue;
+      }
+      if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
+        printTileBroadcast(Broadcast);
+        continue;
+      }
+      if (auto Reshape = dyn_cast<tile::ReshapeOp>(Op)) {
+        printTileReshape(Reshape);
+        continue;
+      }
+      if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
+        printTileTrans(Trans);
+        continue;
+      }
+      if (auto Join = dyn_cast<tile::JoinOp>(Op)) {
+        printTileJoin(Join);
+        continue;
+      }
+      if (auto Split = dyn_cast<tile::SplitOp>(Op)) {
+        printTileSplit(Split);
+        continue;
+      }
+      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
+        printTileLoad(Load);
+        continue;
+      }
+      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
+        printTileStore(Store);
+        continue;
+      }
+      if (auto Atomic = dyn_cast<tile::AtomicRMWOp>(Op)) {
+        printTileAtomicRMW(Atomic);
+        continue;
+      }
+      if (auto Cast = dyn_cast<tile::CastOp>(Op)) {
+        printTileCast(Cast);
+        continue;
+      }
+      if (auto Select = dyn_cast<tile::SelectOp>(Op)) {
+        printTileSelect(Select);
+        continue;
+      }
+      if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
+        printTileDot(Dot);
+        continue;
+      }
+      if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
+        printTileReduce(Reduce);
+        continue;
+      }
+      if (auto For = dyn_cast<affine::AffineForOp>(Op)) {
+        printAffineFor(For);
+        continue;
+      }
+      if (auto While = dyn_cast<scf::WhileOp>(Op)) {
+        if (printScfWhile(While, "    "))
+          continue;
+      }
+      if (Op.hasTrait<OpTrait::IsTerminator>())
+        continue;
+      OS << "    # unsupported block op: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+    }
+  }
+
+  void printTileGetProgramId(tile::GetProgramIdOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result << " = tl.program_id(" << axisNumber(Op.getAxis())
+       << ")\n";
+  }
+
+  void printTileGetNumPrograms(tile::GetNumProgramsOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result << " = tl.num_programs(" << axisNumber(Op.getAxis())
+       << ")\n";
+  }
+
+  void printTileMakePtr(tile::MakePtrOp Op) {
+    if (auto SourceArg = Op->getAttrOfType<IntegerAttr>("tile.source_arg")) {
+      bind(Op.getResult(), "arg" + std::to_string(SourceArg.getInt()));
+      return;
+    }
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result
+       << " = None  # tt.make_ptr local/shared pointer placeholder\n";
+  }
+
+  void printTileMakeRange(tile::MakeRangeOp Op) {
+    printTileMakeRangeIndented(Op, "    ");
+  }
+
+  void printTileMakeRangeIndented(tile::MakeRangeOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    int64_t Start = Op.getStartAttr().getValue().getSExtValue();
+    int64_t End = Op.getEndAttr().getValue().getSExtValue();
+    OS << Indent << Result << " = tl.arange(" << Start << ", ";
+    if (End < 0)
+      OS << "BLOCK";
+    else
+      OS << End;
+    OS << ")\n";
+  }
+
+  void printTileAddPtr(tile::AddPtrOp Op) {
+    printTileAddPtrIndented(Op, "    ");
+  }
+
+  void printTileAddPtrIndented(tile::AddPtrOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << Indent << Result << " = " << name(Op.getPtr()) << " + "
+       << name(Op.getOffset()) << "\n";
+  }
+
+  void printTileMask(tile::MaskOp Op) {
+    printTileMaskIndented(Op, "    ");
+  }
+
+  void printTileMaskIndented(tile::MaskOp Op, StringRef Indent) {
+    std::string Result = freshMask();
+    bind(Op.getResult(), Result);
+    std::string Predicate =
+        integerSetPredicate(Op.getPredicate(), Op.getInputs());
+    OS << Indent << Result << " = " << Predicate << "\n";
+  }
+
+  void printTileSplat(tile::SplatOp Op) { printTileSplatIndented(Op, "    "); }
+
+  void printTileSplatIndented(tile::SplatOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    if (isa<tile::PointerType>(getElementTypeOrSelf(Op.getType()))) {
+      OS << Indent << Result << " = " << name(Op.getSrc()) << " + tl.full("
+         << tritonShape(Op.getType()) << ", 0, tl.int32)\n";
+      return;
+    }
+    OS << Indent << Result << " = tl.full(" << tritonShape(Op.getType()) << ", "
+       << name(Op.getSrc()) << ", " << tritonType(Op.getType()) << ")\n";
+  }
+
+  void printTileExpandDims(tile::ExpandDimsOp Op) {
+    printTileExpandDimsIndented(Op, "    ");
+  }
+
+  void printTileExpandDimsIndented(tile::ExpandDimsOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << Indent << Result << " = tl.expand_dims(" << name(Op.getSrc()) << ", "
+       << Op.getAxis() << ")\n";
+  }
+
+  void printTileBroadcast(tile::BroadcastOp Op) {
+    printTileBroadcastIndented(Op, "    ");
+  }
+
+  void printTileBroadcastIndented(tile::BroadcastOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << Indent << Result << " = tl.broadcast_to(" << name(Op.getSrc()) << ", "
+       << tritonShape(Op.getType()) << ")\n";
+  }
+
+  void printTileReshape(tile::ReshapeOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result << " = tl.reshape(" << name(Op.getSrc()) << ", "
+       << tritonShape(Op.getType()) << ")\n";
+  }
+
+  void printTileTrans(tile::TransOp Op) {
+    printTileTransIndented(Op, "    ");
+  }
+
+  void printTileTransIndented(tile::TransOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << Indent << Result << " = tl.trans(" << name(Op.getSrc()) << ")\n";
+  }
+
+  void printTileJoin(tile::JoinOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result << " = tl.join(" << name(Op.getLhs()) << ", "
+       << name(Op.getRhs()) << ")\n";
+  }
+
+  void printTileSplit(tile::SplitOp Op) {
+    std::string Lhs = freshValue();
+    std::string Rhs = freshValue();
+    bind(Op.getOutLhs(), Lhs);
+    bind(Op.getOutRhs(), Rhs);
+    OS << "    " << Lhs << ", " << Rhs << " = tl.split(" << name(Op.getSrc())
+       << ")\n";
+  }
+
+  void printTileLoad(tile::LoadOp Op) { printTileLoadIndented(Op, "    "); }
+
+  void printTileLoadIndented(tile::LoadOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << Indent << Result << " = tl.load(" << name(Op.getPtr());
+    if (Op.getMask())
+      OS << ", mask=" << name(Op.getMask());
+    if (Op.getOther())
+      OS << ", other=" << name(Op.getOther());
+    OS << ")\n";
+  }
+
+  void printTileStore(tile::StoreOp Op) { printTileStoreIndented(Op, "    "); }
+
+  void printTileStoreIndented(tile::StoreOp Op, StringRef Indent) {
+    OS << Indent << "tl.store(" << name(Op.getPtr()) << ", "
+       << name(Op.getValue());
+    if (Op.getMask())
+      OS << ", mask=" << name(Op.getMask());
+    OS << ")\n";
+  }
+
+  void printTileAtomicRMW(tile::AtomicRMWOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    StringRef Intrinsic =
+        Op.getAtomicRmwOp() == tile::RMWOp::FADD ||
+                Op.getAtomicRmwOp() == tile::RMWOp::ADD
+            ? "tl.atomic_add"
+            : "tl.atomic_add";
+    OS << "    " << Result << " = " << Intrinsic << "(" << name(Op.getPtr())
+       << ", " << name(Op.getValue());
+    if (Op.getMask())
+      OS << ", sem=\"relaxed\", mask=" << name(Op.getMask());
+    else
+      OS << ", sem=\"relaxed\"";
+    OS << ")\n";
+  }
+
+  void printTileCast(tile::CastOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result << " = " << name(Op.getSrc()) << ".to("
+       << tritonType(Op.getType()) << ")\n";
+  }
+
+  void printTileSelect(tile::SelectOp Op) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << "    " << Result << " = tl.where(" << name(Op.getCond()) << ", "
+       << name(Op.getTrueValue()) << ", " << name(Op.getFalseValue()) << ")\n";
+  }
+
+  void printTileDot(tile::DotOp Op) { printTileDotIndented(Op, "    "); }
+
+  void printTileDotIndented(tile::DotOp Op, StringRef Indent) {
+    std::string Result = freshValue();
+    bind(Op.getResult(), Result);
+    OS << Indent << Result << " = tl.dot(" << name(Op.getA()) << ", "
+       << name(Op.getB()) << ", " << name(Op.getC()) << ", input_precision=\""
+       << tile::stringifyInputPrecision(Op.getInputPrecision()) << "\")\n";
+  }
+
+  void printTileReduce(tile::ReduceOp Op) { printTileReduceIndented(Op, "    "); }
+
+  void printTileReduceIndented(tile::ReduceOp Op, StringRef Indent) {
+    if (Op.getNumOperands() != 1 || Op.getNumResults() != 1) {
+      OS << Indent << "# unsupported reduce arity: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+      return;
+    }
+
+    StringRef Intrinsic = reduceIntrinsic(Op);
+    if (Intrinsic.empty()) {
+      OS << Indent << "# unsupported reduce combiner: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+      return;
+    }
+
+    std::string Result = freshValue();
+    bind(Op.getResult().front(), Result);
+    OS << Indent << Result << " = tl." << Intrinsic << "("
+       << name(Op.getSrcs().front()) << ", axis=" << Op.getAxis() << ")\n";
+  }
+
+  StringRef reduceIntrinsic(tile::ReduceOp Op) {
+    if (Op.getCombiner().empty())
+      return {};
+    Block &Block = Op.getCombiner().front();
+    auto Return = dyn_cast<tile::ReduceReturnOp>(Block.getTerminator());
+    if (!Return || Return.getNumOperands() != 1)
+      return {};
+
+    Value Result = Return.getOperand(0);
+    if (isa_and_nonnull<arith::AddFOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::AddIOp>(Result.getDefiningOp()))
+      return "sum";
+    if (isa_and_nonnull<arith::MaximumFOp>(Result.getDefiningOp()))
+      return "max";
+    if (isIntegerMaxSelect(Result))
+      return "max";
+    return {};
+  }
+
+  bool isIntegerMaxSelect(Value Result) {
+    auto Select = Result.getDefiningOp<arith::SelectOp>();
+    if (!Select)
+      return false;
+    auto Cmp = Select.getCondition().getDefiningOp<arith::CmpIOp>();
+    if (!Cmp)
+      return false;
+
+    Value TrueValue = Select.getTrueValue();
+    Value FalseValue = Select.getFalseValue();
+    Value Lhs = Cmp.getLhs();
+    Value Rhs = Cmp.getRhs();
+    switch (Cmp.getPredicate()) {
+    case arith::CmpIPredicate::sgt:
+    case arith::CmpIPredicate::sge:
+    case arith::CmpIPredicate::ugt:
+    case arith::CmpIPredicate::uge:
+      return TrueValue == Lhs && FalseValue == Rhs;
+    case arith::CmpIPredicate::slt:
+    case arith::CmpIPredicate::sle:
+    case arith::CmpIPredicate::ult:
+    case arith::CmpIPredicate::ule:
+      return TrueValue == Rhs && FalseValue == Lhs;
+    default:
+      return false;
+    }
+  }
+
+  void printAffineFor(affine::AffineForOp For) {
+    std::string IV = freshValue();
+    bind(For.getInductionVar(), IV);
+
+    std::string Lower = "0";
+    if (For.hasConstantLowerBound())
+      Lower = std::to_string(For.getConstantLowerBound());
+    std::string Upper = "0";
+    if (For.hasConstantUpperBound())
+      Upper = std::to_string(For.getConstantUpperBound());
+    else if (For.getUpperBoundOperands().size() == 1)
+      Upper = name(For.getUpperBoundOperands().front());
+
+    OS << "    for " << IV << " in range(" << Lower << ", " << Upper;
+    if (For.getStep() != 1)
+      OS << ", " << For.getStep();
+    OS << "):\n";
+
+    SmallVector<std::string, 4> IterNames;
+    for (BlockArgument Arg : For.getRegionIterArgs()) {
+      unsigned Index = Arg.getArgNumber();
+      if (Index == 0 || Index - 1 >= For.getInits().size())
+        continue;
+      std::string IterName = name(For.getInits()[Index - 1]);
+      bind(Arg, IterName);
+      IterNames.push_back(IterName);
+    }
+
+    for (Operation &Op : For.getBody()->without_terminator()) {
+      if (printScalarOperation(Op, "        ", /*Host=*/false))
+        continue;
+      if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
+        printTileMakeRangeIndented(MakeRange, "        ");
+        continue;
+      }
+      if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
+        printTileMaskIndented(Mask, "        ");
+        continue;
+      }
+      if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
+        printTileSplatIndented(Splat, "        ");
+        continue;
+      }
+      if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
+        printTileExpandDimsIndented(ExpandDims, "        ");
+        continue;
+      }
+      if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
+        printTileBroadcastIndented(Broadcast, "        ");
+        continue;
+      }
+      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
+        printTileAddPtrIndented(AddPtr, "        ");
+        continue;
+      }
+      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
+        printTileLoadIndented(Load, "        ");
+        continue;
+      }
+      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
+        printTileStoreIndented(Store, "        ");
+        continue;
+      }
+      if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
+        printTileTransIndented(Trans, "        ");
+        continue;
+      }
+      if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
+        printTileDotIndented(Dot, "        ");
+        continue;
+      }
+      if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
+        printTileReduceIndented(Reduce, "        ");
+        continue;
+      }
+      OS << "        # unsupported for op: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+    }
+
+    auto Yield =
+        dyn_cast<affine::AffineYieldOp>(For.getBody()->getTerminator());
+    if (Yield) {
+      for (auto It : llvm::enumerate(Yield.getOperands())) {
+        if (It.index() >= IterNames.size())
+          break;
+        OS << "        " << IterNames[It.index()] << " = " << name(It.value())
+           << "\n";
+      }
+    }
+
+    for (auto It : llvm::enumerate(For.getResults())) {
+      if (It.index() >= IterNames.size())
+        break;
+      bind(It.value(), IterNames[It.index()]);
+    }
+  }
+
+  bool printWhileBodyOperation(Operation &Op, StringRef Indent) {
+    if (printScalarOperation(Op, Indent, /*Host=*/false))
+      return true;
+    if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
+      printTileMakeRangeIndented(MakeRange, Indent);
+      return true;
+    }
+    if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
+      printTileMaskIndented(Mask, Indent);
+      return true;
+    }
+    if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
+      printTileSplatIndented(Splat, Indent);
+      return true;
+    }
+    if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
+      printTileExpandDimsIndented(ExpandDims, Indent);
+      return true;
+    }
+    if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
+      printTileBroadcastIndented(Broadcast, Indent);
+      return true;
+    }
+    if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
+      printTileAddPtrIndented(AddPtr, Indent);
+      return true;
+    }
+    if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
+      printTileLoadIndented(Load, Indent);
+      return true;
+    }
+    if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
+      printTileStoreIndented(Store, Indent);
+      return true;
+    }
+    if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
+      printTileTransIndented(Trans, Indent);
+      return true;
+    }
+    if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
+      printTileDotIndented(Dot, Indent);
+      return true;
+    }
+    if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
+      printTileReduceIndented(Reduce, Indent);
+      return true;
+    }
+    if (auto While = dyn_cast<scf::WhileOp>(Op))
+      return printScfWhile(While, Indent);
+    return false;
+  }
+
+  bool printWhileBefore(scf::WhileOp While, StringRef Indent) {
+    Block &Before = While.getBefore().front();
+    for (Operation &Op : Before.without_terminator()) {
+      if (printScalarOperation(Op, Indent, /*Host=*/false))
+        continue;
+      OS << Indent << "# unsupported while-before op: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+      return false;
+    }
+    return true;
+  }
+
+  bool printScfWhile(scf::WhileOp While, StringRef Indent) {
+    if (While.getBefore().empty() || While.getAfter().empty())
+      return false;
+
+    Block &Before = While.getBefore().front();
+    Block &After = While.getAfter().front();
+    auto Condition = dyn_cast<scf::ConditionOp>(Before.getTerminator());
+    auto Yield = dyn_cast<scf::YieldOp>(After.getTerminator());
+    if (!Condition || !Yield)
+      return false;
+    if (Before.getNumArguments() != While.getInits().size() ||
+        Yield.getNumOperands() != While.getInits().size())
+      return false;
+
+    SmallVector<std::string, 8> LoopVars;
+    LoopVars.reserve(While.getInits().size());
+    for (auto It : llvm::enumerate(While.getInits())) {
+      std::string LoopVar = freshValue();
+      LoopVars.push_back(LoopVar);
+      bind(Before.getArgument(It.index()), LoopVar);
+      OS << Indent << LoopVar << " = " << name(It.value()) << "\n";
+    }
+
+    if (!printWhileBefore(While, Indent))
+      return true;
+
+    std::string ConditionName = name(Condition.getCondition());
+    OS << Indent << "while " << ConditionName << ":\n";
+
+    std::string BodyIndent = Indent.str() + "    ";
+    for (auto It : llvm::enumerate(After.getArguments())) {
+      if (It.index() < Condition.getArgs().size())
+        bind(It.value(), name(Condition.getArgs()[It.index()]));
+    }
+
+    for (Operation &Op : After.without_terminator()) {
+      if (printWhileBodyOperation(Op, BodyIndent))
+        continue;
+      OS << BodyIndent << "# unsupported while-body op: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+    }
+
+    OS << BodyIndent;
+    for (auto It : llvm::enumerate(LoopVars)) {
+      if (It.index() != 0)
+        OS << ", ";
+      OS << It.value();
+    }
+    OS << " = ";
+    for (auto It : llvm::enumerate(Yield.getOperands())) {
+      if (It.index() != 0)
+        OS << ", ";
+      OS << name(It.value());
+    }
+    OS << "\n";
+
+    for (auto It : llvm::enumerate(Before.getArguments()))
+      bind(It.value(), LoopVars[It.index()]);
+    printWhileBefore(While, BodyIndent);
+
+    for (auto It : llvm::enumerate(While.getResults())) {
+      if (It.index() >= Condition.getArgs().size())
+        break;
+      bind(It.value(), name(Condition.getArgs()[It.index()]));
+    }
+    return true;
+  }
+
+  std::string tritonShape(Type Ty) {
+    auto Shaped = dyn_cast<ShapedType>(Ty);
+    if (!Shaped || !Shaped.hasRank())
+      return "(BLOCK,)";
+    SmallVector<std::string, 4> Dims;
+    for (int64_t Dim : Shaped.getShape())
+      Dims.push_back(Dim == ShapedType::kDynamic ? "BLOCK"
+                                                 : std::to_string(Dim));
+    if (Dims.size() == 1)
+      return "(" + Dims.front() + ",)";
+    return "(" + llvm::join(Dims, ", ") + ")";
+  }
+
+  Type getElementTypeOrSelf(Type Ty) {
+    if (auto Shaped = dyn_cast<ShapedType>(Ty))
+      return Shaped.getElementType();
+    return Ty;
+  }
+
+  void printLauncher(func::FuncOp Func, affine::AffineParallelOp Launch,
+                     func::CallOp LaunchCall, func::FuncOp BlockFunc) {
+    resetNames();
+    OS << "\n";
+    OS << "def " << sanitize(Func.getSymName()) << "(";
+    SmallVector<std::string, 8> Args;
+    for (auto It : llvm::enumerate(Func.getArguments()))
+      Args.push_back("arg" + std::to_string(It.index()));
+    OS << llvm::join(Args, ", ") << "):\n";
+    for (auto It : llvm::enumerate(Func.getArguments()))
+      bind(It.value(), "arg" + std::to_string(It.index()));
+
+    for (Operation &Op : Func.getBody().front().without_terminator()) {
+      Operation *LaunchOp =
+          Launch ? Launch.getOperation() : LaunchCall.getOperation();
+      if (&Op == LaunchOp)
+        break;
+      if (auto Call = dyn_cast<func::CallOp>(Op)) {
+        if (Value MemRef = memsetMemRefOperand(Call))
+          OS << "    " << name(MemRef) << ".zero_()\n";
+        continue;
+      }
+      if (printScalarOperation(Op, "    ", /*Host=*/true))
+        continue;
+    }
+
+    SmallVector<std::string, 3> Grid;
+    if (Launch) {
+      AffineMap UpperMap = Launch.getUpperBoundsMap();
+      std::optional<int64_t> LaneExtent = staticLaneExtent(BlockFunc);
+      for (auto It : llvm::enumerate(UpperMap.getResults())) {
+        AffineExpr Expr = It.value();
+        SmallVector<std::string, 4> Dims;
+        SmallVector<std::string, 4> Symbols;
+        for (Value Operand : Launch.getUpperBoundsOperands())
+          Symbols.push_back(name(Operand));
+        if (It.index() == 0 && LaneExtent) {
+          if (std::optional<std::string> Stripped =
+                  stripGridLaneFactor(Expr, Dims, Symbols, *LaneExtent)) {
+            Grid.push_back(*Stripped);
+            continue;
+          }
+        }
+        Grid.push_back(affineExpr(Expr, Dims, Symbols));
+      }
+    } else {
+      Grid.push_back("1");
+    }
+    if (Grid.size() == 1)
+      OS << "    grid = (" << Grid[0] << ",)\n";
+    else
+      OS << "    grid = (" << llvm::join(Grid, ", ") << ")\n";
+    OS << "    " << sanitize(Func.getSymName()) << "_kernel[grid]("
+       << llvm::join(Args, ", ") << ", BLOCK=" << blockTileSize(BlockFunc)
+       << ")\n";
+  }
+};
+
+class TritonPrintPass
+    : public PassWrapper<TritonPrintPass, OperationPass<ModuleOp>> {
+public:
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TritonPrintPass)
+
+  explicit TritonPrintPass(raw_ostream &OS) : OS(OS) {}
+
+  StringRef getArgument() const final { return "tile-print-triton"; }
+
+  StringRef getDescription() const final {
+    return "Print lifted tile IR as a Triton program.";
+  }
+
+  void runOnOperation() final { TritonPrinter(getOperation(), OS).print(); }
+
+private:
+  raw_ostream &OS;
+};
+
+} // namespace
+
+std::unique_ptr<Pass> createTritonPrintPass(raw_ostream &OS) {
+  return std::make_unique<TritonPrintPass>(OS);
+}
+
+} // namespace tile_lift
