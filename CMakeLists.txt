@@ -66,6 +66,7 @@ add_mlir_library(TileLiftIR
   lib/TileIR.cpp
   lib/TileExtractBlockPass.cpp
   lib/LiftReductionsPass.cpp
+  lib/LowerToTileIRPass.cpp
   lib/Passes.cpp
 
   DEPENDS
