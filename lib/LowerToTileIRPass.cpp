@@ -194,8 +194,11 @@ private:
       Context.IVs.push_back(IV);
       Context.Coordinates.push_back(Coordinate);
     }
-    Context.LaneIndex = Context.Coordinates.back();
-    Context.LaneAxis = Context.Coordinates.size() - 1;
+    // Polygeist emits gpu_kernel.thread operands in CUDA threadIdx.x/y/z order.
+    // For the current tile model, warp lane reductions are represented only when
+    // lane is expressible by threadIdx.x, i.e. the first thread context axis.
+    Context.LaneIndex = Context.Coordinates.front();
+    Context.LaneAxis = 0;
 
     ContextStack.push_back(std::move(Context));
     if (failed(executeRegion(Parallel.getRegion())))
@@ -233,10 +236,7 @@ private:
         return executeUnsupported(If);
 
       std::optional<Value> SavedMask = CurrentMask;
-      if (SavedMask)
-        CurrentMask = Builder.create<arith::AndIOp>(If.getLoc(), *SavedMask, Mask);
-      else
-        CurrentMask = Mask;
+      CurrentMask = combinePredicates(If.getLoc(), SavedMask, Mask);
 
       if (failed(executeRegion(If.getThenRegion())))
         return failure();
@@ -262,12 +262,7 @@ private:
     }
 
     std::optional<Value> SavedMask = CurrentMask;
-    if (SavedMask) {
-      CurrentMask =
-          Builder.create<arith::AndIOp>(If.getLoc(), *SavedMask, Mask);
-    } else {
-      CurrentMask = Mask;
-    }
+    CurrentMask = combinePredicates(If.getLoc(), SavedMask, Mask);
 
     if (failed(executeRegion(If.getThenRegion())))
       return failure();
@@ -349,8 +344,12 @@ private:
 
   LogicalResult executeSpmdReduce(Operation &Op) {
     SmallVector<Value, 4> Srcs;
-    SmallVector<Type, 4> ResultTypes;
-    unsigned Axis = ContextStack.back().LaneAxis;
+    SmallVector<RankedTensorType, 4> SrcTypes;
+    std::optional<SmallVector<int64_t, 4>> DomainShape;
+
+    if (ContextStack.empty())
+      return Op.emitError("tilelift lower requires SPMD reduce in a thread "
+                          "context");
 
     for (Value Operand : Op.getOperands()) {
       Value Src = materializeOperand(Operand, Op);
@@ -360,35 +359,144 @@ private:
                             "SPMD reduce");
       if (SrcTy.getRank() == 0)
         return Op.emitError("tilelift lower cannot reduce rank-0 tensor");
-      if (Axis >= static_cast<unsigned>(SrcTy.getRank()))
-        return Op.emitError("tilelift lower reduce axis is out of range");
+      if (!DomainShape) {
+        DomainShape =
+            SmallVector<int64_t, 4>(SrcTy.getShape().begin(),
+                                    SrcTy.getShape().end());
+      } else if (!llvm::equal(*DomainShape, SrcTy.getShape())) {
+        return Op.emitError(
+            "tilelift lower requires matching SPMD reduce source shapes");
+      }
 
-      SmallVector<int64_t, 4> ResultShape(SrcTy.getShape().begin(),
-                                          SrcTy.getShape().end());
-      ResultShape.erase(ResultShape.begin() + Axis);
-      if (ResultShape.empty())
-        ResultTypes.push_back(SrcTy.getElementType());
-      else
-        ResultTypes.push_back(
-            RankedTensorType::get(ResultShape, SrcTy.getElementType()));
       Srcs.push_back(Src);
+      SrcTypes.push_back(SrcTy);
     }
 
-    OperationState State(Op.getLoc(), "tt.reduce");
-    State.addOperands(Srcs);
-    State.addTypes(ResultTypes);
-    State.addAttribute("axis", Builder.getI32IntegerAttr(Axis));
-    State.addRegion(std::make_unique<Region>());
-    Operation *Reduce = Builder.create(State);
+    FailureOr<SmallVector<unsigned, 4>> Axes =
+        spmdReduceAxes(Op, SrcTypes.front().getRank());
+    if (failed(Axes))
+      return failure();
 
-    IRMapping Mapping;
-    Op.getRegion(0).cloneInto(&Reduce->getRegion(0), Mapping);
-    for (auto It : llvm::zip_equal(Op.getResults(), Reduce->getResults()))
-      bindValue(std::get<0>(It), std::get<1>(It));
+    SmallVector<Value, 4> Reduced = Srcs;
+    for (unsigned Axis : llvm::reverse(*Axes)) {
+      SmallVector<Type, 4> ResultTypes;
+      ResultTypes.reserve(Reduced.size());
+      for (Value Src : Reduced) {
+        auto SrcTy = dyn_cast<RankedTensorType>(Src.getType());
+        if (!SrcTy)
+          return Op.emitError("tilelift lower cannot reduce scalar value twice");
+        FailureOr<Type> ResultTy = reduceTypeForAxis(SrcTy, Axis, Op);
+        if (failed(ResultTy))
+          return failure();
+        ResultTypes.push_back(*ResultTy);
+      }
+
+      OperationState State(Op.getLoc(), "tt.reduce");
+      State.addOperands(Reduced);
+      State.addTypes(ResultTypes);
+      State.addAttribute("axis", Builder.getI32IntegerAttr(Axis));
+      if (Attribute Mode = Op.getAttr("mode"))
+        State.addAttribute("mode", Mode);
+      State.addAttribute("tilelift.reduce.scope",
+                         Builder.getStringAttr(reduceScope(Op)));
+      State.addRegion(std::make_unique<Region>());
+      Operation *Reduce = Builder.create(State);
+
+      IRMapping Mapping;
+      Op.getRegion(0).cloneInto(&Reduce->getRegion(0), Mapping);
+
+      Reduced.assign(Reduce->result_begin(), Reduce->result_end());
+    }
+
+    for (auto It : llvm::zip_equal(Op.getResults(), Reduced, SrcTypes)) {
+      Value Broadcast = broadcastReducedResult(
+          Op.getLoc(), std::get<1>(It), std::get<2>(It), *Axes, Op);
+      bindValue(std::get<0>(It), Broadcast);
+    }
 
     EraseRoots.push_back(&Op);
     EraseRootSet.insert(&Op);
     return success();
+  }
+
+  FailureOr<SmallVector<unsigned, 4>> spmdReduceAxes(Operation &Op,
+                                                     unsigned Rank) {
+    SmallVector<unsigned, 4> Axes;
+    if (isa<tile::WarpReduceOp>(Op)) {
+      unsigned Axis = ContextStack.back().LaneAxis;
+      if (Axis >= Rank)
+        return Op.emitError("tilelift lower reduce axis is out of range");
+      Axes.push_back(Axis);
+      return Axes;
+    }
+
+    for (unsigned Axis = 0; Axis < Rank; ++Axis)
+      Axes.push_back(Axis);
+    return Axes;
+  }
+
+  FailureOr<Type> reduceTypeForAxis(RankedTensorType SrcTy, unsigned Axis,
+                                    Operation &Op) {
+    if (Axis >= static_cast<unsigned>(SrcTy.getRank()))
+      return Op.emitError("tilelift lower reduce axis is out of range");
+
+    SmallVector<int64_t, 4> Shape(SrcTy.getShape().begin(),
+                                  SrcTy.getShape().end());
+    Shape.erase(Shape.begin() + Axis);
+    if (Shape.empty())
+      return Type(SrcTy.getElementType());
+    return Type(RankedTensorType::get(Shape, SrcTy.getElementType()));
+  }
+
+  Value broadcastReducedResult(Location Loc, Value Reduced,
+                               RankedTensorType SourceTy,
+                               ArrayRef<unsigned> ReducedAxes,
+                               Operation &ErrorOp) {
+    Type TargetTy = SourceTy;
+    if (Reduced.getType() == TargetTy)
+      return Reduced;
+
+    if (!isa<ShapedType>(Reduced.getType()))
+      return Builder.create<tile::SplatOp>(Loc, TargetTy, Reduced).getResult();
+
+    auto TensorTy = dyn_cast<RankedTensorType>(Reduced.getType());
+    if (!TensorTy)
+      fail(ErrorOp, "tilelift lower expected ranked reduced tensor");
+
+    SmallVector<int64_t, 4> Shape(TensorTy.getShape().begin(),
+                                  TensorTy.getShape().end());
+    if (Shape.size() + ReducedAxes.size() !=
+        static_cast<size_t>(SourceTy.getRank()))
+      fail(ErrorOp, "tilelift lower reduced tensor rank mismatch");
+
+    for (unsigned Axis : ReducedAxes) {
+      if (Axis > Shape.size())
+        fail(ErrorOp, "tilelift lower reduced axis is out of range");
+      Shape.insert(Shape.begin() + Axis, 1);
+      Type ExpandedTy =
+          RankedTensorType::get(Shape, TensorTy.getElementType());
+      Reduced = Builder.create<tile::ExpandDimsOp>(
+          Loc, ExpandedTy, Reduced, Builder.getI32IntegerAttr(Axis));
+    }
+
+    if (llvm::equal(Shape, SourceTy.getShape()))
+      return Reduced;
+    return Builder.create<tile::BroadcastOp>(Loc, TargetTy, Reduced)
+        .getResult();
+  }
+
+  StringRef reduceScope(Operation &Op) {
+    if (isa<tile::WarpReduceOp>(Op))
+      return "warp";
+    return "block";
+  }
+
+  std::optional<Value> combinePredicates(Location Loc,
+                                         std::optional<Value> Lhs,
+                                         Value Rhs) {
+    if (!Lhs)
+      return Rhs;
+    return Builder.create<arith::AndIOp>(Loc, *Lhs, Rhs).getResult();
   }
 
   LogicalResult bindResultsToSelf(Operation &Op) {
