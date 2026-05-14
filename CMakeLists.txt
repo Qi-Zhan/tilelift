@@ -69,6 +69,7 @@ add_mlir_library(TileLiftIR
   lib/LiftReductionsPass.cpp
   lib/LowerToTileIRPass.cpp
   lib/Mem2RegPass.cpp
+  lib/RecognizeDotPass.cpp
   lib/TileLangPrintPass.cpp
   lib/TritonPrintPass.cpp
   lib/Passes.cpp
@@ -77,6 +78,7 @@ add_mlir_library(TileLiftIR
   TileLiftOpsIncGen
 
   LINK_LIBS PUBLIC
+  MLIRAffineAnalysis
   MLIRAffineDialect
   MLIRArithDialect
   MLIRFuncDialect

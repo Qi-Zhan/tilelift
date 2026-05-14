@@ -4,6 +4,7 @@
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/AffineExpr.h"
@@ -439,6 +440,17 @@ private:
       return Result;
     }
     return attrToString(Value);
+  }
+
+  std::string undefLiteral(Type Ty) {
+    Ty = elementType(Ty);
+    if (Ty.isInteger(1))
+      return "False";
+    if (Ty.isIndex() || Ty.isIntOrIndex())
+      return "0";
+    if (isa<FloatType>(Ty))
+      return "0.0";
+    return "0";
   }
 
   std::optional<LinearForm> linearForm(Value V, unsigned Rank) {
@@ -975,6 +987,12 @@ private:
   bool printOperation(Operation &Op, StringRef Indent) {
     if (auto Constant = dyn_cast<arith::ConstantOp>(Op))
       return printConstant(Constant, Indent);
+    if (auto Undef = dyn_cast<LLVM::UndefOp>(Op)) {
+      resultName(Undef.getResult());
+      OS << Indent << name(Undef.getResult()) << " = "
+         << undefLiteral(Undef.getType()) << "\n";
+      return true;
+    }
     if (auto Cast = dyn_cast<arith::IndexCastOp>(Op))
       return printCast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::ExtSIOp>(Op))

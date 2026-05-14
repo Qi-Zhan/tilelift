@@ -23,6 +23,7 @@ void registerTileLiftPasses() {
   registerPass([] { return createTileLiftLiftReductionsPass(); });
   registerPass([] { return createTileLiftLowerToTileIRPass(); });
   registerPass([] { return createTileLiftMem2RegPass(); });
+  registerPass([] { return createTileLiftRecognizeDotPass(); });
   PassPipelineRegistration<> Pipeline(
       "tilelift-pipeline", "Run the TileLift pipeline",
       [](OpPassManager &PM) { addTileLiftPipeline(PM); });
@@ -32,10 +33,15 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createTileExtractBlockPass());
   PM.addPass(createTileLiftLiftReductionsPass());
   PM.addPass(polygeist::createCPUifyPass(CPUifyMethod));
+  PM.addPass(createCanonicalizerPass());
+  PM.addPass(createCSEPass());
   PM.addPass(createTileLiftLowerToTileIRPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
   PM.addPass(createTileLiftMem2RegPass());
+  PM.addPass(createCanonicalizerPass());
+  PM.addPass(createCSEPass());
+  PM.addPass(createTileLiftRecognizeDotPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
   PM.addPass(createSymbolDCEPass());

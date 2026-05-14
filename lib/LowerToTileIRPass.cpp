@@ -15,6 +15,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -142,12 +143,12 @@ private:
         .Case<affine::AffineParallelOp>(
             [&](auto Parallel) { return executeAffineParallel(Parallel); })
         .Case<affine::AffineForOp>(
-            [&](auto For) { return executeUnsupported(For); })
+            [&](auto For) { return executeAffineFor(For); })
         .Case<affine::AffineIfOp>(
             [&](auto If) { return executeAffineIf(If); })
         .Case<affine::AffineApplyOp>(
             [&](auto Apply) { return executeUnsupported(Apply); })
-        .Case<scf::ForOp>([&](auto For) { return executeUnsupported(For); })
+        .Case<scf::ForOp>([&](auto For) { return executeScfFor(For); })
         .Case<scf::IfOp>([&](auto If) { return executeScfIf(If); })
         .Case<scf::ParallelOp>(
             [&](auto Parallel) { return executeUnsupported(Parallel); })
@@ -271,6 +272,186 @@ private:
     EraseRoots.push_back(If.getOperation());
     EraseRootSet.insert(If.getOperation());
     return success();
+  }
+
+  LogicalResult executeAffineFor(affine::AffineForOp For) {
+    SmallVector<Value, 4> LowerOperands;
+    for (Value Operand : For.getLowerBoundOperands())
+      LowerOperands.push_back(materializeLoopBound(Operand, *For));
+
+    SmallVector<Value, 4> UpperOperands;
+    for (Value Operand : For.getUpperBoundOperands())
+      UpperOperands.push_back(materializeLoopBound(Operand, *For));
+
+    SmallVector<Value, 4> Inits = lowerLoopInits(For.getInits(), *For);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == For->getBlock())
+      Builder.setInsertionPoint(For);
+
+    affine::AffineForOp NewFor;
+    if (Inits.empty()) {
+      NewFor = Builder.create<affine::AffineForOp>(
+          For.getLoc(), LowerOperands, For.getLowerBoundMap(), UpperOperands,
+          For.getUpperBoundMap(), For.getStep());
+    } else {
+      NewFor = Builder.create<affine::AffineForOp>(
+          For.getLoc(), LowerOperands, For.getLowerBoundMap(), UpperOperands,
+          For.getUpperBoundMap(), For.getStep(), Inits);
+    }
+
+    SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
+    saveBinding(For.getInductionVar(), SavedBindings);
+    bindValue(For.getInductionVar(), NewFor.getInductionVar());
+    for (auto It :
+         llvm::zip_equal(For.getRegionIterArgs(), NewFor.getRegionIterArgs())) {
+      saveBinding(std::get<0>(It), SavedBindings);
+      bindValue(std::get<0>(It), std::get<1>(It));
+    }
+
+    if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
+                             NewFor.getResults(),
+                             affine::AffineYieldOp::getOperationName())))
+      return failure();
+
+    restoreBindings(SavedBindings);
+    for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
+      bindValue(std::get<0>(It), std::get<1>(It));
+
+    EraseRoots.push_back(For.getOperation());
+    EraseRootSet.insert(For.getOperation());
+    Builder.setInsertionPointAfter(NewFor);
+    return success();
+  }
+
+  LogicalResult executeScfFor(scf::ForOp For) {
+    Value Lower = materializeLoopBound(For.getLowerBound(), *For);
+    Value Upper = materializeLoopBound(For.getUpperBound(), *For);
+    Value Step = materializeLoopBound(For.getStep(), *For);
+    SmallVector<Value, 4> Inits = lowerLoopInits(For.getInitArgs(), *For);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == For->getBlock())
+      Builder.setInsertionPoint(For);
+
+    auto NewFor =
+        Builder.create<scf::ForOp>(For.getLoc(), Lower, Upper, Step, Inits);
+
+    SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
+    saveBinding(For.getInductionVar(), SavedBindings);
+    bindValue(For.getInductionVar(), NewFor.getInductionVar());
+    for (auto It :
+         llvm::zip_equal(For.getRegionIterArgs(), NewFor.getRegionIterArgs())) {
+      saveBinding(std::get<0>(It), SavedBindings);
+      bindValue(std::get<0>(It), std::get<1>(It));
+    }
+
+    if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
+                             NewFor.getResults(),
+                             scf::YieldOp::getOperationName())))
+      return failure();
+
+    restoreBindings(SavedBindings);
+    for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
+      bindValue(std::get<0>(It), std::get<1>(It));
+
+    EraseRoots.push_back(For.getOperation());
+    EraseRootSet.insert(For.getOperation());
+    Builder.setInsertionPointAfter(NewFor);
+    return success();
+  }
+
+  LogicalResult lowerLoopBody(Region &OldRegion, Block *NewBody,
+                              ResultRange NewResults,
+                              StringRef YieldOpName) {
+    Operation *DefaultTerminator = terminatorOrNull(*NewBody);
+    if (DefaultTerminator)
+      Builder.setInsertionPoint(DefaultTerminator);
+    else
+      Builder.setInsertionPointToEnd(NewBody);
+
+    if (failed(executeRegion(OldRegion)))
+      return failure();
+
+    Operation *OldTerminator = terminatorOrNull(OldRegion.front());
+    if (!OldTerminator || OldTerminator->getName().getStringRef() != YieldOpName)
+      return OldRegion.getParentOp()->emitError(
+          "tilelift lower expected loop yield terminator");
+    if (OldTerminator->getNumOperands() != NewResults.size())
+      return OldTerminator->emitError(
+          "tilelift lower loop yield arity mismatch");
+
+    if (Operation *Terminator = terminatorOrNull(*NewBody))
+      Terminator->erase();
+    Builder.setInsertionPointToEnd(NewBody);
+
+    SmallVector<Value, 4> YieldValues;
+    for (auto It : llvm::zip_equal(OldTerminator->getOperands(), NewResults)) {
+      Value YieldValue = materializeOperand(std::get<0>(It), *OldTerminator);
+      YieldValues.push_back(coerceValueToType(
+          OldTerminator->getLoc(), YieldValue, std::get<1>(It).getType(),
+          *OldTerminator));
+    }
+
+    if (YieldOpName == affine::AffineYieldOp::getOperationName()) {
+      Builder.create<affine::AffineYieldOp>(OldTerminator->getLoc(),
+                                            YieldValues);
+    } else {
+      Builder.create<scf::YieldOp>(OldTerminator->getLoc(), YieldValues);
+    }
+    return success();
+  }
+
+  Operation *terminatorOrNull(Block &Block) const {
+    if (Block.empty())
+      return nullptr;
+    Operation &Back = Block.back();
+    if (Back.hasTrait<OpTrait::IsTerminator>())
+      return &Back;
+    return nullptr;
+  }
+
+  Value materializeLoopBound(Value Bound, Operation &ErrorOp) {
+    Value Materialized = materializeOperand(Bound, ErrorOp);
+    if (isa<ShapedType>(Materialized.getType()))
+      fail(ErrorOp, "tilelift lower requires scalar loop bounds");
+    if (!Materialized.getType().isIndex() &&
+        !isa<IntegerType>(Materialized.getType()))
+      fail(ErrorOp, "tilelift lower requires integer loop bounds");
+    return Materialized;
+  }
+
+  SmallVector<Value, 4> lowerLoopInits(ValueRange Inits, Operation &ErrorOp) {
+    SmallVector<Value, 4> Result;
+    Result.reserve(Inits.size());
+    for (Value Init : Inits) {
+      Value Materialized = materializeOperand(Init, ErrorOp);
+      if (!ContextStack.empty() && isTileScalarType(Materialized.getType()) &&
+          !isa<tile::PointerType>(Materialized.getType())) {
+        Materialized = coerceToShape(ErrorOp.getLoc(), Materialized,
+                                     currentThreadShape(), ErrorOp);
+      }
+      Result.push_back(Materialized);
+    }
+    return Result;
+  }
+
+  void saveBinding(Value Old,
+                   SmallVectorImpl<std::pair<Value, std::optional<Value>>> &
+                       SavedBindings) {
+    auto It = ValueMap.find(Old);
+    SavedBindings.push_back(
+        {Old, It == ValueMap.end() ? std::optional<Value>() : It->second});
+  }
+
+  void restoreBindings(
+      ArrayRef<std::pair<Value, std::optional<Value>>> SavedBindings) {
+    for (const auto &It : llvm::reverse(SavedBindings)) {
+      if (It.second)
+        ValueMap[It.first] = *It.second;
+      else
+        ValueMap.erase(It.first);
+    }
   }
 
   LogicalResult executeUnsupported(Operation *Op) {
@@ -924,13 +1105,17 @@ private:
         Offset = Builder.create<arith::AddIOp>(Loc, Term, Offset).getResult();
       }
 
-      int64_t Size = MemRefTy.getDimSize(Dim);
-      if (ShapedType::isDynamic(Size) && Dim != 0)
+      if (Dim == 0)
+        continue;
+      int64_t DimSizeConst = MemRefTy.getDimSize(Dim);
+      if (!ShapedType::isDynamic(DimSizeConst) && DimSizeConst == 1)
+        continue;
+      if (ShapedType::isDynamic(DimSizeConst) && Dim != 0)
         fail(ErrorOp,
              "tilelift lower only supports static trailing memref dimensions "
              "for offsets");
-      if (!ShapedType::isDynamic(Size))
-        Stride *= Size;
+      if (!ShapedType::isDynamic(DimSizeConst))
+        Stride *= DimSizeConst;
     }
     return Offset;
   }
@@ -959,8 +1144,8 @@ private:
   Type tilePointerTypeForOffset(Type OffsetTy, Type ElementTy,
                                 Operation &ErrorOp) {
     Type PtrTy = tile::PointerType::get(Func.getContext(), ElementTy);
-    if (auto Tensor = dyn_cast<RankedTensorType>(OffsetTy))
-      return RankedTensorType::get(Tensor.getShape(), PtrTy);
+    if (auto OffsetTensor = dyn_cast<RankedTensorType>(OffsetTy))
+      return RankedTensorType::get(OffsetTensor.getShape(), PtrTy);
     if (OffsetTy.isIndex() || isa<IntegerType>(OffsetTy))
       return PtrTy;
     fail(ErrorOp, "tilelift lower requires integer/index offset");

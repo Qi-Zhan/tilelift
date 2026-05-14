@@ -4,6 +4,7 @@
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/AffineExpr.h"
@@ -273,6 +274,17 @@ private:
     return attrToString(Value);
   }
 
+  std::string undefLiteral(Type Ty) {
+    Ty = getElementTypeOrSelf(Ty);
+    if (Ty.isInteger(1))
+      return "False";
+    if (Ty.isIndex() || Ty.isIntOrIndex())
+      return "0";
+    if (isa<FloatType>(Ty))
+      return "0.0";
+    return "0";
+  }
+
   std::optional<unsigned> dynamicBlockArg(func::FuncOp BlockFunc) {
     std::optional<unsigned> ArgIndex;
     WalkResult Result = BlockFunc.walk([&](tile::MakeRangeOp Range) {
@@ -439,6 +451,12 @@ private:
       bind(Constant.getResult(), Result);
       OS << Indent << Result << " = " << constantLiteral(Constant.getValue())
          << "\n";
+      return true;
+    }
+    if (auto Undef = dyn_cast<LLVM::UndefOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Undef.getResult(), Result);
+      OS << Indent << Result << " = " << undefLiteral(Undef.getType()) << "\n";
       return true;
     }
     if (auto Cast = dyn_cast<arith::IndexCastOp>(Op)) {
