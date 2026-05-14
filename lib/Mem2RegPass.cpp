@@ -298,24 +298,27 @@ static bool executesBeforeInAncestor(Operation *Before, Operation *Nested) {
   return false;
 }
 
-class TileMem2Reg {
+class LocalMemoryElimination {
 public:
-  TileMem2Reg(func::FuncOp Func, const TileAccessAnalysis &Analysis)
+  LocalMemoryElimination(func::FuncOp Func, const TileAccessAnalysis &Analysis)
       : Func(Func), Analysis(Analysis) {}
 
   bool run() {
-    ValueMap Values;
-    promoteRegion(Func.getBody(), Values);
-    forwardLocalLoadSplats();
+    // Keep local-memory elimination staged. Each phase has a different proof:
+    // exact mem2reg forwards stored SSA values, scalar broadcast forwards
+    // uniform values through local scalar scratch, and staged forwarding rewrites
+    // shared-memory staging loads back to remapped producer loads.
+    runExactMem2RegPhase();
+    runScalarBroadcastForwardPhase();
     eraseMarkedOps();
-    forwardStagedLocalLoads();
+    runStagedLocalForwardPhase();
     eraseDeadLocalStores();
     eraseDeadLocalPointers();
     return Changed;
   }
 
 private:
-  struct LocalForwardStore {
+  struct StagedLocalStore {
     tile::StoreOp Store;
     tile::LoadOp Producer;
     Value GlobalBase;
@@ -326,6 +329,11 @@ private:
     SmallVector<int64_t, 4> LocalShape;
     SmallVector<int64_t, 4> Strides;
   };
+
+  void runExactMem2RegPhase() {
+    ValueMap Values;
+    promoteRegion(Func.getBody(), Values);
+  }
 
   void markErase(Operation *Op) {
     if (!EraseSet.insert(Op).second)
@@ -459,7 +467,7 @@ private:
     return {};
   }
 
-  void forwardLocalLoadSplats() {
+  void runScalarBroadcastForwardPhase() {
     SmallVector<tile::SplatOp, 16> Splats;
     Func.walk([&](tile::SplatOp Splat) {
       if (Splat.getSrc().getDefiningOp<tile::LoadOp>())
@@ -611,7 +619,7 @@ private:
     return Result;
   }
 
-  std::optional<LocalForwardStore> buildLocalForwardStore(tile::StoreOp Store) {
+  std::optional<StagedLocalStore> buildStagedLocalStore(tile::StoreOp Store) {
     if (Store.getMask())
       return std::nullopt;
 
@@ -658,20 +666,20 @@ private:
     LocalBase = simplifyAffineExpr(LocalBase, Local->Shape.size(),
                                    Local->Symbols.size());
 
-    return LocalForwardStore{Store,
-                             Producer,
-                             GlobalPtr.getPtr(),
-                             Global->Expr,
-                             std::move(Global->Symbols),
-                             LocalBase,
-                             std::move(Local->Symbols),
-                             std::move(Local->Shape),
-                             std::move(Strides)};
+    return StagedLocalStore{Store,
+                            Producer,
+                            GlobalPtr.getPtr(),
+                            Global->Expr,
+                            std::move(Global->Symbols),
+                            LocalBase,
+                            std::move(Local->Symbols),
+                            std::move(Local->Shape),
+                            std::move(Strides)};
   }
 
-  Value buildForwardedGlobalOffset(OpBuilder &Builder, Location Loc,
-                                   const LocalForwardStore &Store,
-                                   const TileExprImage &LoadLocal) {
+  Value buildStagedForwardOffset(OpBuilder &Builder, Location Loc,
+                                 const StagedLocalStore &Store,
+                                 const TileExprImage &LoadLocal) {
     SmallVector<Value, 4> Symbols = Store.LocalSymbols;
     appendUnique(Symbols, LoadLocal.Symbols);
     appendUnique(Symbols, Store.GlobalSymbols);
@@ -733,15 +741,15 @@ private:
       if (!Dominance.dominates(Store.getOperation(), Load.getOperation()) &&
           !executesBeforeInAncestor(Store.getOperation(), Load.getOperation()))
         continue;
-      std::optional<LocalForwardStore> ForwardStore =
-          buildLocalForwardStore(Store);
+      std::optional<StagedLocalStore> ForwardStore =
+          buildStagedLocalStore(Store);
       if (!ForwardStore)
         continue;
 
       OpBuilder Builder(Load);
       Value NewOffset =
-          buildForwardedGlobalOffset(Builder, Load.getLoc(), *ForwardStore,
-                                     *LoadLocal);
+          buildStagedForwardOffset(Builder, Load.getLoc(), *ForwardStore,
+                                   *LoadLocal);
       if (!NewOffset)
         continue;
 
@@ -761,7 +769,7 @@ private:
     return false;
   }
 
-  void forwardStagedLocalLoads() {
+  void runStagedLocalForwardPhase() {
     SmallVector<tile::LoadOp, 32> Loads;
     Func.walk([&](tile::LoadOp Load) {
       if (localMakePtrBase(Load.getPtr()))
@@ -854,6 +862,8 @@ private:
   func::FuncOp Func;
   const TileAccessAnalysis &Analysis;
   SmallVector<Operation *, 32> EraseOps;
+  // Stores discovered by the exact mem2reg phase are reused by the scalar
+  // broadcast phase. Staged local forwarding scans its own local stores.
   SmallVector<tile::StoreOp, 32> Stores;
   SmallPtrSet<Operation *, 32> EraseSet;
   bool Changed = false;
@@ -867,7 +877,7 @@ public:
   StringRef getArgument() const final { return "tilelift-mem2reg"; }
 
   StringRef getDescription() const final {
-    return "Forward simple local Tile IR memory through SSA values.";
+    return "Eliminate local Tile IR memory with staged SSA forwarding.";
   }
 
   void getDependentDialects(DialectRegistry &Registry) const override {
@@ -880,7 +890,7 @@ public:
     for (func::FuncOp Func : getOperation().getOps<func::FuncOp>()) {
       if (Func.isDeclaration())
         continue;
-      TileMem2Reg(Func, Analysis).run();
+      LocalMemoryElimination(Func, Analysis).run();
     }
   }
 };

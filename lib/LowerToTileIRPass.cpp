@@ -502,11 +502,6 @@ private:
             [&](auto Cast) { return executeUnsupported(Cast); })
         .Case<func::CallOp>([&](auto Call) { return executeCall(Call); })
         .Default([&](Operation *Leaf) {
-          if (Leaf->getName().getStringRef() == "polygeist.barrier") {
-            EraseRoots.push_back(Leaf);
-            EraseRootSet.insert(Leaf);
-            return success();
-          }
           if (isa<tile::TileDialect>(Leaf->getDialect()))
             return executeExistingTileOp(*Leaf);
           if (ContextStack.empty()) {

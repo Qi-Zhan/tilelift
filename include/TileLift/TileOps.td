@@ -205,7 +205,7 @@ def Tile_MakeRangeOp : Tile_Op<"make_range", [Pure]> {
   let assemblyFormat = "$start `to` $end attr-dict `:` type($result)";
 }
 
-def Tile_MakePtrOp : Tile_Op<"make_ptr"> {
+def Tile_MakePtrOp : Tile_Op<"make_ptr", [Pure]> {
   let summary = "bind a source memory object to a tile pointer";
   let arguments = (ins);
   let results = (outs Tile_Ptr:$result);

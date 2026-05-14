@@ -1266,8 +1266,6 @@ private:
   }
 
   bool printMakePtr(tile::MakePtrOp Op, StringRef Indent) {
-    if (Op.getResult().use_empty())
-      return true;
     Op.emitError("cannot print tt.make_ptr without tile.source_arg");
     Failed = true;
     bind(Op.getResult(), valueLiteral(Op.getResult()));
