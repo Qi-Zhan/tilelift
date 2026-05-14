@@ -868,6 +868,8 @@ private:
       bind(Op.getResult(), "arg" + std::to_string(SourceArg.getInt()));
       return;
     }
+    if (Op.getResult().use_empty())
+      return;
     Op.emitError("cannot print tt.make_ptr without tile.source_arg");
     Failed = true;
     bind(Op.getResult(), valueLiteral(Op.getResult()));

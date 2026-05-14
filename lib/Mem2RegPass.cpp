@@ -6,6 +6,7 @@
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/IRMapping.h"
@@ -31,6 +32,9 @@ using ValueMap = llvm::DenseMap<Value, Value>;
 static tile::MakePtrOp localMakePtrBase(Value Ptr) {
   if (auto Trans = Ptr.getDefiningOp<tile::TransOp>())
     return localMakePtrBase(Trans.getSrc());
+
+  if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>())
+    return localMakePtrBase(Splat.getSrc());
 
   if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
     auto Base = AddPtr.getPtr().getDefiningOp<tile::MakePtrOp>();
@@ -157,6 +161,38 @@ static Value splatTo(OpBuilder &Builder, Location Loc, Value Scalar,
   return Builder.create<tile::SplatOp>(Loc, ResultTy, Scalar).getResult();
 }
 
+static bool isUniformTensorValue(Value V,
+                                 llvm::SmallPtrSetImpl<Value> &Visiting) {
+  if (!isa<RankedTensorType>(V.getType()))
+    return true;
+  if (!Visiting.insert(V).second)
+    return false;
+
+  Operation *Def = V.getDefiningOp();
+  if (!Def)
+    return false;
+  if (isa<tile::SplatOp>(Def))
+    return true;
+  if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Def))
+    return isUniformTensorValue(Broadcast.getSrc(), Visiting);
+  if (auto Expand = dyn_cast<tile::ExpandDimsOp>(Def))
+    return isUniformTensorValue(Expand.getSrc(), Visiting);
+
+  StringRef Dialect = Def->getName().getDialectNamespace();
+  if (Dialect != arith::ArithDialect::getDialectNamespace() &&
+      Dialect != math::MathDialect::getDialectNamespace())
+    return false;
+
+  return llvm::all_of(Def->getOperands(), [&](Value Operand) {
+    return isUniformTensorValue(Operand, Visiting);
+  });
+}
+
+static bool isUniformTensorValue(Value V) {
+  llvm::SmallPtrSet<Value, 8> Visiting;
+  return isUniformTensorValue(V, Visiting);
+}
+
 static Value emitMakeRange(OpBuilder &Builder, Location Loc, Type ElementTy,
                            int64_t Start, int64_t End) {
   Type ResultTy = RankedTensorType::get({End - Start}, ElementTy);
@@ -270,6 +306,7 @@ public:
   bool run() {
     ValueMap Values;
     promoteRegion(Func.getBody(), Values);
+    forwardLocalLoadSplats();
     eraseMarkedOps();
     forwardStagedLocalLoads();
     eraseDeadLocalStores();
@@ -334,6 +371,7 @@ private:
 
     if (Store.getMask()) {
       Values.erase(Store.getPtr());
+      Stores.push_back(Store);
       return;
     }
 
@@ -346,13 +384,16 @@ private:
     if (failed(Access) || !Analysis.isLocal(*Access))
       return;
 
-    if (Load.getMask() || Load.getOther()) {
+    if (Load.getOther()) {
       Values.erase(Load.getPtr());
       return;
     }
+    if (Load.getMask())
+      Values.erase(Load.getPtr());
 
     auto It = Values.find(Load.getPtr());
-    if (It != Values.end() && It->second.getType() == Load.getResult().getType()) {
+    if (!Load.getMask() && It != Values.end() &&
+        It->second.getType() == Load.getResult().getType()) {
       Load.getResult().replaceAllUsesWith(It->second);
       markErase(Load.getOperation());
       return;
@@ -383,13 +424,17 @@ private:
         continue;
       if (!Store->isBeforeInBlock(Load.getOperation()))
         continue;
-      if (Store.getMask())
-        continue;
-
       FailureOr<TileAccess> StoreAccess = Analysis.getAccess(Store.getPtr());
       if (failed(StoreAccess))
         continue;
-      if (Analysis.sameAddress(*StoreAccess, LoadAccess))
+      bool SameAddress = Analysis.sameAddress(*StoreAccess, LoadAccess);
+      if (SameAddress && Store.getMask() &&
+          Store.getValue().getType() == Load.getResult().getType() &&
+          isUniformTensorValue(Store.getValue()))
+        return Store.getValue();
+      if (Store.getMask())
+        continue;
+      if (SameAddress)
         return Store.getValue();
 
       FailureOr<AccessImage> StoreImage =
@@ -412,6 +457,48 @@ private:
           .getResult();
     }
     return {};
+  }
+
+  void forwardLocalLoadSplats() {
+    SmallVector<tile::SplatOp, 16> Splats;
+    Func.walk([&](tile::SplatOp Splat) {
+      if (Splat.getSrc().getDefiningOp<tile::LoadOp>())
+        Splats.push_back(Splat);
+    });
+
+    for (tile::SplatOp Splat : Splats) {
+      if (!Splat->getBlock())
+        continue;
+      auto Load = Splat.getSrc().getDefiningOp<tile::LoadOp>();
+      if (!Load || !Load->getBlock() || Load.getOther())
+        continue;
+
+      FailureOr<TileAccess> LoadAccess = Analysis.getAccess(Load.getPtr());
+      if (failed(LoadAccess) || !Analysis.isLocal(*LoadAccess))
+        continue;
+
+      for (tile::StoreOp Store : llvm::reverse(Stores)) {
+        if (!Store->getBlock())
+          continue;
+        if (!Store->isBeforeInBlock(Load.getOperation()))
+          continue;
+
+        FailureOr<TileAccess> StoreAccess = Analysis.getAccess(Store.getPtr());
+        if (failed(StoreAccess) || !Analysis.sameAddress(*StoreAccess, *LoadAccess))
+          continue;
+        if (Store.getValue().getType() != Splat.getResult().getType() ||
+            !isUniformTensorValue(Store.getValue()))
+          continue;
+
+        Splat.getResult().replaceAllUsesWith(Store.getValue());
+        if (llvm::all_of(Load.getResult().getUsers(), [&](Operation *User) {
+              return User == Splat.getOperation();
+            }))
+          markErase(Load.getOperation());
+        markErase(Splat.getOperation());
+        break;
+      }
+    }
   }
 
   void promoteAffineFor(affine::AffineForOp For, ValueMap &Values) {

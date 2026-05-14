@@ -12,6 +12,7 @@
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/Pass/Pass.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 
@@ -132,6 +133,29 @@ static void erasePolygeistNoops(func::FuncOp Func) {
     Op->erase();
 }
 
+static void markPrefixDependency(Value V, Operation &BlockOp,
+                                 llvm::SmallPtrSetImpl<Operation *> &Needed) {
+  Operation *Def = V.getDefiningOp();
+  if (!Def || Def->getBlock() != BlockOp.getBlock() ||
+      !Def->isBeforeInBlock(&BlockOp))
+    return;
+
+  if (!Needed.insert(Def).second)
+    return;
+  for (Value Operand : Def->getOperands())
+    markPrefixDependency(Operand, BlockOp, Needed);
+}
+
+static void collectNeededPrefixOps(Operation &BlockOp, Block &BlockBody,
+                                   llvm::SmallPtrSetImpl<Operation *> &Needed) {
+  for (Operation &Op : BlockBody.without_terminator()) {
+    Op.walk([&](Operation *Nested) {
+      for (Value Operand : Nested->getOperands())
+        markPrefixDependency(Operand, BlockOp, Needed);
+    });
+  }
+}
+
 static FailureOr<func::FuncOp>
 cloneBlockProgram(func::FuncOp Func, Operation &BlockOp, SymbolTable &Symbols) {
   Block *BlockBody = parallelBody(BlockOp);
@@ -194,9 +218,13 @@ cloneBlockProgram(func::FuncOp Func, Operation &BlockOp, SymbolTable &Symbols) {
   }
 
   Block &OriginalEntry = Func.getBody().front();
+  llvm::SmallPtrSet<Operation *, 32> NeededPrefixOps;
+  collectNeededPrefixOps(BlockOp, *BlockBody, NeededPrefixOps);
   for (Operation &Op : OriginalEntry.without_terminator()) {
     if (&Op == &BlockOp)
       break;
+    if (!NeededPrefixOps.contains(&Op))
+      continue;
     Builder.clone(Op, Mapping);
   }
   for (Operation &Op : BlockBody->without_terminator()) {

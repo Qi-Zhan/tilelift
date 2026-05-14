@@ -214,9 +214,19 @@ private:
   }
 
   LogicalResult executeAffineIf(affine::AffineIfOp If) {
-    if (ContextStack.empty())
-      return If.emitError("tilelift lower requires affine.if in a thread "
-                          "context");
+    if (ContextStack.empty()) {
+      if (If.hasElse() || If.getNumResults() != 0)
+        return If.emitError(
+            "tilelift lower requires affine.if in a thread context");
+      OpBuilder::InsertionGuard Guard(Builder);
+      if (Builder.getInsertionBlock() == If->getBlock())
+        Builder.setInsertionPoint(If);
+      if (failed(executeRegion(If.getThenRegion())))
+        return failure();
+      EraseRoots.push_back(If.getOperation());
+      EraseRootSet.insert(If.getOperation());
+      return success();
+    }
 
     OpBuilder::InsertionGuard Guard(Builder);
     Value Mask =
@@ -480,6 +490,8 @@ private:
             [&](auto Load) { return executeMemRefLoad(Load); })
         .Case<memref::StoreOp>(
             [&](auto Store) { return executeMemRefStore(Store); })
+        .Case<memref::AtomicRMWOp>(
+            [&](auto Atomic) { return executeMemRefAtomicRMW(Atomic); })
         .Case<affine::AffineLoadOp>(
             [&](auto Load) { return executeAffineLoad(Load); })
         .Case<affine::AffineStoreOp>(
@@ -490,10 +502,20 @@ private:
             [&](auto Cast) { return executeUnsupported(Cast); })
         .Case<func::CallOp>([&](auto Call) { return executeCall(Call); })
         .Default([&](Operation *Leaf) {
+          if (Leaf->getName().getStringRef() == "polygeist.barrier") {
+            EraseRoots.push_back(Leaf);
+            EraseRootSet.insert(Leaf);
+            return success();
+          }
           if (isa<tile::TileDialect>(Leaf->getDialect()))
             return executeExistingTileOp(*Leaf);
-          if (ContextStack.empty())
+          if (ContextStack.empty()) {
+            if (llvm::any_of(Leaf->getOperands(), [&](Value Operand) {
+                  return ValueMap.contains(Operand);
+                }))
+              return executePointwise(*Leaf);
             return success();
+          }
           return executePointwise(*Leaf);
         });
   }
@@ -687,35 +709,54 @@ private:
   }
 
   LogicalResult executeAffineLoad(affine::AffineLoadOp Load) {
-    if (ContextStack.empty())
-      return Load.emitError("tilelift lower requires affine.load in a thread "
-                            "context");
     Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemref(), Load.getMap(),
                                 Load.getIndices(), Load.getType(), *Load);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceLoadOperands(Load.getLoc(), Ptr, Mask, *Load);
 
     Type ResultTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
 
     auto TileLoad = Builder.create<tile::LoadOp>(
-        Load.getLoc(), ResultTy, Ptr, CurrentMask.value_or(Value()), Value(),
+        Load.getLoc(), ResultTy, Ptr, Mask, Value(),
         tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
     bindValue(Load.getResult(), TileLoad.getResult());
+    EraseRoots.push_back(Load.getOperation());
+    EraseRootSet.insert(Load.getOperation());
     return success();
   }
 
   LogicalResult executeMemRefLoad(memref::LoadOp Load) {
-    if (ContextStack.empty())
-      return Load.emitError("tilelift lower requires memref.load in a thread "
-                            "context");
     Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemRef(),
                                 Load.getIndices(), Load.getType(), *Load);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceLoadOperands(Load.getLoc(), Ptr, Mask, *Load);
 
     Type ResultTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
 
     auto TileLoad = Builder.create<tile::LoadOp>(
-        Load.getLoc(), ResultTy, Ptr, CurrentMask.value_or(Value()), Value(),
+        Load.getLoc(), ResultTy, Ptr, Mask, Value(),
         tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
     bindValue(Load.getResult(), TileLoad.getResult());
+    EraseRoots.push_back(Load.getOperation());
+    EraseRootSet.insert(Load.getOperation());
     return success();
+  }
+
+  void coerceLoadOperands(Location Loc, Value &Ptr, Value &Mask,
+                          Operation &ErrorOp) {
+    if (!isa<RankedTensorType>(Ptr.getType()) && Mask) {
+      if (auto Shape = rankedShape(Mask.getType())) {
+        Type PtrTensorTy = RankedTensorType::get(*Shape, Ptr.getType());
+        Ptr = Builder.create<tile::SplatOp>(Loc, PtrTensorTy, Ptr);
+      }
+    }
+
+    if (Mask) {
+      if (auto PtrShape = rankedShape(Ptr.getType()))
+        Mask = coerceValueToType(
+            Loc, Mask, RankedTensorType::get(*PtrShape, Builder.getI1Type()),
+            ErrorOp);
+    }
   }
 
   LogicalResult executeAffineStore(affine::AffineStoreOp Store) {
@@ -728,13 +769,11 @@ private:
                                 Store.getMemRefType().getElementType(), *Store);
 
     Value Stored = materializeOperand(Store.getValue(), *Store);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceStoreOperands(Store.getLoc(), Ptr, Stored, Mask,
+                        Store.getMemRefType().getElementType(), *Store);
 
-    Type ExpectedTy = tileValueTypeForPointer(
-        Ptr.getType(), Store.getMemRefType().getElementType(), *Store);
-    Value Coerced = coerceValueToType(Store.getLoc(), Stored, ExpectedTy, *Store);
-
-    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Coerced,
-                                  CurrentMask.value_or(Value()),
+    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Stored, Mask,
                                   tile::CacheModifier::NONE,
                                   tile::EvictionPolicy::NORMAL);
     return success();
@@ -750,15 +789,71 @@ private:
                                 Store.getMemRefType().getElementType(), *Store);
 
     Value Stored = materializeOperand(Store.getValue(), *Store);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceStoreOperands(Store.getLoc(), Ptr, Stored, Mask,
+                        Store.getMemRefType().getElementType(), *Store);
 
-    Type ExpectedTy = tileValueTypeForPointer(
-        Ptr.getType(), Store.getMemRefType().getElementType(), *Store);
-    Value Coerced = coerceValueToType(Store.getLoc(), Stored, ExpectedTy, *Store);
-
-    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Coerced,
-                                  CurrentMask.value_or(Value()),
+    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Stored, Mask,
                                   tile::CacheModifier::NONE,
                                   tile::EvictionPolicy::NORMAL);
+    return success();
+  }
+
+  void coerceStoreOperands(Location Loc, Value &Ptr, Value &Stored, Value &Mask,
+                           Type ElementTy, Operation &ErrorOp) {
+    if (!isa<RankedTensorType>(Ptr.getType())) {
+      std::optional<ArrayRef<int64_t>> Shape = rankedShape(Stored.getType());
+      if (!Shape && Mask)
+        Shape = rankedShape(Mask.getType());
+      if (Shape) {
+        Type PtrTensorTy = RankedTensorType::get(*Shape, Ptr.getType());
+        Ptr = Builder.create<tile::SplatOp>(Loc, PtrTensorTy, Ptr);
+      }
+    }
+
+    Type ExpectedTy = tileValueTypeForPointer(Ptr.getType(), ElementTy, ErrorOp);
+    Stored = coerceValueToType(Loc, Stored, ExpectedTy, ErrorOp);
+
+    if (Mask) {
+      if (auto PtrShape = rankedShape(Ptr.getType()))
+        Mask = coerceValueToType(
+            Loc, Mask, RankedTensorType::get(*PtrShape, Builder.getI1Type()),
+            ErrorOp);
+    }
+  }
+
+  std::optional<tile::RMWOp> convertAtomicKind(arith::AtomicRMWKind Kind) {
+    switch (Kind) {
+    case arith::AtomicRMWKind::addi:
+      return tile::RMWOp::ADD;
+    case arith::AtomicRMWKind::addf:
+      return tile::RMWOp::FADD;
+    default:
+      return std::nullopt;
+    }
+  }
+
+  LogicalResult executeMemRefAtomicRMW(memref::AtomicRMWOp Atomic) {
+    if (ContextStack.empty())
+      return Atomic.emitError("tilelift lower requires memref.atomic_rmw in a "
+                              "thread context");
+
+    std::optional<tile::RMWOp> Kind = convertAtomicKind(Atomic.getKind());
+    if (!Kind)
+      return Atomic.emitError("tilelift lower only supports add atomic_rmw");
+
+    Value Ptr = emitTilePointer(Atomic.getLoc(), Atomic.getMemref(),
+                                Atomic.getIndices(),
+                                Atomic.getValue().getType(), *Atomic);
+    Value Stored = materializeOperand(Atomic.getValue(), *Atomic);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceStoreOperands(Atomic.getLoc(), Ptr, Stored, Mask,
+                        Atomic.getValue().getType(), *Atomic);
+
+    auto TileAtomic = Builder.create<tile::AtomicRMWOp>(
+        Atomic.getLoc(), Stored.getType(), *Kind, Ptr, Stored, Mask,
+        tile::MemSemantic::RELAXED, tile::MemSyncScope::GPU);
+    bindValue(Atomic.getResult(), TileAtomic.getResult());
     return success();
   }
 
@@ -878,6 +973,8 @@ private:
 
     for (auto It : llvm::zip_equal(Op.getResults(), NewOp->getResults()))
       bindValue(std::get<0>(It), std::get<1>(It));
+    EraseRoots.push_back(&Op);
+    EraseRootSet.insert(&Op);
     return success();
   }
 
@@ -889,6 +986,12 @@ private:
       return executeBinaryCall<arith::MinimumFOp>(Call);
     if (Callee == "__nv_tanhf")
       return executeUnaryCall<math::TanhOp>(Call);
+    if (Callee == "__nv_sinf")
+      return executeUnaryCall<math::SinOp>(Call);
+    if (Callee == "__nv_cosf")
+      return executeUnaryCall<math::CosOp>(Call);
+    if (Callee == "__nv_rsqrtf")
+      return executeRsqrtCall(Call);
     return executeUnsupported(Call);
   }
 
@@ -912,6 +1015,27 @@ private:
 
     Value Input = materializeOperand(Call.getOperand(0), *Call);
     Value Result = Builder.create<OpTy>(Call.getLoc(), Input).getResult();
+    bindValue(Call.getResult(0), Result);
+    return success();
+  }
+
+  LogicalResult executeRsqrtCall(func::CallOp Call) {
+    if (Call.getNumOperands() != 1 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    Value Input = materializeOperand(Call.getOperand(0), *Call);
+    Value Sqrt = Builder.create<math::SqrtOp>(Call.getLoc(), Input).getResult();
+
+    Type ElementTy = getElementTypeOrSelf(Input.getType());
+    if (!isa<FloatType>(ElementTy))
+      return Call.emitError("tilelift lower requires floating point rsqrt");
+    Value One = Builder.create<arith::ConstantOp>(
+        Call.getLoc(), ElementTy,
+        Builder.getFloatAttr(cast<FloatType>(ElementTy), 1.0));
+    if (auto Shape = rankedShape(Input.getType()))
+      One = coerceToShape(Call.getLoc(), One, *Shape, *Call);
+
+    Value Result = Builder.create<arith::DivFOp>(Call.getLoc(), One, Sqrt);
     bindValue(Call.getResult(0), Result);
     return success();
   }

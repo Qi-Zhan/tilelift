@@ -633,6 +633,9 @@ static bool accessRelationContains(const AccessImage &Superset,
 } // namespace
 
 FailureOr<TileAccess> TileAccessAnalysis::getAccess(Value Ptr) const {
+  if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>())
+    return getAccess(Splat.getSrc());
+
   if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
     auto Base = AddPtr.getPtr().getDefiningOp<tile::MakePtrOp>();
     if (!Base)
