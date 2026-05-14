@@ -436,24 +436,38 @@ def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None) -> dic
     return {"case": cfg.name, "category": cfg.category, "implementations": implementations}
 
 
-def summarize_reports(reports: list[dict[str, Any]], backends: list[str]) -> dict[str, Any]:
-    by_backend = {
-        backend: {
-            "num_implementations": 0,
-            "num_missing": 0,
-            "num_failed": 0,
-            "num_size_points": 0,
-            "num_correct": 0,
-            "num_perf_results": 0,
-            "geomean_speedup": None,
-            "_log_speedup_sum": 0.0,
-        }
-        for backend in backends
+def empty_backend_summary() -> dict[str, Any]:
+    return {
+        "num_implementations": 0,
+        "num_missing": 0,
+        "num_failed": 0,
+        "num_size_points": 0,
+        "num_correct": 0,
+        "num_perf_results": 0,
+        "geomean_speedup": None,
+        "_log_speedup_sum": 0.0,
     }
+
+
+def finish_backend_summary(summary: dict[str, Any]) -> dict[str, Any]:
+    count = summary["num_perf_results"]
+    if count > 0:
+        summary["geomean_speedup"] = math.exp(summary["_log_speedup_sum"] / count)
+    del summary["_log_speedup_sum"]
+    return summary
+
+
+def summarize_reports(reports: list[dict[str, Any]], backends: list[str]) -> dict[str, Any]:
+    by_backend = {backend: empty_backend_summary() for backend in backends}
+    best_points: dict[tuple[str, str, str], float] = {}
+    best_correct: dict[tuple[str, str, str], bool] = {}
 
     for report in reports:
         for impl in report["implementations"]:
-            summary = by_backend.setdefault(impl["backend"], by_backend[backends[0]].copy())
+            backend = impl.get("backend", "")
+            if backend not in by_backend:
+                by_backend[backend] = empty_backend_summary()
+            summary = by_backend[backend]
             summary["num_implementations"] += 1
             if impl["status"] == "missing":
                 summary["num_missing"] += 1
@@ -470,14 +484,44 @@ def summarize_reports(reports: list[dict[str, Any]], backends: list[str]) -> dic
                 if speedup > 0:
                     summary["num_perf_results"] += 1
                     summary["_log_speedup_sum"] += math.log(speedup)
+                if item.get("correct") is True and speedup > 0:
+                    key = (
+                        report["case"],
+                        impl["implementation"],
+                        json.dumps(item["size"], sort_keys=True),
+                    )
+                    best_points[key] = max(best_points.get(key, 0.0), speedup)
+                    best_correct[key] = True
 
-    for summary in by_backend.values():
-        count = summary["num_perf_results"]
-        if count > 0:
-            summary["geomean_speedup"] = math.exp(summary["_log_speedup_sum"] / count)
-        del summary["_log_speedup_sum"]
-
-    return {"num_cases": len(reports), "backends": backends, "by_backend": by_backend}
+    by_backend = {
+        backend: finish_backend_summary(summary)
+        for backend, summary in by_backend.items()
+    }
+    best = {
+        "num_implementations": sum(
+            len({impl["implementation"] for impl in report["implementations"]})
+            for report in reports
+        ),
+        "num_missing": 0,
+        "num_failed": 0,
+        "num_size_points": len(best_points),
+        "num_correct": sum(1 for value in best_correct.values() if value),
+        "num_perf_results": len(best_points),
+        "geomean_speedup": (
+            math.exp(sum(math.log(v) for v in best_points.values()) / len(best_points))
+            if best_points
+            else None
+        ),
+    }
+    by_backend["best"] = best
+    return {
+        "num_cases": len(reports),
+        "num_implementations": best["num_implementations"],
+        "backends": backends,
+        "by_backend": by_backend,
+        "best": best,
+        "geomean_speedup": best["geomean_speedup"],
+    }
 
 
 def _format_size(size: dict[str, int]) -> str:
@@ -521,6 +565,16 @@ def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None
             f"size_points={item['num_size_points']} correct={item['num_correct']} "
             f"perf_results={item['num_perf_results']} geomean_speedup={geomean_text}"
         )
+    best_geomean = summary["best"]["geomean_speedup"]
+    best_text = f"{best_geomean:.3f}x" if best_geomean is not None else "n/a"
+    print(
+        f"  cases={summary['num_cases']} "
+        f"implementations={summary['num_implementations']} "
+        f"best_size_points={summary['best']['num_size_points']} "
+        f"best_correct={summary['best']['num_correct']} "
+        f"best_perf_results={summary['best']['num_perf_results']} "
+        f"best_geomean_speedup={best_text}"
+    )
 
 
 def main() -> None:
