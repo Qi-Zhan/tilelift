@@ -2,6 +2,7 @@
 
 #include "TileLift/TileIR.h"
 
+#include "mlir/Analysis/FlatLinearValueConstraints.h"
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -43,6 +44,11 @@ struct ThreadContext {
   SmallVector<Value, 4> Coordinates;
   Value LaneIndex;
   unsigned LaneAxis = 0;
+};
+
+struct LoweredAffineBound {
+  AffineMap Map;
+  SmallVector<Value, 4> Operands;
 };
 
 static bool isTileScalarType(Type Ty) { return !isa<ShapedType>(Ty); }
@@ -285,13 +291,10 @@ private:
   }
 
   LogicalResult executeAffineFor(affine::AffineForOp For) {
-    SmallVector<Value, 4> LowerOperands;
-    for (Value Operand : For.getLowerBoundOperands())
-      LowerOperands.push_back(materializeLoopBound(Operand, *For));
-
-    SmallVector<Value, 4> UpperOperands;
-    for (Value Operand : For.getUpperBoundOperands())
-      UpperOperands.push_back(materializeLoopBound(Operand, *For));
+    LoweredAffineBound LowerBound = lowerAffineLoopBound(
+        For.getLowerBoundMap(), For.getLowerBoundOperands(), *For);
+    LoweredAffineBound UpperBound = lowerAffineLoopBound(
+        For.getUpperBoundMap(), For.getUpperBoundOperands(), *For);
 
     SmallVector<Value, 4> Inits = lowerLoopInits(For.getInits(), *For);
 
@@ -302,12 +305,12 @@ private:
     affine::AffineForOp NewFor;
     if (Inits.empty()) {
       NewFor = Builder.create<affine::AffineForOp>(
-          For.getLoc(), LowerOperands, For.getLowerBoundMap(), UpperOperands,
-          For.getUpperBoundMap(), For.getStep());
+          For.getLoc(), LowerBound.Operands, LowerBound.Map,
+          UpperBound.Operands, UpperBound.Map, For.getStep());
     } else {
       NewFor = Builder.create<affine::AffineForOp>(
-          For.getLoc(), LowerOperands, For.getLowerBoundMap(), UpperOperands,
-          For.getUpperBoundMap(), For.getStep(), Inits);
+          For.getLoc(), LowerBound.Operands, LowerBound.Map,
+          UpperBound.Operands, UpperBound.Map, For.getStep(), Inits);
     }
 
     SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
@@ -429,6 +432,138 @@ private:
         !isa<IntegerType>(Materialized.getType()))
       fail(ErrorOp, "tilelift lower requires integer loop bounds");
     return Materialized;
+  }
+
+  LoweredAffineBound lowerAffineLoopBound(AffineMap Map, ValueRange Operands,
+                                          Operation &ErrorOp) {
+    SmallVector<Value, 4> Materialized;
+    bool HasThreadDependentOperand = false;
+    for (Value Operand : Operands) {
+      Value Lowered = materializeOperand(Operand, ErrorOp);
+      if (isa<ShapedType>(Lowered.getType())) {
+        HasThreadDependentOperand = true;
+      } else if (!Lowered.getType().isIndex() &&
+                 !isa<IntegerType>(Lowered.getType())) {
+        fail(ErrorOp, "tilelift lower requires integer loop bounds");
+      }
+      Materialized.push_back(Lowered);
+    }
+
+    if (!HasThreadDependentOperand)
+      return {Map, std::move(Materialized)};
+
+    FailureOr<SmallVector<int64_t, 4>> Constants =
+        proveUniformAffineBound(Map, Operands, ErrorOp);
+    if (failed(Constants))
+      fail(ErrorOp, "tilelift lower requires scalar loop bounds");
+
+    SmallVector<AffineExpr, 4> Exprs;
+    MLIRContext *Context = Func.getContext();
+    for (int64_t Constant : *Constants)
+      Exprs.push_back(getAffineConstantExpr(Constant, Context));
+    return {AffineMap::get(/*dimCount=*/0, /*symbolCount=*/0, Exprs, Context),
+            {}};
+  }
+
+  FailureOr<SmallVector<int64_t, 4>>
+  proveUniformAffineBound(AffineMap Map, ValueRange Operands,
+                          Operation &ErrorOp) {
+    if (Map.getNumInputs() != Operands.size())
+      return failure();
+
+    FlatLinearConstraints Domain(Map.getNumDims(), Map.getNumSymbols(), 0);
+    std::vector<SmallVector<int64_t, 8>> FlattenedExprs;
+    if (failed(getFlattenedAffineExprs(Map, &FlattenedExprs, &Domain)))
+      return failure();
+
+    for (auto It : llvm::enumerate(Operands)) {
+      unsigned Pos = It.index();
+      Value Operand = It.value();
+      if (Pos >= Map.getNumDims())
+        Pos = Map.getNumDims() + (Pos - Map.getNumDims());
+
+      if (std::optional<unsigned> Axis = threadAxisForValue(Operand)) {
+        auto [Lower, Upper] = ContextStack.back().Bounds[*Axis];
+        Domain.addBound(presburger::BoundType::LB, Pos, Lower);
+        Domain.addBound(presburger::BoundType::UB, Pos, Upper - 1);
+        continue;
+      }
+
+      if (std::optional<int64_t> Constant = constantInteger(Operand)) {
+        Domain.addBound(presburger::BoundType::EQ, Pos, *Constant);
+        continue;
+      }
+    }
+
+    SmallVector<int64_t, 4> Constants;
+    for (ArrayRef<int64_t> Expr : FlattenedExprs) {
+      FailureOr<int64_t> Constant = proveUniformFlatExpr(Domain, Expr);
+      if (failed(Constant))
+        return failure();
+      Constants.push_back(*Constant);
+    }
+    return Constants;
+  }
+
+  FailureOr<int64_t> proveUniformFlatExpr(const FlatLinearConstraints &Domain,
+                                          ArrayRef<int64_t> Expr) {
+    std::optional<SmallVector<presburger::MPInt, 8>> Sample =
+        Domain.findIntegerSample();
+    if (!Sample)
+      return failure();
+    if (Expr.size() != Sample->size() + 1)
+      return failure();
+
+    int64_t Value = Expr.back();
+    for (auto It : llvm::enumerate(*Sample))
+      Value += Expr[It.index()] * static_cast<int64_t>(It.value());
+
+    SmallVector<int64_t, 8> Greater(Expr.begin(), Expr.end());
+    Greater.back() -= Value + 1;
+    FlatLinearConstraints HasGreater = Domain;
+    HasGreater.addInequality(Greater);
+    if (!HasGreater.isIntegerEmpty())
+      return failure();
+
+    SmallVector<int64_t, 8> Lesser;
+    Lesser.reserve(Expr.size());
+    for (int64_t Coeff : Expr)
+      Lesser.push_back(-Coeff);
+    Lesser.back() += Value - 1;
+    FlatLinearConstraints HasLesser = Domain;
+    HasLesser.addInequality(Lesser);
+    if (!HasLesser.isIntegerEmpty())
+      return failure();
+
+    return Value;
+  }
+
+  std::optional<unsigned> threadAxisForValue(Value V) const {
+    if (ContextStack.empty())
+      return std::nullopt;
+    for (auto It : llvm::enumerate(ContextStack.back().IVs)) {
+      if (It.value() == V)
+        return It.index();
+      auto Mapped = ValueMap.find(V);
+      if (Mapped != ValueMap.end() &&
+          Mapped->second == ContextStack.back().Coordinates[It.index()])
+        return It.index();
+    }
+    return std::nullopt;
+  }
+
+  std::optional<int64_t> constantInteger(Value V) const {
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+      return constantInteger(Cast.getOperand());
+    if (auto Cast = V.getDefiningOp<arith::IndexCastUIOp>())
+      return constantInteger(Cast.getOperand());
+    auto Constant = V.getDefiningOp<arith::ConstantOp>();
+    if (!Constant)
+      return std::nullopt;
+    auto Attr = dyn_cast<IntegerAttr>(Constant.getValue());
+    if (!Attr)
+      return std::nullopt;
+    return Attr.getInt();
   }
 
   SmallVector<Value, 4> lowerLoopInits(ValueRange Inits, Operation &ErrorOp) {
@@ -980,6 +1115,8 @@ private:
       return executeBinaryCall<arith::MaximumFOp>(Call);
     if (Callee == "__nv_fminf")
       return executeBinaryCall<arith::MinimumFOp>(Call);
+    if (Callee == "__nv_max")
+      return executeBinaryCall<arith::MaxSIOp>(Call);
     if (Callee == "__nv_fast_expf")
       return executeUnaryCall<math::ExpOp>(Call, /*FastMath=*/true);
     if (Callee == "__nv_expf")
@@ -996,6 +1133,8 @@ private:
       return executeUnaryCall<math::CosOp>(Call);
     if (Callee == "__nv_rsqrtf")
       return executeRsqrtCall(Call);
+    if (Callee == "__nv_float_as_uint" || Callee == "__nv_uint_as_float")
+      return executeBitcastCall(Call);
     return executeUnsupported(Call);
   }
 
@@ -1043,6 +1182,22 @@ private:
       One = coerceToShape(Call.getLoc(), One, *Shape, *Call);
 
     Value Result = Builder.create<arith::DivFOp>(Call.getLoc(), One, Sqrt);
+    bindValue(Call.getResult(0), Result);
+    return success();
+  }
+
+  LogicalResult executeBitcastCall(func::CallOp Call) {
+    if (Call.getNumOperands() != 1 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    Value Input = materializeOperand(Call.getOperand(0), *Call);
+    Type ResultTy = Call.getResult(0).getType();
+    if (auto Shape = rankedShape(Input.getType()))
+      ResultTy = RankedTensorType::get(*Shape, ResultTy);
+
+    Value Result =
+        Builder.create<arith::BitcastOp>(Call.getLoc(), ResultTy, Input)
+            .getResult();
     bindValue(Call.getResult(0), Result);
     return success();
   }

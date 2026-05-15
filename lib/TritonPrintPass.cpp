@@ -539,7 +539,35 @@ private:
          << name(Max.getRhs()) << ")\n";
       return true;
     }
+    if (auto Max = dyn_cast<arith::MaxSIOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Max.getResult(), Result);
+      OS << Indent << Result << " = tl.maximum(" << name(Max.getLhs()) << ", "
+         << name(Max.getRhs()) << ")\n";
+      return true;
+    }
+    if (auto Max = dyn_cast<arith::MaxUIOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Max.getResult(), Result);
+      OS << Indent << Result << " = tl.maximum(" << name(Max.getLhs()) << ", "
+         << name(Max.getRhs()) << ")\n";
+      return true;
+    }
     if (auto Min = dyn_cast<arith::MinimumFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Min.getResult(), Result);
+      OS << Indent << Result << " = tl.minimum(" << name(Min.getLhs()) << ", "
+         << name(Min.getRhs()) << ")\n";
+      return true;
+    }
+    if (auto Min = dyn_cast<arith::MinSIOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Min.getResult(), Result);
+      OS << Indent << Result << " = tl.minimum(" << name(Min.getLhs()) << ", "
+         << name(Min.getRhs()) << ")\n";
+      return true;
+    }
+    if (auto Min = dyn_cast<arith::MinUIOp>(Op)) {
       std::string Result = freshValue();
       bind(Min.getResult(), Result);
       OS << Indent << Result << " = tl.minimum(" << name(Min.getLhs()) << ", "
@@ -1090,9 +1118,13 @@ private:
     if (isa_and_nonnull<arith::AddFOp>(Result.getDefiningOp()) ||
         isa_and_nonnull<arith::AddIOp>(Result.getDefiningOp()))
       return "sum";
-    if (isa_and_nonnull<arith::MaximumFOp>(Result.getDefiningOp()))
+    if (isa_and_nonnull<arith::MaximumFOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::MaxSIOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::MaxUIOp>(Result.getDefiningOp()))
       return "max";
-    if (isa_and_nonnull<arith::MinimumFOp>(Result.getDefiningOp()))
+    if (isa_and_nonnull<arith::MinimumFOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::MinSIOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::MinUIOp>(Result.getDefiningOp()))
       return "min";
     if (StringRef CallKind = reduceCallKind(Result); !CallKind.empty())
       return CallKind;
