@@ -11,10 +11,10 @@
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
-#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringRef.h"
 
 #include <memory>
 #include <optional>
@@ -145,7 +145,7 @@ static void addUniqueString(SmallVectorImpl<std::string> &Items,
 }
 
 static std::optional<Value> memrefValueLoadedFrom(Operation *Def,
-                                                 Value MemRef) {
+                                                  Value MemRef) {
   if (!Def)
     return std::nullopt;
   if (auto Load = dyn_cast<memref::LoadOp>(Def)) {
@@ -160,8 +160,8 @@ static std::optional<Value> memrefValueLoadedFrom(Operation *Def,
     for (Region &Region : If->getRegions()) {
       if (!Region.hasOneBlock())
         continue;
-      auto Yield = dyn_cast<affine::AffineYieldOp>(
-          Region.front().getTerminator());
+      auto Yield =
+          dyn_cast<affine::AffineYieldOp>(Region.front().getTerminator());
       if (!Yield || Yield.getNumOperands() != 1)
         continue;
       if (auto Loaded = memrefValueLoadedFrom(
@@ -223,8 +223,7 @@ static Operation *recognizedReduceDef(Value Candidate) {
 
 static SmallVector<Value> reduceInputs(Operation *Op) {
   if (auto While = dyn_cast<scf::WhileOp>(Op))
-    return SmallVector<Value>(While.getInits().begin(),
-                              While.getInits().end());
+    return SmallVector<Value>(While.getInits().begin(), While.getInits().end());
   if (isWarpReduceOp(Op))
     return SmallVector<Value>(Op->getOperands().begin(),
                               Op->getOperands().end());
@@ -232,6 +231,83 @@ static SmallVector<Value> reduceInputs(Operation *Op) {
     return SmallVector<Value>(Op->getOperands().begin(),
                               Op->getOperands().end());
   return {};
+}
+
+static bool isScalarMemRef(Value MemRef) {
+  auto Type = dyn_cast<MemRefType>(MemRef.getType());
+  return Type && Type.getRank() == 0;
+}
+
+static std::optional<unsigned>
+beforeArgIndexForResult(ArrayRef<int> BeforeArgToResult, unsigned ResultIndex) {
+  for (auto It : llvm::enumerate(BeforeArgToResult))
+    if (It.value() == static_cast<int>(ResultIndex))
+      return It.index();
+  return std::nullopt;
+}
+
+static Operation *findInitialScalarMirrorStore(scf::WhileOp While,
+                                               Value Scratch, Value Init) {
+  for (Operation *Prev = While->getPrevNode(); Prev;
+       Prev = Prev->getPrevNode()) {
+    if (storeMemRef(*Prev) == Scratch)
+      return storeValue(*Prev) == Init ? Prev : nullptr;
+    if (loadMemRef(*Prev) == Scratch)
+      return nullptr;
+  }
+  return nullptr;
+}
+
+static Operation *findBodyScalarMirrorStore(scf::WhileOp While, Value Scratch,
+                                            Value StoredValue) {
+  Operation *Found = nullptr;
+  for (Operation &Op : While.getAfterBody()->without_terminator()) {
+    if (storeMemRef(Op) != Scratch)
+      continue;
+    if (storeValue(Op) != StoredValue)
+      return nullptr;
+    if (Found)
+      return nullptr;
+    Found = &Op;
+  }
+  return Found;
+}
+
+static std::optional<unsigned> resolveScalarMirrorState(
+    Value Candidate, scf::WhileOp While, ArrayRef<unsigned> ResultIndices,
+    ArrayRef<int> BeforeArgToResult,
+    const llvm::DenseMap<unsigned, unsigned> &ResultIndexToStateIndex,
+    llvm::SmallDenseSet<Operation *, 8> &MirrorOps) {
+  Operation *Load = Candidate.getDefiningOp();
+  if (!Load || loadResult(*Load) != Candidate)
+    return std::nullopt;
+
+  Value Scratch = loadMemRef(*Load);
+  if (!Scratch || !isScalarMemRef(Scratch))
+    return std::nullopt;
+
+  for (unsigned ResultIndex : ResultIndices) {
+    std::optional<unsigned> BeforeArgIndex =
+        beforeArgIndexForResult(BeforeArgToResult, ResultIndex);
+    if (!BeforeArgIndex)
+      continue;
+
+    Value Init = While.getInits()[*BeforeArgIndex];
+    Value StoredValue = While.getYieldOp().getResults()[*BeforeArgIndex];
+    if (!findInitialScalarMirrorStore(While, Scratch, Init))
+      continue;
+    Operation *Store = findBodyScalarMirrorStore(While, Scratch, StoredValue);
+    if (!Store)
+      continue;
+
+    auto StateIndex = ResultIndexToStateIndex.find(ResultIndex);
+    if (StateIndex == ResultIndexToStateIndex.end())
+      continue;
+    MirrorOps.insert(Load);
+    MirrorOps.insert(Store);
+    return StateIndex->second;
+  }
+  return std::nullopt;
 }
 
 static bool rewriteWarpReduce(scf::WhileOp While) {
@@ -312,6 +388,10 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
                      While->getAttr("tilelift.reduce.shuffle"));
   State.addRegion(std::make_unique<Region>());
   Operation *WarpReduce = Builder.create(State);
+  auto cleanupFailure = [&]() {
+    WarpReduce->erase();
+    return false;
+  };
 
   Region &Combiner = WarpReduce->getRegion(0);
   Combiner.push_back(new Block);
@@ -328,6 +408,8 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
                 CombinerBody.getArgument(StateIndex));
   }
 
+  llvm::SmallDenseSet<Operation *, 8> MirrorOps;
+
   for (Operation &Op : While.getAfterBody()->without_terminator()) {
     StringRef ShuffleMode;
     if (!isShuffleCall(Op, &ShuffleMode))
@@ -335,14 +417,29 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
     auto Call = cast<func::CallOp>(Op);
     if (Call->getNumResults() != 1 || Call.getNumOperands() < 2)
       continue;
-    auto Arg = dyn_cast<BlockArgument>(Call.getOperand(1));
-    if (!Arg || Arg.getOwner() != While.getAfterBody())
-      continue;
-    auto It = ResultIndexToStateIndex.find(Arg.getArgNumber());
-    if (It == ResultIndexToStateIndex.end())
+    Value Shuffled = Call.getOperand(1);
+    std::optional<unsigned> StateIndex;
+    if (auto Arg = dyn_cast<BlockArgument>(Shuffled)) {
+      if (Arg.getOwner() != While.getAfterBody())
+        continue;
+      auto It = ResultIndexToStateIndex.find(Arg.getArgNumber());
+      if (It == ResultIndexToStateIndex.end())
+        continue;
+      StateIndex = It->second;
+    } else {
+      StateIndex = resolveScalarMirrorState(Shuffled, While, ResultIndices,
+                                            BeforeArgToResult,
+                                            ResultIndexToStateIndex, MirrorOps);
+      if (!StateIndex)
+        continue;
+      if (Shuffled.getType() != CombinerBody.getArgument(*StateIndex).getType())
+        return cleanupFailure();
+      Mapping.map(Shuffled, CombinerBody.getArgument(*StateIndex));
+    }
+    if (!StateIndex)
       continue;
     Mapping.map(Call.getResult(0),
-                CombinerBody.getArgument(ResultTypes.size() + It->second));
+                CombinerBody.getArgument(ResultTypes.size() + *StateIndex));
   }
 
   SmallVector<Value, 4> ReturnValues;
@@ -357,7 +454,7 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
       break;
     }
     if (!Found)
-      return false;
+      return cleanupFailure();
     ReturnValues.push_back(Yield.getResults()[BeforeArgIndex]);
   }
 
@@ -367,11 +464,35 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
     for (Operation &Op : While.getAfterBody()->without_terminator()) {
       if (isShuffleCall(Op) || isWarpBarrierCall(Op))
         continue;
+      if (MirrorOps.contains(&Op))
+        continue;
+      if (storeMemRef(Op))
+        return cleanupFailure();
+      if (Value Result = loadResult(Op)) {
+        if (std::optional<unsigned> StateIndex = resolveScalarMirrorState(
+                Result, While, ResultIndices, BeforeArgToResult,
+                ResultIndexToStateIndex, MirrorOps)) {
+          if (Result.getType() !=
+              CombinerBody.getArgument(*StateIndex).getType())
+            return cleanupFailure();
+          Mapping.map(Result, CombinerBody.getArgument(*StateIndex));
+          continue;
+        }
+      }
 
       bool CanClone = true;
       for (Value Operand : Op.getOperands()) {
         if (Mapping.contains(Operand))
           continue;
+        if (std::optional<unsigned> StateIndex = resolveScalarMirrorState(
+                Operand, While, ResultIndices, BeforeArgToResult,
+                ResultIndexToStateIndex, MirrorOps)) {
+          if (Operand.getType() !=
+              CombinerBody.getArgument(*StateIndex).getType())
+            return cleanupFailure();
+          Mapping.map(Operand, CombinerBody.getArgument(*StateIndex));
+          continue;
+        }
         auto Arg = dyn_cast<BlockArgument>(Operand);
         if (Arg && Arg.getOwner() == While.getAfterBody()) {
           CanClone = false;
@@ -385,6 +506,8 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
       }
       if (!CanClone)
         continue;
+      if (loadMemRef(Op))
+        return cleanupFailure();
       Builder.clone(Op, Mapping);
     }
 
@@ -392,7 +515,7 @@ static bool rewriteWarpReduce(scf::WhileOp While) {
     for (Value ReturnValue : ReturnValues) {
       Value Mapped = Mapping.lookupOrNull(ReturnValue);
       if (!Mapped)
-        return false;
+        return cleanupFailure();
       MappedReturns.push_back(Mapped);
     }
     OperationState ReturnState(While.getLoc(), "tt.reduce.return");
@@ -628,43 +751,47 @@ static bool valueMayLoadFrom(Value Candidate, Value MemRef) {
   if (loadMemRef(*Def) == MemRef)
     return true;
   if (auto If = dyn_cast<affine::AffineIfOp>(Def)) {
+    auto Result = dyn_cast<OpResult>(Candidate);
+    if (!Result)
+      return false;
+    unsigned ResultNumber = Result.getResultNumber();
     for (Region &Region : If->getRegions()) {
       if (!Region.hasOneBlock())
         continue;
-      auto Yield = dyn_cast<affine::AffineYieldOp>(
-          Region.front().getTerminator());
+      auto Yield =
+          dyn_cast<affine::AffineYieldOp>(Region.front().getTerminator());
       if (!Yield)
         continue;
-      for (Value Operand : Yield.getOperands())
-        if (valueMayLoadFrom(Operand, MemRef))
-          return true;
+      if (ResultNumber < Yield.getNumOperands() &&
+          valueMayLoadFrom(Yield.getOperand(ResultNumber), MemRef))
+        return true;
     }
   }
   if (auto If = dyn_cast<scf::IfOp>(Def)) {
+    auto Result = dyn_cast<OpResult>(Candidate);
+    if (!Result)
+      return false;
+    unsigned ResultNumber = Result.getResultNumber();
     for (Region &Region : If->getRegions()) {
       if (!Region.hasOneBlock())
         continue;
       auto Yield = dyn_cast<scf::YieldOp>(Region.front().getTerminator());
       if (!Yield)
         continue;
-      for (Value Operand : Yield.getOperands())
-        if (valueMayLoadFrom(Operand, MemRef))
-          return true;
+      if (ResultNumber < Yield.getNumOperands() &&
+          valueMayLoadFrom(Yield.getOperand(ResultNumber), MemRef))
+        return true;
     }
   }
   return false;
 }
 
 class TileLiftLiftReductionsPass
-    : public PassWrapper<TileLiftLiftReductionsPass,
-                         OperationPass<ModuleOp>> {
+    : public PassWrapper<TileLiftLiftReductionsPass, OperationPass<ModuleOp>> {
 public:
-  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(
-      TileLiftLiftReductionsPass)
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileLiftLiftReductionsPass)
 
-  StringRef getArgument() const final {
-    return "tilelift-lift-reductions";
-  }
+  StringRef getArgument() const final { return "tilelift-lift-reductions"; }
 
   StringRef getDescription() const final {
     return "Lift shuffle reductions before cpuify.";
@@ -726,7 +853,7 @@ public:
         return;
       PartialStores[MemRef].push_back(Op);
       Reduce->setAttr("tilelift.reduce.block_partial",
-                     UnitAttr::get(Op->getContext()));
+                      UnitAttr::get(Op->getContext()));
       Op->setAttr("tilelift.reduce.block_partial",
                   UnitAttr::get(Op->getContext()));
       Changed = true;
