@@ -857,6 +857,7 @@ private:
     Type PtrTy =
         tile::PointerType::get(Func.getContext(), MemRefTy.getElementType());
     auto Ptr = Builder.create<tile::MakePtrOp>(Alloca.getLoc(), PtrTy);
+    setFreshPointerIdentity(Ptr);
     bindValue(Alloca.getMemref(), Ptr.getResult());
     EraseRoots.push_back(Alloca.getOperation());
     EraseRootSet.insert(Alloca.getOperation());
@@ -1411,10 +1412,36 @@ private:
         if (!PtrTy)
           fail(*Call, "tilelift lower expected memref call operand for lifted "
                       "block pointer argument");
-        Value CallPtr = Builder.create<tile::MakePtrOp>(Call.getLoc(), PtrTy);
+        auto CallPtr = Builder.create<tile::MakePtrOp>(Call.getLoc(), PtrTy);
+        copyPointerIdentity(Operand, CallPtr);
         Call->setOperand(Index, CallPtr);
       }
     });
+  }
+
+  void setFreshPointerIdentity(tile::MakePtrOp Ptr) {
+    Ptr->setAttr("tile.ptr_id",
+                 Builder.getI64IntegerAttr(NextPointerIdentity++));
+  }
+
+  void copyPointerIdentity(Value Source, tile::MakePtrOp Ptr) {
+    if (auto SourcePtr = Source.getDefiningOp<tile::MakePtrOp>()) {
+      bool Copied = false;
+      for (StringRef Name : {"tile.source_arg", "tile.ptr_id"}) {
+        if (Attribute Attr = SourcePtr->getAttr(Name)) {
+          Ptr->setAttr(Name, Attr);
+          Copied = true;
+        }
+      }
+      if (Copied)
+        return;
+    }
+    if (auto Arg = dyn_cast<BlockArgument>(Source)) {
+      Ptr->setAttr("tile.source_arg",
+                   Builder.getI32IntegerAttr(Arg.getArgNumber()));
+      return;
+    }
+    setFreshPointerIdentity(Ptr);
   }
 
   func::FuncOp Func;
@@ -1425,6 +1452,7 @@ private:
   SmallVector<Operation *, 8> EraseRoots;
   SmallPtrSet<Operation *, 8> EraseRootSet;
   SmallVector<std::pair<unsigned, tile::MakePtrOp>, 4> ArgumentPointers;
+  int64_t NextPointerIdentity = 0;
 };
 
 class TileLiftLowerToTileIRPass
