@@ -96,8 +96,8 @@ public:
       if (Func.isDeclaration() || Func->hasAttr("tile.extracted_block"))
         continue;
       std::string FuncName = sanitize(Func.getSymName());
-      printHost(Func);
-      printRunWrapper(FuncName);
+      if (printHost(Func))
+        printRunWrapper(FuncName);
       OS << "\n";
     }
   }
@@ -429,6 +429,9 @@ private:
     if (auto Int = dyn_cast<IntegerAttr>(Value))
       return std::to_string(Int.getInt());
     if (auto Float = dyn_cast<FloatAttr>(Value)) {
+      const APFloat &APF = Float.getValue();
+      if (APF.isInfinity())
+        return APF.isNegative() ? "-float(\"inf\")" : "float(\"inf\")";
       double AsDouble = Float.getValueAsDouble();
       if (std::isfinite(AsDouble)) {
         if (AsDouble < -3.0e38)
@@ -827,7 +830,7 @@ private:
     return false;
   }
 
-  void printHost(func::FuncOp Func) {
+  bool printHost(func::FuncOp Func) {
     resetNames();
 
     affine::AffineParallelOp Launch;
@@ -849,7 +852,7 @@ private:
 
     if (!Launch || !LaunchCall) {
       OS << "# unsupported host function: " << Func.getSymName() << "\n";
-      return;
+      return false;
     }
 
     func::FuncOp BlockFunc =
@@ -857,12 +860,13 @@ private:
     if (!BlockFunc) {
       OS << "# missing extracted block function: " << LaunchCall.getCallee()
          << "\n";
-      return;
+      return false;
     }
 
     printFuncHeader(Func);
     printPrefix(Func, Launch);
     printKernel(Func, Launch, LaunchCall, BlockFunc);
+    return true;
   }
 
   void printFuncHeader(func::FuncOp Func) {
@@ -1018,7 +1022,7 @@ private:
     if (auto Cast = dyn_cast<arith::FPToUIOp>(Op))
       return printCast(Cast.getOut(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::BitcastOp>(Op))
-      return printCast(Cast.getResult(), Cast.getIn(), Indent);
+      return printBitcast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Add = dyn_cast<arith::AddIOp>(Op))
       return printBinary(Add.getResult(), Add.getLhs(), "+", Add.getRhs(),
                          Indent);
@@ -1107,7 +1111,10 @@ private:
     if (auto Abs = dyn_cast<math::AbsFOp>(Op))
       return printCallUnary(Abs.getResult(), "T.abs", Abs.getOperand(), Indent);
     if (auto Exp = dyn_cast<math::ExpOp>(Op))
-      return printCallUnary(Exp.getResult(), "T.exp", Exp.getOperand(), Indent);
+      return printCallUnary(Exp.getResult(),
+                            Exp->hasAttr("tilelift.fast_math") ? "T.__exp"
+                                                                : "T.exp",
+                            Exp.getOperand(), Indent);
     if (auto Sin = dyn_cast<math::SinOp>(Op))
       return printCallUnary(Sin.getResult(), "T.sin", Sin.getOperand(), Indent);
     if (auto Cos = dyn_cast<math::CosOp>(Op))
@@ -1243,6 +1250,23 @@ private:
     return true;
   }
 
+  bool printBitcast(Value Result, Value Input, StringRef Indent) {
+    auto BitcastExpr = [=](std::string InputExpr) {
+      return "T.reinterpret(" + InputExpr + ", " + tileLangType(Result.getType()) +
+             ")";
+    };
+    if (!isa<ShapedType>(Result.getType())) {
+      resultName(Result);
+      OS << Indent << name(Result) << " = " << BitcastExpr(name(Input))
+         << "\n";
+      return true;
+    }
+    tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
+      return BitcastExpr(exprAt(Input, Indices));
+    });
+    return true;
+  }
+
   enum class IntegerCastKind { Truncate, SignExtend, ZeroExtend };
 
   unsigned integerWidth(Type Ty) {
@@ -1255,7 +1279,7 @@ private:
   }
 
   std::string maskToWidth(StringRef Expr, unsigned Width) {
-    if (Width == 0 || Width >= 32)
+    if (Width == 0 || Width >= 64)
       return Expr.str();
     uint64_t Mask = (uint64_t{1} << Width) - 1;
     return "((" + Expr.str() + ") & (" + std::to_string(Mask) + "))";
