@@ -186,7 +186,7 @@ def wrapper_includes(dtypes: set[str], c_types: set[str]) -> str:
         lines.insert(0, "#include <cuda_fp16.h>")
     if "bfloat16" in dtypes or any("bfloat16" in c_type for c_type in c_types):
         lines.insert(0, "#include <cuda_bf16.h>")
-    if any(token in c_type for c_type in c_types for token in ("uint64_t", "int64_t", "uint8_t", "int8_t")):
+    if any(token in c_type for c_type in c_types for token in ("uint64_t", "int64_t", "uint32_t", "int32_t", "uint8_t", "int8_t")):
         lines.insert(0, "#include <stdint.h>")
     return "\n".join(lines)
 
@@ -422,18 +422,47 @@ def tensor_numel(arg: dict[str, Any], size: dict[str, int | float]) -> int:
     return int(numel)
 
 
-def random_tensor(numel: int, dtype_name: str) -> torch.Tensor:
+def random_tensor(
+    numel: int,
+    dtype_name: str,
+    low: int | None = None,
+    high: int | None = None,
+) -> torch.Tensor:
     dtype = torch_dtype(dtype_name)
     if dtype_name in ("float32", "float16", "bfloat16"):
         return torch.randn((numel,), dtype=dtype, device="cuda").contiguous()
     if dtype_name == "int32":
-        return torch.randint(-(2**31), 2**31 - 1, (numel,), dtype=dtype, device="cuda").contiguous()
+        return torch.randint(
+            -(2**31) if low is None else low,
+            2**31 - 1 if high is None else high + 1,
+            (numel,),
+            dtype=dtype,
+            device="cuda",
+        ).contiguous()
     if dtype_name == "int64":
-        return torch.randint(-(2**31), 2**31 - 1, (numel,), dtype=dtype, device="cuda").contiguous()
+        return torch.randint(
+            -(2**31) if low is None else low,
+            2**31 - 1 if high is None else high + 1,
+            (numel,),
+            dtype=dtype,
+            device="cuda",
+        ).contiguous()
     if dtype_name == "int8":
-        return torch.randint(-128, 127, (numel,), dtype=dtype, device="cuda").contiguous()
+        return torch.randint(
+            -128 if low is None else low,
+            127 if high is None else high + 1,
+            (numel,),
+            dtype=dtype,
+            device="cuda",
+        ).contiguous()
     if dtype_name == "uint8":
-        return torch.randint(0, 255, (numel,), dtype=dtype, device="cuda").contiguous()
+        return torch.randint(
+            0 if low is None else low,
+            255 if high is None else high + 1,
+            (numel,),
+            dtype=dtype,
+            device="cuda",
+        ).contiguous()
     raise NotImplementedError(f"unsupported dtype: {dtype_name}")
 
 
@@ -447,7 +476,14 @@ def create_case_state(impl: ImplConfig, size: dict[str, int | float]) -> dict[st
         if arg.get("kind") != "tensor":
             continue
         name = str(arg["name"])
-        value = random_tensor(tensor_numel(arg, size), str(arg["dtype"]))
+        low = arg.get("random_min")
+        high = arg.get("random_max")
+        value = random_tensor(
+            tensor_numel(arg, size),
+            str(arg["dtype"]),
+            None if low is None else eval_size_expr(low, size),
+            None if high is None else eval_size_expr(high, size),
+        )
         if is_mutable_tensor_arg(arg):
             state[f"{name}_cuda"] = value.clone()
             state[f"{name}_backend"] = value.clone()
