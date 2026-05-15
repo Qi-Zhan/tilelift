@@ -999,11 +999,14 @@ private:
     if (auto Cast = dyn_cast<arith::IndexCastOp>(Op))
       return printCast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::ExtSIOp>(Op))
-      return printCast(Cast.getOut(), Cast.getIn(), Indent);
+      return printIntegerCast(Cast.getOut(), Cast.getIn(), Indent,
+                              IntegerCastKind::SignExtend);
     if (auto Cast = dyn_cast<arith::ExtUIOp>(Op))
-      return printCast(Cast.getOut(), Cast.getIn(), Indent);
+      return printIntegerCast(Cast.getOut(), Cast.getIn(), Indent,
+                              IntegerCastKind::ZeroExtend);
     if (auto Cast = dyn_cast<arith::TruncIOp>(Op))
-      return printCast(Cast.getOut(), Cast.getIn(), Indent);
+      return printIntegerCast(Cast.getOut(), Cast.getIn(), Indent,
+                              IntegerCastKind::Truncate);
     if (auto Cast = dyn_cast<arith::ExtFOp>(Op))
       return printCast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::TruncFOp>(Op))
@@ -1223,13 +1226,84 @@ private:
   }
 
   bool printCast(Value Result, Value Input, StringRef Indent) {
+    auto CastExpr = [=](std::string InputExpr) {
+      if (elementType(Result.getType()) == elementType(Input.getType()))
+        return InputExpr;
+      return "T.cast(" + InputExpr + ", " + tileLangType(Result.getType()) +
+             ")";
+    };
     if (!isa<ShapedType>(Result.getType())) {
       resultName(Result);
-      OS << Indent << name(Result) << " = " << name(Input) << "\n";
+      OS << Indent << name(Result) << " = " << CastExpr(name(Input)) << "\n";
       return true;
     }
     tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
-      return exprAt(Input, Indices);
+      return CastExpr(exprAt(Input, Indices));
+    });
+    return true;
+  }
+
+  enum class IntegerCastKind { Truncate, SignExtend, ZeroExtend };
+
+  unsigned integerWidth(Type Ty) {
+    Ty = elementType(Ty);
+    if (Ty.isIndex())
+      return 64;
+    if (auto Int = dyn_cast<IntegerType>(Ty))
+      return Int.getWidth();
+    return 0;
+  }
+
+  std::string maskToWidth(StringRef Expr, unsigned Width) {
+    if (Width == 0 || Width >= 32)
+      return Expr.str();
+    uint64_t Mask = (uint64_t{1} << Width) - 1;
+    return "((" + Expr.str() + ") & (" + std::to_string(Mask) + "))";
+  }
+
+  std::string tileLangIntegerType(unsigned Width, bool Signed) {
+    if (!Signed)
+      return "T.uint" + std::to_string(Width);
+    return "T.int" + std::to_string(Width);
+  }
+
+  std::string integerCastExpr(StringRef Expr, Type InputTy, Type ResultTy,
+                              IntegerCastKind Kind) {
+    unsigned InputWidth = integerWidth(InputTy);
+    unsigned ResultWidth = integerWidth(ResultTy);
+    if (Kind == IntegerCastKind::Truncate)
+      return maskToWidth(Expr, ResultWidth);
+    if (InputWidth == 0 || ResultWidth == 0)
+      return Expr.str();
+
+    bool Signed = Kind == IntegerCastKind::SignExtend;
+    std::string Bits = maskToWidth(Expr, InputWidth);
+    std::string Narrow =
+        "T.cast(" + Bits + ", " + tileLangIntegerType(InputWidth, false) + ")";
+    std::string Interpreted = Signed
+                                  ? "T.reinterpret(" + Narrow + ", " +
+                                        tileLangIntegerType(InputWidth, true) +
+                                        ")"
+                                  : Narrow;
+    if (InputWidth == ResultWidth && !Signed)
+      return Interpreted;
+    return "T.cast(" + Interpreted + ", " +
+           tileLangIntegerType(ResultWidth, Signed) + ")";
+  }
+
+  bool printIntegerCast(Value Result, Value Input, StringRef Indent,
+                        IntegerCastKind Kind) {
+    if (!isa<ShapedType>(Result.getType())) {
+      resultName(Result);
+      OS << Indent << name(Result) << " = "
+         << integerCastExpr(name(Input), Input.getType(), Result.getType(),
+                            Kind)
+         << "\n";
+      return true;
+    }
+    tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
+      return integerCastExpr(exprAt(Input, Indices), Input.getType(),
+                             Result.getType(), Kind);
     });
     return true;
   }
