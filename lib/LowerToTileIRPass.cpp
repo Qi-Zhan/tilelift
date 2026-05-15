@@ -15,6 +15,7 @@
 #include "mlir/IR/IntegerSet.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/STLExtras.h"
@@ -1245,6 +1246,8 @@ private:
       return executeRsqrtCall(Call);
     if (Callee == "__nv_float_as_uint" || Callee == "__nv_uint_as_float")
       return executeBitcastCall(Call);
+    if (Callee == "__builtin_inff")
+      return executeInfCall(Call);
     return executeUnsupported(Call);
   }
 
@@ -1307,6 +1310,23 @@ private:
 
     Value Result =
         Builder.create<arith::BitcastOp>(Call.getLoc(), ResultTy, Input)
+            .getResult();
+    bindValue(Call.getResult(0), Result);
+    return success();
+  }
+
+  LogicalResult executeInfCall(func::CallOp Call) {
+    if (Call.getNumOperands() != 0 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    auto FloatTy = dyn_cast<FloatType>(Call.getResult(0).getType());
+    if (!FloatTy)
+      return Call.emitError("tilelift lower requires floating point infinity");
+
+    FloatAttr InfAttr = Builder.getFloatAttr(
+        FloatTy, llvm::APFloat::getInf(FloatTy.getFloatSemantics()));
+    Value Result =
+        Builder.create<arith::ConstantOp>(Call.getLoc(), FloatTy, InfAttr)
             .getResult();
     bindValue(Call.getResult(0), Result);
     return success();
