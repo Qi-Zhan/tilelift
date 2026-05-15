@@ -561,12 +561,16 @@ def call_args(
     impl: ImplConfig,
     target: str,
     include_numel: bool,
+    backend: str | None = None,
 ) -> list[Any]:
     args = []
     for arg in cuda_signature(impl):
         kind = arg.get("kind")
         if kind == "tensor":
-            args.append(tensor_arg_value(state, arg, target))
+            tensor = tensor_arg_value(state, arg, target)
+            if backend == "tilelang" and arg.get("dtype") == "uint8":
+                tensor = tensor.view(torch.int8)
+            args.append(tensor)
         elif kind == "numel":
             if include_numel:
                 tensor = tensor_arg_value(state, signature_tensor_arg(impl, str(arg["tensor"])), target)
@@ -582,8 +586,18 @@ def baseline_plan(impl: ImplConfig, cuda_lib: Any, state: dict[str, Any]) -> tup
     return lambda: cuda_lib.run(*call_args(state, impl, "cuda", include_numel=False)), mutable_result(state, impl, "cuda")
 
 
-def backend_plan(impl: ImplConfig, runner: Callable[..., Any], state: dict[str, Any]) -> tuple[Callable[[], Any], torch.Tensor]:
-    return lambda: runner(*call_args(state, impl, "backend", include_numel=True)), mutable_result(state, impl, "backend")
+def backend_plan(
+    impl: ImplConfig,
+    runner: Callable[..., Any],
+    state: dict[str, Any],
+    backend: str,
+) -> tuple[Callable[[], Any], torch.Tensor]:
+    return (
+        lambda: runner(
+            *call_args(state, impl, "backend", include_numel=True, backend=backend)
+        ),
+        mutable_result(state, impl, "backend"),
+    )
 
 
 def run_impl(
@@ -626,7 +640,7 @@ def run_impl(
             cuda_fn()
             torch.cuda.synchronize()
 
-            backend_fn, out = backend_plan(impl, backend_artifact.runner, state)
+            backend_fn, out = backend_plan(impl, backend_artifact.runner, state, backend)
             maybe_out = backend_fn()
             torch.cuda.synchronize()
             actual = maybe_out if isinstance(maybe_out, torch.Tensor) else out
