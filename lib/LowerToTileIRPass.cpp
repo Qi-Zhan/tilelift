@@ -49,6 +49,8 @@ struct ThreadContext {
 struct LoweredAffineBound {
   AffineMap Map;
   SmallVector<Value, 4> Operands;
+  AffineMap RuntimeMap;
+  SmallVector<Value, 4> RuntimeOperands;
 };
 
 static bool isTileScalarType(Type Ty) { return !isa<ShapedType>(Ty); }
@@ -292,9 +294,11 @@ private:
 
   LogicalResult executeAffineFor(affine::AffineForOp For) {
     LoweredAffineBound LowerBound = lowerAffineLoopBound(
-        For.getLowerBoundMap(), For.getLowerBoundOperands(), *For);
+        For.getLowerBoundMap(), For.getLowerBoundOperands(), *For,
+        /*AllowRuntimeMask=*/false);
     LoweredAffineBound UpperBound = lowerAffineLoopBound(
-        For.getUpperBoundMap(), For.getUpperBoundOperands(), *For);
+        For.getUpperBoundMap(), For.getUpperBoundOperands(), *For,
+        /*AllowRuntimeMask=*/true);
 
     SmallVector<Value, 4> Inits = lowerLoopInits(For.getInits(), *For);
 
@@ -322,10 +326,31 @@ private:
       bindValue(std::get<0>(It), std::get<1>(It));
     }
 
+    std::optional<Value> SavedMask = CurrentMask;
+    if (UpperBound.RuntimeMap) {
+      if (Operation *Terminator = terminatorOrNull(*NewFor.getBody()))
+        Builder.setInsertionPoint(Terminator);
+      else
+        Builder.setInsertionPointToEnd(NewFor.getBody());
+      std::optional<Value> LoopMask;
+      for (AffineExpr Expr : UpperBound.RuntimeMap.getResults()) {
+        Value RuntimeUpper =
+            emitAffineExpr(For.getLoc(), Expr, UpperBound.RuntimeOperands,
+                           UpperBound.RuntimeMap.getNumDims(), *For);
+        Value IV = NewFor.getInductionVar();
+        coerceBinaryOperands(For.getLoc(), IV, RuntimeUpper, *For);
+        Value BoundMask = Builder.create<arith::CmpIOp>(
+            For.getLoc(), arith::CmpIPredicate::slt, IV, RuntimeUpper);
+        LoopMask = combinePredicates(For.getLoc(), LoopMask, BoundMask);
+      }
+      CurrentMask = combinePredicates(For.getLoc(), SavedMask, *LoopMask);
+    }
+
     if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
                              NewFor.getResults(),
                              affine::AffineYieldOp::getOperationName())))
       return failure();
+    CurrentMask = SavedMask;
 
     restoreBindings(SavedBindings);
     for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
@@ -435,7 +460,8 @@ private:
   }
 
   LoweredAffineBound lowerAffineLoopBound(AffineMap Map, ValueRange Operands,
-                                          Operation &ErrorOp) {
+                                          Operation &ErrorOp,
+                                          bool AllowRuntimeMask) {
     SmallVector<Value, 4> Materialized;
     bool HasThreadDependentOperand = false;
     for (Value Operand : Operands) {
@@ -454,6 +480,11 @@ private:
 
     FailureOr<SmallVector<int64_t, 4>> Constants =
         proveUniformAffineBound(Map, Operands, ErrorOp);
+    bool RequiresRuntimeMask = failed(Constants);
+    if (RequiresRuntimeMask && !AllowRuntimeMask)
+      fail(ErrorOp, "tilelift lower requires scalar loop bounds");
+    if (RequiresRuntimeMask)
+      Constants = computeMaxAffineBound(Map, Operands, ErrorOp);
     if (failed(Constants))
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
 
@@ -461,8 +492,15 @@ private:
     MLIRContext *Context = Func.getContext();
     for (int64_t Constant : *Constants)
       Exprs.push_back(getAffineConstantExpr(Constant, Context));
-    return {AffineMap::get(/*dimCount=*/0, /*symbolCount=*/0, Exprs, Context),
-            {}};
+    LoweredAffineBound Result{
+        AffineMap::get(/*dimCount=*/0, /*symbolCount=*/0, Exprs, Context), {}};
+    if (RequiresRuntimeMask) {
+      if (Map.getNumResults() != 1)
+        fail(ErrorOp, "tilelift lower only supports one masked loop bound");
+      Result.RuntimeMap = Map;
+      Result.RuntimeOperands.assign(Operands.begin(), Operands.end());
+    }
+    return Result;
   }
 
   FailureOr<SmallVector<int64_t, 4>>
@@ -503,6 +541,58 @@ private:
       Constants.push_back(*Constant);
     }
     return Constants;
+  }
+
+  FailureOr<SmallVector<int64_t, 4>>
+  computeMaxAffineBound(AffineMap Map, ValueRange Operands,
+                        Operation &ErrorOp) {
+    if (Map.getNumInputs() != Operands.size())
+      return failure();
+
+    FlatLinearConstraints Domain(Map.getNumDims(), Map.getNumSymbols(), 0);
+    std::vector<SmallVector<int64_t, 8>> FlattenedExprs;
+    if (failed(getFlattenedAffineExprs(Map, &FlattenedExprs, &Domain)))
+      return failure();
+
+    for (auto It : llvm::enumerate(Operands)) {
+      unsigned Pos = It.index();
+      Value Operand = It.value();
+      if (Pos >= Map.getNumDims())
+        Pos = Map.getNumDims() + (Pos - Map.getNumDims());
+
+      if (std::optional<unsigned> Axis = threadAxisForValue(Operand)) {
+        auto [Lower, Upper] = ContextStack.back().Bounds[*Axis];
+        Domain.addBound(presburger::BoundType::LB, Pos, Lower);
+        Domain.addBound(presburger::BoundType::UB, Pos, Upper - 1);
+        continue;
+      }
+
+      if (std::optional<int64_t> Constant = constantInteger(Operand)) {
+        Domain.addBound(presburger::BoundType::EQ, Pos, *Constant);
+        continue;
+      }
+    }
+
+    SmallVector<int64_t, 4> MaxBounds;
+    for (ArrayRef<int64_t> Expr : FlattenedExprs) {
+      FlatLinearConstraints Bounded = Domain;
+      unsigned ExprVar = Bounded.appendVar(presburger::VarKind::Local);
+      SmallVector<int64_t, 8> Eq;
+      Eq.reserve(Expr.size() + 1);
+      for (int64_t Coeff : Expr.drop_back())
+        Eq.push_back(-Coeff);
+      Eq.push_back(1);
+      Eq.push_back(-Expr.back());
+      Bounded.addEquality(Eq);
+
+      std::optional<int64_t> Max =
+          Bounded.getConstantBound64(presburger::BoundType::UB, ExprVar);
+      if (!Max)
+        return failure();
+      MaxBounds.push_back(*Max);
+    }
+
+    return MaxBounds;
   }
 
   FailureOr<int64_t> proveUniformFlatExpr(const FlatLinearConstraints &Domain,
@@ -1131,6 +1221,8 @@ private:
       return executeUnaryCall<math::SinOp>(Call);
     if (Callee == "__nv_cosf")
       return executeUnaryCall<math::CosOp>(Call);
+    if (Callee == "nearbyintf" || Callee == "__nv_nearbyintf")
+      return executeUnaryCall<math::RoundEvenOp>(Call);
     if (Callee == "__nv_rsqrtf")
       return executeRsqrtCall(Call);
     if (Callee == "__nv_float_as_uint" || Callee == "__nv_uint_as_float")
