@@ -664,6 +664,13 @@ private:
          << name(Tanh.getOperand()) << ")\n";
       return true;
     }
+    if (auto Erf = dyn_cast<math::ErfOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Erf.getResult(), Result);
+      OS << Indent << Result << " = libdevice.erf(" << name(Erf.getOperand())
+         << ")\n";
+      return true;
+    }
     if (auto Rsqrt = dyn_cast<math::RsqrtOp>(Op)) {
       std::string Result = freshValue();
       bind(Rsqrt.getResult(), Result);

@@ -6,6 +6,7 @@
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
@@ -725,8 +726,15 @@ private:
             [&](auto Alloc) { return executeMemRefAlloca(Alloc); })
         .Case<memref::CastOp>(
             [&](auto Cast) { return executeUnsupported(Cast); })
+        .Case<LLVM::GEPOp>([&](auto GEP) { return executeLLVMGEP(GEP); })
+        .Case<LLVM::LoadOp>(
+            [&](auto Load) { return executeLLVMLoad(Load); })
+        .Case<LLVM::StoreOp>(
+            [&](auto Store) { return executeLLVMStore(Store); })
         .Case<func::CallOp>([&](auto Call) { return executeCall(Call); })
         .Default([&](Operation *Leaf) {
+          if (Leaf->getName().getStringRef() == "polygeist.memref2pointer")
+            return executePolygeistMemref2Pointer(*Leaf);
           if (isa<tile::TileDialect>(Leaf->getDialect()))
             return executeExistingTileOp(*Leaf);
           if (ContextStack.empty()) {
@@ -1089,6 +1097,86 @@ private:
     return success();
   }
 
+  LogicalResult executePolygeistMemref2Pointer(Operation &Op) {
+    if (Op.getNumOperands() != 1 || Op.getNumResults() != 1)
+      return executeUnsupported(&Op);
+
+    Value Base = materializeOperand(Op.getOperand(0), Op);
+    if (!isa<tile::PointerType>(Base.getType()))
+      return Op.emitError("tilelift lower requires memref2pointer base to map "
+                          "to tt.ptr");
+
+    bindValue(Op.getResult(0), Base);
+    EraseRoots.push_back(&Op);
+    EraseRootSet.insert(&Op);
+    return success();
+  }
+
+  LogicalResult executeLLVMGEP(LLVM::GEPOp GEP) {
+    Value Base = materializeOperand(GEP.getBase(), *GEP);
+    if (!isa<tile::PointerType>(Base.getType()))
+      return GEP.emitError("tilelift lower requires llvm.getelementptr base to "
+                           "map to tt.ptr");
+
+    if (GEP.getIndices().size() != 1)
+      return GEP.emitError("tilelift lower only supports single-index "
+                           "llvm.getelementptr");
+
+    Value Offset;
+    auto Index = *GEP.getIndices().begin();
+    if (auto Attr = dyn_cast<IntegerAttr>(Index)) {
+      Offset = Builder.create<arith::ConstantIndexOp>(GEP.getLoc(),
+                                                      Attr.getInt());
+    } else {
+      Offset = materializeOperand(cast<Value>(Index), *GEP);
+    }
+
+    Type ElementTy = GEP.getSourceElementType();
+    Type PtrTy = tilePointerTypeForOffset(Offset.getType(), ElementTy, *GEP);
+    Value Ptr =
+        Builder.create<tile::AddPtrOp>(GEP.getLoc(), PtrTy, Base, Offset)
+            .getResult();
+    bindValue(GEP.getResult(), Ptr);
+    EraseRoots.push_back(GEP.getOperation());
+    EraseRootSet.insert(GEP.getOperation());
+    return success();
+  }
+
+  LogicalResult executeLLVMLoad(LLVM::LoadOp Load) {
+    Value Ptr = materializeOperand(Load.getAddr(), *Load);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceLoadOperands(Load.getLoc(), Ptr, Mask, *Load);
+
+    Type ResultTy =
+        tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
+    auto TileLoad = Builder.create<tile::LoadOp>(
+        Load.getLoc(), ResultTy, Ptr, Mask, Value(), tile::CacheModifier::NONE,
+        tile::EvictionPolicy::NORMAL, false);
+    bindValue(Load.getResult(), TileLoad.getResult());
+    EraseRoots.push_back(Load.getOperation());
+    EraseRootSet.insert(Load.getOperation());
+    return success();
+  }
+
+  LogicalResult executeLLVMStore(LLVM::StoreOp Store) {
+    if (ContextStack.empty())
+      return Store.emitError("tilelift lower requires llvm.store in a thread "
+                             "context");
+
+    Value Ptr = materializeOperand(Store.getAddr(), *Store);
+    Value Stored = materializeOperand(Store.getValue(), *Store);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceStoreOperands(Store.getLoc(), Ptr, Stored, Mask,
+                        Store.getValue().getType(), *Store);
+
+    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Stored, Mask,
+                                  tile::CacheModifier::NONE,
+                                  tile::EvictionPolicy::NORMAL);
+    EraseRoots.push_back(Store.getOperation());
+    EraseRootSet.insert(Store.getOperation());
+    return success();
+  }
+
   LogicalResult executeScfIf(scf::IfOp If) {
     if (ContextStack.empty())
       return If.emitError("tilelift lower requires scf.if in a thread context");
@@ -1107,15 +1195,26 @@ private:
       return executeUnsupported(If);
 
     OpBuilder::InsertionGuard Guard(Builder);
+    Value Condition = materializeOperand(If.getCondition(), *If);
+    std::optional<Value> SavedMask = CurrentMask;
+
+    CurrentMask = combinePredicates(If.getLoc(), SavedMask, Condition);
     if (failed(executeRegion(If.getThenRegion())))
       return failure();
     Value ThenValue = materializeOperand(ThenYield.getOperand(0), *If);
 
+    Value True = Builder.create<arith::ConstantOp>(
+        If.getLoc(), Builder.getI1Type(), Builder.getBoolAttr(true));
+    if (auto Shape = rankedShape(Condition.getType()))
+      True = coerceToShape(If.getLoc(), True, *Shape, *If);
+    Value ElseCondition =
+        Builder.create<arith::XOrIOp>(If.getLoc(), Condition, True);
+    CurrentMask = combinePredicates(If.getLoc(), SavedMask, ElseCondition);
     if (failed(executeRegion(If.getElseRegion())))
       return failure();
     Value ElseValue = materializeOperand(ElseYield.getOperand(0), *If);
 
-    Value Condition = materializeOperand(If.getCondition(), *If);
+    CurrentMask = SavedMask;
     coerceBinaryOperands(If.getLoc(), ThenValue, ElseValue, *If);
     if (auto Shape = rankedShape(ThenValue.getType()))
       Condition = coerceToShape(If.getLoc(), Condition, *Shape, *If);
@@ -1143,7 +1242,7 @@ private:
               arith::ShRSIOp, arith::ShRUIOp, arith::NegFOp,
               arith::CmpIOp, arith::CmpFOp, arith::SelectOp, math::PowFOp,
               math::AbsFOp, math::ExpOp, math::SqrtOp, math::LogOp,
-              math::SinOp, math::CosOp, math::TanhOp,
+              math::SinOp, math::CosOp, math::TanhOp, math::ErfOp,
               math::RoundEvenOp>([](auto) {
               return success();
             })
@@ -1217,6 +1316,8 @@ private:
       return executeUnaryCall<math::SqrtOp>(Call);
     if (Callee == "__nv_tanhf")
       return executeUnaryCall<math::TanhOp>(Call);
+    if (Callee == "__nv_erff" || Callee == "erff")
+      return executeUnaryCall<math::ErfOp>(Call);
     if (Callee == "__nv_sinf")
       return executeUnaryCall<math::SinOp>(Call);
     if (Callee == "__nv_cosf")
