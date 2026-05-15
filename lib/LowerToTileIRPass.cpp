@@ -594,12 +594,15 @@ private:
         .Case<memref::CastOp>(
             [&](auto Cast) { return executeUnsupported(Cast); })
         .Case<LLVM::GEPOp>([&](auto GEP) { return executeLLVMGEP(GEP); })
+        .Case<LLVM::ICmpOp>([&](auto ICmp) { return executeLLVMICmp(ICmp); })
         .Case<LLVM::LoadOp>(
             [&](auto Load) { return executeLLVMLoad(Load); })
         .Case<LLVM::StoreOp>(
             [&](auto Store) { return executeLLVMStore(Store); })
         .Case<func::CallOp>([&](auto Call) { return executeCall(Call); })
         .Default([&](Operation *Leaf) {
+          if (Leaf->getName().getStringRef() == "polygeist.subindex")
+            return executePolygeistSubindex(*Leaf);
           if (Leaf->getName().getStringRef() == "polygeist.memref2pointer")
             return executePolygeistMemref2Pointer(*Leaf);
           if (isa<tile::TileDialect>(Leaf->getDialect()))
@@ -979,6 +982,33 @@ private:
     return success();
   }
 
+  LogicalResult executePolygeistSubindex(Operation &Op) {
+    if (Op.getNumOperands() != 2 || Op.getNumResults() != 1)
+      return executeUnsupported(&Op);
+
+    Value Base = materializeOperand(Op.getOperand(0), Op);
+    if (!tilePointerPointeeType(Base.getType()))
+      return Op.emitError("tilelift lower requires polygeist.subindex base to "
+                          "map to tt.ptr");
+
+    Value Offset = materializeOperand(Op.getOperand(1), Op);
+    auto ResultMemRefTy = dyn_cast<MemRefType>(Op.getResult(0).getType());
+    if (!ResultMemRefTy)
+      return Op.emitError("tilelift lower requires polygeist.subindex result "
+                          "to be a memref");
+
+    Type ElementTy = ResultMemRefTy.getElementType();
+    Type PtrTy =
+        tilePointerTypeForAddPtr(Base.getType(), Offset.getType(), ElementTy, Op);
+    Value Ptr =
+        Builder.create<tile::AddPtrOp>(Op.getLoc(), PtrTy, Base, Offset)
+            .getResult();
+    bindValue(Op.getResult(0), Ptr);
+    EraseRoots.push_back(&Op);
+    EraseRootSet.insert(&Op);
+    return success();
+  }
+
   LogicalResult executeLLVMGEP(LLVM::GEPOp GEP) {
     Value Base = materializeOperand(GEP.getBase(), *GEP);
     if (!tilePointerPointeeType(Base.getType()))
@@ -1025,6 +1055,42 @@ private:
     bindValue(GEP.getResult(), Ptr);
     EraseRoots.push_back(GEP.getOperation());
     EraseRootSet.insert(GEP.getOperation());
+    return success();
+  }
+
+  LogicalResult executeLLVMICmp(LLVM::ICmpOp ICmp) {
+    LLVM::ICmpPredicate Predicate = ICmp.getPredicate();
+    if (Predicate != LLVM::ICmpPredicate::eq &&
+        Predicate != LLVM::ICmpPredicate::ne)
+      return executeUnsupported(ICmp);
+
+    auto IsNullPointer = [](Value V) {
+      return V.getDefiningOp<LLVM::ZeroOp>() &&
+             isa<LLVM::LLVMPointerType>(V.getType());
+    };
+
+    Value PointerOperand;
+    if (IsNullPointer(ICmp.getLhs())) {
+      PointerOperand = materializeOperand(ICmp.getRhs(), *ICmp);
+    } else if (IsNullPointer(ICmp.getRhs())) {
+      PointerOperand = materializeOperand(ICmp.getLhs(), *ICmp);
+    } else {
+      return executeUnsupported(ICmp);
+    }
+
+    if (!tilePointerPointeeType(PointerOperand.getType()))
+      return ICmp.emitError("tilelift lower requires llvm.icmp null check "
+                            "operand to map to tt.ptr");
+
+    bool IsNonNull = Predicate == LLVM::ICmpPredicate::ne;
+    Value Result = Builder.create<arith::ConstantOp>(
+        ICmp.getLoc(), Builder.getI1Type(), Builder.getBoolAttr(IsNonNull));
+    if (auto Shape = rankedShape(PointerOperand.getType()))
+      Result = coerceToShape(ICmp.getLoc(), Result, *Shape, *ICmp);
+
+    bindValue(ICmp.getResult(), Result);
+    EraseRoots.push_back(ICmp.getOperation());
+    EraseRootSet.insert(ICmp.getOperation());
     return success();
   }
 
@@ -1246,9 +1312,28 @@ private:
       return executeRsqrtCall(Call);
     if (Callee == "__nv_float_as_uint" || Callee == "__nv_uint_as_float")
       return executeBitcastCall(Call);
+    if (Callee == "__nvvm_ldg_f")
+      return executeNvvmLdgF(Call);
     if (Callee == "__builtin_inff")
       return executeInfCall(Call);
     return executeUnsupported(Call);
+  }
+
+  LogicalResult executeNvvmLdgF(func::CallOp Call) {
+    if (Call.getNumOperands() != 1 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    Value Ptr = materializeOperand(Call.getOperand(0), *Call);
+    Value Mask = CurrentMask.value_or(Value());
+    coerceLoadOperands(Call.getLoc(), Ptr, Mask, *Call);
+
+    Type ResultTy =
+        tileValueTypeForPointer(Ptr.getType(), Call.getResult(0).getType(), *Call);
+    auto Load = Builder.create<tile::LoadOp>(
+        Call.getLoc(), ResultTy, Ptr, Mask, Value(), tile::CacheModifier::CA,
+        tile::EvictionPolicy::NORMAL, false);
+    bindValue(Call.getResult(0), Load.getResult());
+    return success();
   }
 
   template <typename OpTy>

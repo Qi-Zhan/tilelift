@@ -159,6 +159,8 @@ def torch_check(dtype: str) -> str:
         return "torch::kInt8"
     if dtype == "uint8":
         return "torch::kUInt8"
+    if dtype == "uint64":
+        return "torch::kUInt64"
     raise NotImplementedError(f"unsupported dtype: {dtype}")
 
 
@@ -177,6 +179,8 @@ def data_ptr_expr(name: str, dtype: str) -> str:
         return f"{name}.data_ptr<int8_t>()"
     if dtype == "uint8":
         return f"{name}.data_ptr<uint8_t>()"
+    if dtype == "uint64":
+        return f"{name}.data_ptr<uint64_t>()"
     raise NotImplementedError(f"unsupported dtype: {dtype}")
 
 
@@ -306,6 +310,8 @@ def torch_dtype(name: str) -> torch.dtype:
         return torch.int8
     if name == "uint8":
         return torch.uint8
+    if name == "uint64":
+        return torch.uint64
     raise NotImplementedError(f"unsupported dtype: {name}")
 
 
@@ -430,6 +436,14 @@ def random_tensor(
 ) -> torch.Tensor:
     dtype = torch_dtype(dtype_name)
     if dtype_name in ("float32", "float16", "bfloat16"):
+        if low is not None or high is not None:
+            min_value = 0.0 if low is None else float(low)
+            max_value = 1.0 if high is None else float(high)
+            return (
+                torch.empty((numel,), dtype=dtype, device="cuda")
+                .uniform_(min_value, max_value)
+                .contiguous()
+            )
         return torch.randn((numel,), dtype=dtype, device="cuda").contiguous()
     if dtype_name == "int32":
         return torch.randint(
@@ -463,7 +477,34 @@ def random_tensor(
             dtype=dtype,
             device="cuda",
         ).contiguous()
+    if dtype_name == "uint64":
+        return torch.randint(
+            0 if low is None else low,
+            2**31 - 1 if high is None else high + 1,
+            (numel,),
+            dtype=dtype,
+            device="cuda",
+        ).contiguous()
     raise NotImplementedError(f"unsupported dtype: {dtype_name}")
+
+
+def initialized_tensor(arg: dict[str, Any], size: dict[str, int | float]) -> torch.Tensor | None:
+    init = arg.get("init")
+    if init is None:
+        return None
+    if not isinstance(init, dict):
+        raise ValueError(f"tensor argument {arg['name']} has invalid init metadata")
+
+    init_type = init.get("type")
+    dtype_name = str(arg["dtype"])
+    numel = tensor_numel(arg, size)
+    if init_type == "permutation_prefix":
+        limit = eval_size_expr(init["limit"], size)
+        if limit < numel:
+            raise ValueError(f"permutation_prefix limit {limit} is smaller than tensor size {numel}")
+        return torch.randperm(limit, dtype=torch_dtype(dtype_name), device="cuda")[:numel].contiguous()
+
+    raise NotImplementedError(f"unsupported tensor initializer: {init_type}")
 
 
 def is_mutable_tensor_arg(arg: dict[str, Any]) -> bool:
@@ -478,12 +519,14 @@ def create_case_state(impl: ImplConfig, size: dict[str, int | float]) -> dict[st
         name = str(arg["name"])
         low = arg.get("random_min")
         high = arg.get("random_max")
-        value = random_tensor(
-            tensor_numel(arg, size),
-            str(arg["dtype"]),
-            None if low is None else eval_size_expr(low, size),
-            None if high is None else eval_size_expr(high, size),
-        )
+        value = initialized_tensor(arg, size)
+        if value is None:
+            value = random_tensor(
+                tensor_numel(arg, size),
+                str(arg["dtype"]),
+                None if low is None else eval_size_expr(low, size),
+                None if high is None else eval_size_expr(high, size),
+            )
         if is_mutable_tensor_arg(arg):
             state[f"{name}_cuda"] = value.clone()
             state[f"{name}_backend"] = value.clone()
