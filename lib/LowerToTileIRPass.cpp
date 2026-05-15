@@ -1,8 +1,8 @@
 #include "TileLift/Passes.h"
 
+#include "TileLift/AffineBoundAnalysis.h"
 #include "TileLift/TileIR.h"
 
-#include "mlir/Analysis/FlatLinearValueConstraints.h"
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -479,13 +479,14 @@ private:
     if (!HasThreadDependentOperand)
       return {Map, std::move(Materialized)};
 
+    auto LookupValueBounds = [&](Value V) { return integerBoundsForValue(V); };
     FailureOr<SmallVector<int64_t, 4>> Constants =
-        proveUniformAffineBound(Map, Operands, ErrorOp);
+        proveUniformAffineBound(Map, Operands, LookupValueBounds);
     bool RequiresRuntimeMask = failed(Constants);
     if (RequiresRuntimeMask && !AllowRuntimeMask)
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
     if (RequiresRuntimeMask)
-      Constants = computeMaxAffineBound(Map, Operands, ErrorOp);
+      Constants = computeMaxAffineBound(Map, Operands, LookupValueBounds);
     if (failed(Constants))
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
 
@@ -504,157 +505,22 @@ private:
     return Result;
   }
 
-  FailureOr<SmallVector<int64_t, 4>>
-  proveUniformAffineBound(AffineMap Map, ValueRange Operands,
-                          Operation &ErrorOp) {
-    if (Map.getNumInputs() != Operands.size())
-      return failure();
-
-    FlatLinearConstraints Domain(Map.getNumDims(), Map.getNumSymbols(), 0);
-    std::vector<SmallVector<int64_t, 8>> FlattenedExprs;
-    if (failed(getFlattenedAffineExprs(Map, &FlattenedExprs, &Domain)))
-      return failure();
-
-    for (auto It : llvm::enumerate(Operands)) {
-      unsigned Pos = It.index();
-      Value Operand = It.value();
-      if (Pos >= Map.getNumDims())
-        Pos = Map.getNumDims() + (Pos - Map.getNumDims());
-
-      if (std::optional<unsigned> Axis = threadAxisForValue(Operand)) {
-        auto [Lower, Upper] = ContextStack.back().Bounds[*Axis];
-        Domain.addBound(presburger::BoundType::LB, Pos, Lower);
-        Domain.addBound(presburger::BoundType::UB, Pos, Upper - 1);
-        continue;
-      }
-
-      if (std::optional<int64_t> Constant = constantInteger(Operand)) {
-        Domain.addBound(presburger::BoundType::EQ, Pos, *Constant);
-        continue;
+  std::optional<IntegerValueBounds> integerBoundsForValue(Value V) const {
+    for (const ThreadContext &Context : llvm::reverse(ContextStack)) {
+      for (auto It : llvm::enumerate(Context.IVs)) {
+        if (It.value() == V)
+          return IntegerValueBounds{Context.Bounds[It.index()].first,
+                                    Context.Bounds[It.index()].second - 1};
+        auto Mapped = ValueMap.find(V);
+        if (Mapped != ValueMap.end() &&
+            Mapped->second == Context.Coordinates[It.index()])
+          return IntegerValueBounds{Context.Bounds[It.index()].first,
+                                    Context.Bounds[It.index()].second - 1};
       }
     }
-
-    SmallVector<int64_t, 4> Constants;
-    for (ArrayRef<int64_t> Expr : FlattenedExprs) {
-      FailureOr<int64_t> Constant = proveUniformFlatExpr(Domain, Expr);
-      if (failed(Constant))
-        return failure();
-      Constants.push_back(*Constant);
-    }
-    return Constants;
-  }
-
-  FailureOr<SmallVector<int64_t, 4>>
-  computeMaxAffineBound(AffineMap Map, ValueRange Operands,
-                        Operation &ErrorOp) {
-    if (Map.getNumInputs() != Operands.size())
-      return failure();
-
-    FlatLinearConstraints Domain(Map.getNumDims(), Map.getNumSymbols(), 0);
-    std::vector<SmallVector<int64_t, 8>> FlattenedExprs;
-    if (failed(getFlattenedAffineExprs(Map, &FlattenedExprs, &Domain)))
-      return failure();
-
-    for (auto It : llvm::enumerate(Operands)) {
-      unsigned Pos = It.index();
-      Value Operand = It.value();
-      if (Pos >= Map.getNumDims())
-        Pos = Map.getNumDims() + (Pos - Map.getNumDims());
-
-      if (std::optional<unsigned> Axis = threadAxisForValue(Operand)) {
-        auto [Lower, Upper] = ContextStack.back().Bounds[*Axis];
-        Domain.addBound(presburger::BoundType::LB, Pos, Lower);
-        Domain.addBound(presburger::BoundType::UB, Pos, Upper - 1);
-        continue;
-      }
-
-      if (std::optional<int64_t> Constant = constantInteger(Operand)) {
-        Domain.addBound(presburger::BoundType::EQ, Pos, *Constant);
-        continue;
-      }
-    }
-
-    SmallVector<int64_t, 4> MaxBounds;
-    for (ArrayRef<int64_t> Expr : FlattenedExprs) {
-      FlatLinearConstraints Bounded = Domain;
-      unsigned ExprVar = Bounded.appendVar(presburger::VarKind::Local);
-      SmallVector<int64_t, 8> Eq;
-      Eq.reserve(Expr.size() + 1);
-      for (int64_t Coeff : Expr.drop_back())
-        Eq.push_back(-Coeff);
-      Eq.push_back(1);
-      Eq.push_back(-Expr.back());
-      Bounded.addEquality(Eq);
-
-      std::optional<int64_t> Max =
-          Bounded.getConstantBound64(presburger::BoundType::UB, ExprVar);
-      if (!Max)
-        return failure();
-      MaxBounds.push_back(*Max);
-    }
-
-    return MaxBounds;
-  }
-
-  FailureOr<int64_t> proveUniformFlatExpr(const FlatLinearConstraints &Domain,
-                                          ArrayRef<int64_t> Expr) {
-    std::optional<SmallVector<presburger::MPInt, 8>> Sample =
-        Domain.findIntegerSample();
-    if (!Sample)
-      return failure();
-    if (Expr.size() != Sample->size() + 1)
-      return failure();
-
-    int64_t Value = Expr.back();
-    for (auto It : llvm::enumerate(*Sample))
-      Value += Expr[It.index()] * static_cast<int64_t>(It.value());
-
-    SmallVector<int64_t, 8> Greater(Expr.begin(), Expr.end());
-    Greater.back() -= Value + 1;
-    FlatLinearConstraints HasGreater = Domain;
-    HasGreater.addInequality(Greater);
-    if (!HasGreater.isIntegerEmpty())
-      return failure();
-
-    SmallVector<int64_t, 8> Lesser;
-    Lesser.reserve(Expr.size());
-    for (int64_t Coeff : Expr)
-      Lesser.push_back(-Coeff);
-    Lesser.back() += Value - 1;
-    FlatLinearConstraints HasLesser = Domain;
-    HasLesser.addInequality(Lesser);
-    if (!HasLesser.isIntegerEmpty())
-      return failure();
-
-    return Value;
-  }
-
-  std::optional<unsigned> threadAxisForValue(Value V) const {
-    if (ContextStack.empty())
-      return std::nullopt;
-    for (auto It : llvm::enumerate(ContextStack.back().IVs)) {
-      if (It.value() == V)
-        return It.index();
-      auto Mapped = ValueMap.find(V);
-      if (Mapped != ValueMap.end() &&
-          Mapped->second == ContextStack.back().Coordinates[It.index()])
-        return It.index();
-    }
+    if (V.getDefiningOp<tile::GetProgramIdOp>())
+      return IntegerValueBounds{/*Lower=*/0, /*Upper=*/std::nullopt};
     return std::nullopt;
-  }
-
-  std::optional<int64_t> constantInteger(Value V) const {
-    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
-      return constantInteger(Cast.getOperand());
-    if (auto Cast = V.getDefiningOp<arith::IndexCastUIOp>())
-      return constantInteger(Cast.getOperand());
-    auto Constant = V.getDefiningOp<arith::ConstantOp>();
-    if (!Constant)
-      return std::nullopt;
-    auto Attr = dyn_cast<IntegerAttr>(Constant.getValue());
-    if (!Attr)
-      return std::nullopt;
-    return Attr.getInt();
   }
 
   SmallVector<Value, 4> lowerLoopInits(ValueRange Inits, Operation &ErrorOp) {

@@ -65,6 +65,7 @@ add_public_tablegen_target(TileLiftOpsIncGen)
 add_mlir_library(TileLiftIR
   lib/TileIR.cpp
   lib/AccessAnalysis.cpp
+  lib/AffineBoundAnalysis.cpp
   lib/TileExtractBlockPass.cpp
   lib/LiftReductionsPass.cpp
   lib/LowerToTileIRPass.cpp
