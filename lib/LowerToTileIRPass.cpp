@@ -979,6 +979,14 @@ private:
       return executeBinaryCall<arith::MaximumFOp>(Call);
     if (Callee == "__nv_fminf")
       return executeBinaryCall<arith::MinimumFOp>(Call);
+    if (Callee == "__nv_fast_expf")
+      return executeUnaryCall<math::ExpOp>(Call, /*FastMath=*/true);
+    if (Callee == "__nv_expf")
+      return executeUnaryCall<math::ExpOp>(Call);
+    if (Callee == "__nv_logf")
+      return executeUnaryCall<math::LogOp>(Call);
+    if (Callee == "__nv_sqrtf")
+      return executeUnaryCall<math::SqrtOp>(Call);
     if (Callee == "__nv_tanhf")
       return executeUnaryCall<math::TanhOp>(Call);
     if (Callee == "__nv_sinf")
@@ -1004,12 +1012,15 @@ private:
   }
 
   template <typename OpTy>
-  LogicalResult executeUnaryCall(func::CallOp Call) {
+  LogicalResult executeUnaryCall(func::CallOp Call, bool FastMath = false) {
     if (Call.getNumOperands() != 1 || Call.getNumResults() != 1)
       return executeUnsupported(Call);
 
     Value Input = materializeOperand(Call.getOperand(0), *Call);
-    Value Result = Builder.create<OpTy>(Call.getLoc(), Input).getResult();
+    auto NewOp = Builder.create<OpTy>(Call.getLoc(), Input);
+    if (FastMath)
+      NewOp->setAttr("tilelift.fast_math", Builder.getUnitAttr());
+    Value Result = NewOp.getResult();
     bindValue(Call.getResult(0), Result);
     return success();
   }

@@ -522,9 +522,13 @@ private:
     if (auto Div = dyn_cast<arith::DivUIOp>(Op))
       return printBinary(Div.getResult(), name(Div.getLhs()), "//",
                          name(Div.getRhs()), Indent);
-    if (auto Div = dyn_cast<arith::DivFOp>(Op))
-      return printBinary(Div.getResult(), name(Div.getLhs()), "/",
-                         name(Div.getRhs()), Indent);
+    if (auto Div = dyn_cast<arith::DivFOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Div.getResult(), Result);
+      OS << Indent << Result << " = libdevice.fast_dividef("
+         << name(Div.getLhs()) << ", " << name(Div.getRhs()) << ")\n";
+      return true;
+    }
     if (auto Div = dyn_cast<arith::FloorDivSIOp>(Op))
       return printBinary(Div.getResult(), name(Div.getLhs()), "//",
                          name(Div.getRhs()), Indent);
@@ -575,8 +579,12 @@ private:
     if (auto Exp = dyn_cast<math::ExpOp>(Op)) {
       std::string Result = freshValue();
       bind(Exp.getResult(), Result);
-      OS << Indent << Result << " = tl.exp(" << name(Exp.getOperand())
-         << ")\n";
+      OS << Indent << Result << " = ";
+      if (Exp->hasAttr("tilelift.fast_math"))
+        OS << "libdevice.fast_expf(";
+      else
+        OS << "tl.exp(";
+      OS << name(Exp.getOperand()) << ")\n";
       return true;
     }
     if (auto Sin = dyn_cast<math::SinOp>(Op)) {
