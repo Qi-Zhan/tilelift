@@ -11,8 +11,8 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/StringMap.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/ADT/StringMap.h"
 #include "llvm/Support/raw_ostream.h"
 
 #include <cmath>
@@ -191,7 +191,8 @@ private:
     return "T.int32";
   }
 
-  std::string tensorAnnotation(MemRefType Ty, ArrayRef<std::string> DynamicDims) {
+  std::string tensorAnnotation(MemRefType Ty,
+                               ArrayRef<std::string> DynamicDims) {
     SmallVector<std::string, 4> Dims;
     unsigned DynamicIndex = 0;
     for (int64_t Dim : Ty.getShape()) {
@@ -281,8 +282,8 @@ private:
   }
 
   bool hasLaneCoeff(const LinearForm &Form) {
-    return llvm::any_of(Form.Coeffs,
-                        [&](const std::string &Coeff) { return !isZero(Coeff); });
+    return llvm::any_of(
+        Form.Coeffs, [&](const std::string &Coeff) { return !isZero(Coeff); });
   }
 
   std::optional<LinearForm> addForms(const LinearForm &Lhs,
@@ -307,8 +308,7 @@ private:
     return Result;
   }
 
-  std::optional<LinearForm> scaleForm(const LinearForm &Form,
-                                      StringRef Scale) {
+  std::optional<LinearForm> scaleForm(const LinearForm &Form, StringRef Scale) {
     LinearForm Result;
     Result.Base = mulExpr(Form.Base, Scale);
     for (const std::string &Coeff : Form.Coeffs)
@@ -321,7 +321,8 @@ private:
     if (Expr != TensorExprs.end())
       return "(" + Expr->second(Indices) + ")";
     if (isa<ShapedType>(V.getType()))
-      return name(V) + "[" + indexList(Indices.take_front(shape(V.getType()).size())) + "]";
+      return name(V) + "[" +
+             indexList(Indices.take_front(shape(V.getType()).size())) + "]";
     return name(V);
   }
 
@@ -330,14 +331,13 @@ private:
                arith::MulIOp, arith::MulFOp, arith::DivSIOp,
                arith::FloorDivSIOp, arith::DivFOp, arith::RemSIOp,
                arith::AndIOp, arith::XOrIOp, arith::MaximumFOp,
-               arith::MinimumFOp, arith::NegFOp, arith::CmpIOp,
-               arith::CmpFOp, arith::SelectOp, arith::IndexCastOp,
-               arith::ExtSIOp, arith::TruncIOp, arith::ExtFOp,
-               arith::TruncFOp, arith::SIToFPOp, math::ExpOp, math::SinOp,
-               math::CosOp, math::SqrtOp, math::LogOp, math::TanhOp,
-               math::RsqrtOp, math::PowFOp, tile::CastOp, tile::SelectOp,
-               tile::SplatOp, tile::ExpandDimsOp, tile::BroadcastOp,
-               tile::ReshapeOp, tile::TransOp>(Op);
+               arith::MinimumFOp, arith::NegFOp, arith::CmpIOp, arith::CmpFOp,
+               arith::SelectOp, arith::IndexCastOp, arith::ExtSIOp,
+               arith::TruncIOp, arith::ExtFOp, arith::TruncFOp, arith::SIToFPOp,
+               math::ExpOp, math::SinOp, math::CosOp, math::SqrtOp, math::LogOp,
+               math::TanhOp, math::RsqrtOp, math::PowFOp, tile::CastOp,
+               tile::SelectOp, tile::SplatOp, tile::ExpandDimsOp,
+               tile::BroadcastOp, tile::ReshapeOp, tile::TransOp>(Op);
   }
 
   bool flowsToCollective(Value V, unsigned Depth = 0) {
@@ -382,9 +382,9 @@ private:
     return Base == PointerBases.end() ? name(Ptr) : Base->second;
   }
 
-  void emitPointerTensor(Value Result, Value Source, StringRef Indent,
-                         std::function<std::string(ArrayRef<std::string>)>
-                             OffsetExpr) {
+  void emitPointerTensor(
+      Value Result, Value Source, StringRef Indent,
+      std::function<std::string(ArrayRef<std::string>)> OffsetExpr) {
     resultName(Result);
     PointerBases[Result] = pointerBaseExpr(Source);
     PointerOffsetExprs[Result] = std::move(OffsetExpr);
@@ -611,8 +611,8 @@ private:
     return It == FlatArgLengths.end() ? std::string() : It->second;
   }
 
-  std::string flatRegion(Value Ptr, Type ElementType, ArrayRef<int64_t> TileShape,
-                         StringRef BaseOffset,
+  std::string flatRegion(Value Ptr, Type ElementType,
+                         ArrayRef<int64_t> TileShape, StringRef BaseOffset,
                          ArrayRef<std::string> Strides) {
     std::string Base = pointerBaseExpr(Ptr);
     if (TileShape.size() == 1 && Strides.size() == 1 && isOne(Strides[0])) {
@@ -635,9 +635,8 @@ private:
         "(T.ceildiv(" + FlatLength + ", " + Major + "), " + Major + ")";
     std::string View = "T.Tensor(" + ViewShape + ", " +
                        tileLangType(ElementType) + ", " + Base + ".data)";
-    return View + "[" + Row + ":" + Row + " + " +
-           std::to_string(TileShape[0]) + ", " + Col + ":" + Col + " + " +
-           std::to_string(TileShape[1]) + "]";
+    return View + "[" + Row + ":" + Row + " + " + std::to_string(TileShape[0]) +
+           ", " + Col + ":" + Col + " + " + std::to_string(TileShape[1]) + "]";
   }
 
   void emitParallel(ArrayRef<int64_t> Shape, StringRef Indent,
@@ -651,8 +650,8 @@ private:
     SmallVector<std::string, 4> Extents;
     for (unsigned I = 0; I < Shape.size(); ++I) {
       Indices.push_back("i" + std::to_string(I));
-      Extents.push_back(Shape[I] == ShapedType::kDynamic ? "N"
-                                                         : std::to_string(Shape[I]));
+      Extents.push_back(
+          Shape[I] == ShapedType::kDynamic ? "N" : std::to_string(Shape[I]));
     }
 
     OS << Indent << "for " << llvm::join(Indices, ", ") << " in T.Parallel("
@@ -674,11 +673,11 @@ private:
     }
     allocFragment(Result, Indent);
     SmallVector<int64_t, 4> Shape = shape(Result.getType());
-    emitParallel(Shape, Indent, [&](ArrayRef<std::string> Indices,
-                                    StringRef BodyIndent) {
-      OS << BodyIndent << exprAt(Result, Indices) << " = " << Expr(Indices)
-         << "\n";
-    });
+    emitParallel(Shape, Indent,
+                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                   OS << BodyIndent << exprAt(Result, Indices) << " = "
+                      << Expr(Indices) << "\n";
+                 });
   }
 
   void materializeTensor(Value Result, StringRef Indent) {
@@ -719,27 +718,26 @@ private:
 
   void copyTensorToName(StringRef Target, Type TargetType, Value Source,
                         StringRef Indent) {
-    emitParallel(shape(TargetType), Indent, [&](ArrayRef<std::string> Indices,
-                                                StringRef BodyIndent) {
-      OS << BodyIndent << Target << "[" << indexList(Indices)
-         << "] = " << exprAt(Source, Indices) << "\n";
-    });
+    emitParallel(shape(TargetType), Indent,
+                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                   OS << BodyIndent << Target << "[" << indexList(Indices)
+                      << "] = " << exprAt(Source, Indices) << "\n";
+                 });
   }
 
-  void copyTensorNameToName(StringRef Target, Type TargetType,
-                            StringRef Source, StringRef Indent) {
-    emitParallel(shape(TargetType), Indent, [&](ArrayRef<std::string> Indices,
-                                                StringRef BodyIndent) {
-      std::string IndexText = indexList(Indices);
-      OS << BodyIndent << Target << "[" << IndexText << "] = " << Source
-         << "[" << IndexText << "]\n";
-    });
+  void copyTensorNameToName(StringRef Target, Type TargetType, StringRef Source,
+                            StringRef Indent) {
+    emitParallel(shape(TargetType), Indent,
+                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                   std::string IndexText = indexList(Indices);
+                   OS << BodyIndent << Target << "[" << IndexText
+                      << "] = " << Source << "[" << IndexText << "]\n";
+                 });
   }
 
-  void allocFragmentNamed(StringRef Target, Type TargetType,
-                          StringRef Indent) {
-    OS << Indent << Target << " = T.alloc_fragment("
-       << shapeTuple(TargetType) << ", " << tileLangType(TargetType) << ")\n";
+  void allocFragmentNamed(StringRef Target, Type TargetType, StringRef Indent) {
+    OS << Indent << Target << " = T.alloc_fragment(" << shapeTuple(TargetType)
+       << ", " << tileLangType(TargetType) << ")\n";
   }
 
   std::string binaryPredicate(arith::CmpIPredicate Predicate) {
@@ -871,11 +869,10 @@ private:
         for (auto DimIt : llvm::enumerate(MemRef.getShape())) {
           if (DimIt.value() != ShapedType::kDynamic)
             continue;
-          std::string DynamicName =
-              "D" + std::to_string(It.index()) + "_" +
-              std::to_string(DimIt.index());
-          DynamicDefs.push_back(DynamicName + " = T.dynamic(\"" +
-                                DynamicName + "\")");
+          std::string DynamicName = "D" + std::to_string(It.index()) + "_" +
+                                    std::to_string(DimIt.index());
+          DynamicDefs.push_back(DynamicName + " = T.dynamic(\"" + DynamicName +
+                                "\")");
           DynamicDims.push_back(DynamicName);
         }
       }
@@ -1006,33 +1003,47 @@ private:
     if (auto Cast = dyn_cast<arith::SIToFPOp>(Op))
       return printCast(Cast.getOut(), Cast.getIn(), Indent);
     if (auto Add = dyn_cast<arith::AddIOp>(Op))
-      return printBinary(Add.getResult(), Add.getLhs(), "+", Add.getRhs(), Indent);
+      return printBinary(Add.getResult(), Add.getLhs(), "+", Add.getRhs(),
+                         Indent);
     if (auto Add = dyn_cast<arith::AddFOp>(Op))
-      return printBinary(Add.getResult(), Add.getLhs(), "+", Add.getRhs(), Indent);
+      return printBinary(Add.getResult(), Add.getLhs(), "+", Add.getRhs(),
+                         Indent);
     if (auto Sub = dyn_cast<arith::SubIOp>(Op))
-      return printBinary(Sub.getResult(), Sub.getLhs(), "-", Sub.getRhs(), Indent);
+      return printBinary(Sub.getResult(), Sub.getLhs(), "-", Sub.getRhs(),
+                         Indent);
     if (auto Sub = dyn_cast<arith::SubFOp>(Op))
-      return printBinary(Sub.getResult(), Sub.getLhs(), "-", Sub.getRhs(), Indent);
+      return printBinary(Sub.getResult(), Sub.getLhs(), "-", Sub.getRhs(),
+                         Indent);
     if (auto Mul = dyn_cast<arith::MulIOp>(Op))
-      return printBinary(Mul.getResult(), Mul.getLhs(), "*", Mul.getRhs(), Indent);
+      return printBinary(Mul.getResult(), Mul.getLhs(), "*", Mul.getRhs(),
+                         Indent);
     if (auto Mul = dyn_cast<arith::MulFOp>(Op))
-      return printBinary(Mul.getResult(), Mul.getLhs(), "*", Mul.getRhs(), Indent);
+      return printBinary(Mul.getResult(), Mul.getLhs(), "*", Mul.getRhs(),
+                         Indent);
     if (auto Div = dyn_cast<arith::DivSIOp>(Op))
-      return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(), Indent);
+      return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
+                         Indent);
     if (auto Div = dyn_cast<arith::FloorDivSIOp>(Op))
-      return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(), Indent);
+      return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
+                         Indent);
     if (auto Div = dyn_cast<arith::DivFOp>(Op))
-      return printBinary(Div.getResult(), Div.getLhs(), "/", Div.getRhs(), Indent);
+      return printBinary(Div.getResult(), Div.getLhs(), "/", Div.getRhs(),
+                         Indent);
     if (auto Rem = dyn_cast<arith::RemSIOp>(Op))
-      return printBinary(Rem.getResult(), Rem.getLhs(), "%", Rem.getRhs(), Indent);
+      return printBinary(Rem.getResult(), Rem.getLhs(), "%", Rem.getRhs(),
+                         Indent);
     if (auto And = dyn_cast<arith::AndIOp>(Op))
-      return printBinary(And.getResult(), And.getLhs(), "&", And.getRhs(), Indent);
+      return printBinary(And.getResult(), And.getLhs(), "&", And.getRhs(),
+                         Indent);
     if (auto XOr = dyn_cast<arith::XOrIOp>(Op))
-      return printBinary(XOr.getResult(), XOr.getLhs(), "^", XOr.getRhs(), Indent);
+      return printBinary(XOr.getResult(), XOr.getLhs(), "^", XOr.getRhs(),
+                         Indent);
     if (auto Max = dyn_cast<arith::MaximumFOp>(Op))
-      return printCallBinary(Max.getResult(), "T.max", Max.getLhs(), Max.getRhs(), Indent);
+      return printCallBinary(Max.getResult(), "T.max", Max.getLhs(),
+                             Max.getRhs(), Indent);
     if (auto Min = dyn_cast<arith::MinimumFOp>(Op))
-      return printCallBinary(Min.getResult(), "T.min", Min.getLhs(), Min.getRhs(), Indent);
+      return printCallBinary(Min.getResult(), "T.min", Min.getLhs(),
+                             Min.getRhs(), Indent);
     if (auto Neg = dyn_cast<arith::NegFOp>(Op))
       return printNeg(Neg.getResult(), Neg.getOperand(), Indent);
     if (auto Cmp = dyn_cast<arith::CmpIOp>(Op))
@@ -1053,13 +1064,16 @@ private:
     if (auto Cos = dyn_cast<math::CosOp>(Op))
       return printCallUnary(Cos.getResult(), "T.cos", Cos.getOperand(), Indent);
     if (auto Sqrt = dyn_cast<math::SqrtOp>(Op))
-      return printCallUnary(Sqrt.getResult(), "T.sqrt", Sqrt.getOperand(), Indent);
+      return printCallUnary(Sqrt.getResult(), "T.sqrt", Sqrt.getOperand(),
+                            Indent);
     if (auto Log = dyn_cast<math::LogOp>(Op))
       return printCallUnary(Log.getResult(), "T.log", Log.getOperand(), Indent);
     if (auto Tanh = dyn_cast<math::TanhOp>(Op))
-      return printCallUnary(Tanh.getResult(), "T.tanh", Tanh.getOperand(), Indent);
+      return printCallUnary(Tanh.getResult(), "T.tanh", Tanh.getOperand(),
+                            Indent);
     if (auto Rsqrt = dyn_cast<math::RsqrtOp>(Op))
-      return printCallUnary(Rsqrt.getResult(), "T.rsqrt", Rsqrt.getOperand(), Indent);
+      return printCallUnary(Rsqrt.getResult(), "T.rsqrt", Rsqrt.getOperand(),
+                            Indent);
     if (auto Pow = dyn_cast<math::PowFOp>(Op))
       return printPow(Pow.getResult(), Pow.getLhs(), Pow.getRhs(), Indent);
     if (auto Call = dyn_cast<func::CallOp>(Op))
@@ -1163,8 +1177,9 @@ private:
       OS << Indent << name(Result) << " = " << name(Input) << "\n";
       return true;
     }
-    tensorAssign(Result, Indent,
-                 [=](ArrayRef<std::string> Indices) { return exprAt(Input, Indices); });
+    tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
+      return exprAt(Input, Indices);
+    });
     return true;
   }
 
@@ -1218,8 +1233,8 @@ private:
                    StringRef Indent) {
     if (!isa<ShapedType>(Result.getType())) {
       resultName(Result);
-      OS << Indent << name(Result) << " = T.if_then_else(" << name(Cond)
-         << ", " << name(TrueValue) << ", " << name(FalseValue) << ")\n";
+      OS << Indent << name(Result) << " = T.if_then_else(" << name(Cond) << ", "
+         << name(TrueValue) << ", " << name(FalseValue) << ")\n";
       return true;
     }
     tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
@@ -1293,8 +1308,7 @@ private:
           return exprAt(Offset, Indices);
         };
     OS << Indent << "# " << name(Op.getResult()) << " = ptr("
-       << PointerBases[Op.getResult()] << ", " << name(Op.getOffset())
-       << ")\n";
+       << PointerBases[Op.getResult()] << ", " << name(Op.getOffset()) << ")\n";
     return true;
   }
 
@@ -1332,9 +1346,9 @@ private:
     ValueRange Operands = Op.getInputs();
     for (std::string &Part : Parts) {
       for (unsigned I = 0; I < 8; ++I) {
-        std::string Replacement =
-            I < Operands.size() ? exprAt(Operands[I], Indices)
-                                : ("i" + std::to_string(I));
+        std::string Replacement = I < Operands.size()
+                                      ? exprAt(Operands[I], Indices)
+                                      : ("i" + std::to_string(I));
         replaceTokenInPlace(Part, "d" + std::to_string(I), Replacement);
       }
       for (auto It : llvm::enumerate(Operands.drop_front(NumDims))) {
@@ -1352,10 +1366,9 @@ private:
   bool printSplat(tile::SplatOp Op, StringRef Indent) {
     Value Src = Op.getSrc();
     if (isPointerTensor(Op.getResult().getType())) {
-      emitPointerTensor(Op.getResult(), Op.getSrc(), Indent,
-                        [=](ArrayRef<std::string>) {
-        return pointerOffsetExpr(Src, {});
-      });
+      emitPointerTensor(
+          Op.getResult(), Op.getSrc(), Indent,
+          [=](ArrayRef<std::string>) { return pointerOffsetExpr(Src, {}); });
       return true;
     }
     tensorAssign(Op.getResult(), Indent,
@@ -1377,8 +1390,8 @@ private:
     if (isPointerTensor(Op.getResult().getType())) {
       emitPointerTensor(Op.getResult(), Op.getSrc(), Indent,
                         [=](ArrayRef<std::string> Indices) {
-        return pointerOffsetExpr(Src, SrcIndices(Indices));
-      });
+                          return pointerOffsetExpr(Src, SrcIndices(Indices));
+                        });
       return true;
     }
     tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
@@ -1400,8 +1413,8 @@ private:
     if (isPointerTensor(Op.getResult().getType())) {
       emitPointerTensor(Op.getResult(), Op.getSrc(), Indent,
                         [=](ArrayRef<std::string> Indices) {
-        return pointerOffsetExpr(Src, SrcIndices(Indices));
-      });
+                          return pointerOffsetExpr(Src, SrcIndices(Indices));
+                        });
       return true;
     }
     tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
@@ -1436,8 +1449,8 @@ private:
     if (isPointerTensor(Op.getResult().getType())) {
       emitPointerTensor(Op.getResult(), Op.getSrc(), Indent,
                         [=](ArrayRef<std::string> Indices) {
-        return pointerOffsetExpr(Src, SrcIndices(Indices));
-      });
+                          return pointerOffsetExpr(Src, SrcIndices(Indices));
+                        });
       return true;
     }
     tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
@@ -1458,8 +1471,8 @@ private:
     if (isPointerTensor(Op.getResult().getType())) {
       emitPointerTensor(Op.getResult(), Op.getSrc(), Indent,
                         [=](ArrayRef<std::string> Indices) {
-        return pointerOffsetExpr(Src, SrcIndices(Indices));
-      });
+                          return pointerOffsetExpr(Src, SrcIndices(Indices));
+                        });
       return true;
     }
     tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
@@ -1484,8 +1497,8 @@ private:
           return Load;
         std::string Other =
             OtherValue ? exprAt(OtherValue, Indices) : std::string("0");
-        return "T.if_then_else(" + exprAt(Mask, Indices) + ", " + Load +
-               ", " + Other + ")";
+        return "T.if_then_else(" + exprAt(Mask, Indices) + ", " + Load + ", " +
+               Other + ")";
       });
       return true;
     }
@@ -1498,28 +1511,30 @@ private:
             flatRegion(Op.getPtr(), Op.getResult().getType(),
                        shape(Op.getResult().getType()), BaseOffset, Strides);
         if (!Region.empty()) {
-          OS << Indent << "T.copy(" << Region << ", "
-             << name(Op.getResult()) << ")\n";
+          OS << Indent << "T.copy(" << Region << ", " << name(Op.getResult())
+             << ")\n";
           return true;
         }
       }
     }
     SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
-    emitParallel(Shape, Indent, [&](ArrayRef<std::string> Indices,
-                                    StringRef BodyIndent) {
-      if (!Op.getMask()) {
-        OS << BodyIndent << exprAt(Op.getResult(), Indices) << " = "
-           << pointerLoad(Op.getPtr(), Indices) << "\n";
-        return;
-      }
-      OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices) << ":\n";
-      OS << BodyIndent << "    " << exprAt(Op.getResult(), Indices) << " = "
-         << pointerLoad(Op.getPtr(), Indices) << "\n";
-      if (Op.getOther())
-        OS << BodyIndent << "else:\n"
-           << BodyIndent << "    " << exprAt(Op.getResult(), Indices)
-           << " = " << exprAt(Op.getOther(), Indices) << "\n";
-    });
+    emitParallel(Shape, Indent,
+                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                   if (!Op.getMask()) {
+                     OS << BodyIndent << exprAt(Op.getResult(), Indices)
+                        << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
+                     return;
+                   }
+                   OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices)
+                      << ":\n";
+                   OS << BodyIndent << "    " << exprAt(Op.getResult(), Indices)
+                      << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
+                   if (Op.getOther())
+                     OS << BodyIndent << "else:\n"
+                        << BodyIndent << "    "
+                        << exprAt(Op.getResult(), Indices) << " = "
+                        << exprAt(Op.getOther(), Indices) << "\n";
+                 });
     return true;
   }
 
@@ -1531,7 +1546,8 @@ private:
         std::string Region =
             flatRegion(Op.getPtr(), Op.getValue().getType(),
                        shape(Op.getValue().getType()), BaseOffset, Strides);
-        bool SourceIsExpression = TensorExprs.find(Op.getValue()) != TensorExprs.end();
+        bool SourceIsExpression =
+            TensorExprs.find(Op.getValue()) != TensorExprs.end();
         bool SourceCanBeCopied =
             !SourceIsExpression || Op.getValue().getDefiningOp<tile::LoadOp>();
         if (!Region.empty() && SourceCanBeCopied) {
@@ -1543,16 +1559,17 @@ private:
       }
     }
     SmallVector<int64_t, 4> Shape = shape(Op.getValue().getType());
-    emitParallel(Shape, Indent, [&](ArrayRef<std::string> Indices,
-                                    StringRef BodyIndent) {
-      std::string StoreIndent = BodyIndent.str();
-      if (Op.getMask()) {
-        OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices) << ":\n";
-        StoreIndent += "    ";
-      }
-      OS << StoreIndent << pointerLoad(Op.getPtr(), Indices) << " = "
-         << exprAt(Op.getValue(), Indices) << "\n";
-    });
+    emitParallel(Shape, Indent,
+                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                   std::string StoreIndent = BodyIndent.str();
+                   if (Op.getMask()) {
+                     OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices)
+                        << ":\n";
+                     StoreIndent += "    ";
+                   }
+                   OS << StoreIndent << pointerLoad(Op.getPtr(), Indices)
+                      << " = " << exprAt(Op.getValue(), Indices) << "\n";
+                 });
     return true;
   }
 
@@ -1561,20 +1578,22 @@ private:
     bool ResultUsed = !Op.getResult().use_empty();
     if (ResultUsed)
       allocFragment(Op.getResult(), Indent);
-    emitParallel(Shape, Indent, [&](ArrayRef<std::string> Indices,
-                                    StringRef BodyIndent) {
-      std::string AtomicIndent = BodyIndent.str();
-      if (Op.getMask()) {
-        OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices) << ":\n";
-        AtomicIndent += "    ";
-      }
-      OS << AtomicIndent;
-      if (ResultUsed)
-        OS << exprAt(Op.getResult(), Indices) << " = ";
-      OS << "T.atomic_add(" << pointerLoad(Op.getPtr(), Indices) << ", "
-         << exprAt(Op.getValue(), Indices) << ", return_prev="
-         << (ResultUsed ? "True" : "False") << ")\n";
-    });
+    emitParallel(Shape, Indent,
+                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                   std::string AtomicIndent = BodyIndent.str();
+                   if (Op.getMask()) {
+                     OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices)
+                        << ":\n";
+                     AtomicIndent += "    ";
+                   }
+                   OS << AtomicIndent;
+                   if (ResultUsed)
+                     OS << exprAt(Op.getResult(), Indices) << " = ";
+                   OS << "T.atomic_add(" << pointerLoad(Op.getPtr(), Indices)
+                      << ", " << exprAt(Op.getValue(), Indices)
+                      << ", return_prev=" << (ResultUsed ? "True" : "False")
+                      << ")\n";
+                 });
     return true;
   }
 
@@ -1584,10 +1603,10 @@ private:
     materializeTensor(Op.getC(), Indent);
     allocFragment(Op.getResult(), Indent);
     SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
-    OS << Indent << "for i0, i1 in T.Parallel(" << Shape[0] << ", "
-       << Shape[1] << "):\n";
-    OS << Indent << "    " << name(Op.getResult()) << "[i0, i1] = "
-       << exprAt(Op.getC(), {"i0", "i1"}) << "\n";
+    OS << Indent << "for i0, i1 in T.Parallel(" << Shape[0] << ", " << Shape[1]
+       << "):\n";
+    OS << Indent << "    " << name(Op.getResult())
+       << "[i0, i1] = " << exprAt(Op.getC(), {"i0", "i1"}) << "\n";
     OS << Indent << "T.gemm(" << name(Op.getA()) << ", " << name(Op.getB())
        << ", " << name(Op.getResult()) << ", clear_accum=False)\n";
     return true;
@@ -1614,11 +1633,11 @@ private:
            {"reduce1_src_" + std::to_string(SrcShape[0]),
             SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
                 "], forward_fn=lambda q: (q % 4, q // 4))"}});
-      Layouts.push_back({Dst,
-                         {"reduce1_dst",
-                          DstName.str() +
-                              ": TL.Fragment([1], forward_fn=lambda p, rep: "
-                              "(rep, 0), replicate=4)"}});
+      Layouts.push_back(
+          {Dst,
+           {"reduce1_dst", DstName.str() +
+                               ": TL.Fragment([1], forward_fn=lambda p, rep: "
+                               "(rep, 0), replicate=4)"}});
     } else if (SrcShape.size() == 2 && Axis == 1 && DstShape.size() == 1 &&
                DstShape[0] == SrcShape[0]) {
       Layouts.push_back(
@@ -1633,6 +1652,21 @@ private:
            {"reduce2_dst_" + std::to_string(DstShape[0]),
             DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
                 "], forward_fn=lambda p, rep: (p * 4 + rep, 0), "
+                "replicate=4)"}});
+    } else if (SrcShape.size() == 2 && Axis == 0 && DstShape.size() == 1 &&
+               DstShape[0] == SrcShape[1]) {
+      Layouts.push_back(
+          {Src,
+           {"reduce2_axis0_src_" + std::to_string(SrcShape[0]) + "x" +
+                std::to_string(SrcShape[1]),
+            SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
+                ", " + std::to_string(SrcShape[1]) +
+                "], forward_fn=lambda p, q: (q * 4 + p % 4, p // 4))"}});
+      Layouts.push_back(
+          {Dst,
+           {"reduce2_axis0_dst_" + std::to_string(DstShape[0]),
+            DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
+                "], forward_fn=lambda q, rep: (q * 4 + rep, 0), "
                 "replicate=4)"}});
     } else {
       return false;
@@ -1831,13 +1865,13 @@ private:
           break;
         Value IterValue = For.getInits()[It.index()];
         if (isa<ShapedType>(IterValue.getType())) {
-          emitParallel(shape(IterValue.getType()), Indent.str() + "    ",
-                       [&](ArrayRef<std::string> Indices,
-                           StringRef BodyIndent) {
-            OS << BodyIndent << IterNames[It.index()] << "["
-               << indexList(Indices) << "] = " << exprAt(It.value(), Indices)
-               << "\n";
-          });
+          emitParallel(
+              shape(IterValue.getType()), Indent.str() + "    ",
+              [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                OS << BodyIndent << IterNames[It.index()] << "["
+                   << indexList(Indices)
+                   << "] = " << exprAt(It.value(), Indices) << "\n";
+              });
         } else {
           OS << Indent << "    " << IterNames[It.index()] << " = "
              << name(It.value()) << "\n";
@@ -1927,9 +1961,9 @@ private:
     for (Operation &Op : Block.without_terminator()) {
       if (printOperation(Op, Indent))
         continue;
-      OS << Indent << "# unsupported op: ";
-      Op.print(OS, OpPrintingFlags().skipRegions());
-      OS << "\n";
+      Failed = true;
+      Op.emitError("cannot print unsupported operation to TileLang");
+      return;
     }
   }
 };
