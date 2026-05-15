@@ -153,6 +153,8 @@ def torch_check(dtype: str) -> str:
         return "torch::kBFloat16"
     if dtype == "int32":
         return "torch::kInt32"
+    if dtype == "int64":
+        return "torch::kInt64"
     if dtype == "int8":
         return "torch::kInt8"
     if dtype == "uint8":
@@ -169,6 +171,8 @@ def data_ptr_expr(name: str, dtype: str) -> str:
         return f"reinterpret_cast<__nv_bfloat16 *>({name}.data_ptr<at::BFloat16>())"
     if dtype == "int32":
         return f"{name}.data_ptr<int>()"
+    if dtype == "int64":
+        return f"{name}.data_ptr<int64_t>()"
     if dtype == "int8":
         return f"{name}.data_ptr<int8_t>()"
     if dtype == "uint8":
@@ -296,6 +300,8 @@ def torch_dtype(name: str) -> torch.dtype:
         return torch.bfloat16
     if name == "int32":
         return torch.int32
+    if name == "int64":
+        return torch.int64
     if name == "int8":
         return torch.int8
     if name == "uint8":
@@ -421,6 +427,8 @@ def random_tensor(numel: int, dtype_name: str) -> torch.Tensor:
     if dtype_name in ("float32", "float16", "bfloat16"):
         return torch.randn((numel,), dtype=dtype, device="cuda").contiguous()
     if dtype_name == "int32":
+        return torch.randint(-(2**31), 2**31 - 1, (numel,), dtype=dtype, device="cuda").contiguous()
+    if dtype_name == "int64":
         return torch.randint(-(2**31), 2**31 - 1, (numel,), dtype=dtype, device="cuda").contiguous()
     if dtype_name == "int8":
         return torch.randint(-128, 127, (numel,), dtype=dtype, device="cuda").contiguous()
