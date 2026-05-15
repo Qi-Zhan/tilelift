@@ -980,7 +980,7 @@ private:
 
   LogicalResult executeLLVMGEP(LLVM::GEPOp GEP) {
     Value Base = materializeOperand(GEP.getBase(), *GEP);
-    if (!isa<tile::PointerType>(Base.getType()))
+    if (!tilePointerPointeeType(Base.getType()))
       return GEP.emitError("tilelift lower requires llvm.getelementptr base to "
                            "map to tt.ptr");
 
@@ -997,8 +997,27 @@ private:
       Offset = materializeOperand(cast<Value>(Index), *GEP);
     }
 
-    Type ElementTy = GEP.getSourceElementType();
-    Type PtrTy = tilePointerTypeForOffset(Offset.getType(), ElementTy, *GEP);
+    Type ElementTy = tilePointerPointeeType(Base.getType());
+    if (!ElementTy)
+      return GEP.emitError("tilelift lower requires llvm.getelementptr base to "
+                           "carry a tile pointee type");
+
+    Type SourceElementTy = GEP.getSourceElementType();
+    if (isI8(SourceElementTy) && !isI8(ElementTy)) {
+      std::optional<uint64_t> Bytes = scalarByteWidth(ElementTy);
+      if (!Bytes)
+        return GEP.emitError("tilelift lower cannot scale byte-addressed "
+                             "llvm.getelementptr for this pointee type");
+      Offset = divideOffset(GEP.getLoc(), Offset, *Bytes, *GEP);
+    } else if (SourceElementTy != ElementTy) {
+      return GEP.emitError("tilelift lower only supports llvm.getelementptr "
+                           "with matching source/base element types or i8 "
+                           "byte offsets");
+    }
+
+    Type PtrTy =
+        tilePointerTypeForAddPtr(Base.getType(), Offset.getType(), ElementTy,
+                                 *GEP);
     Value Ptr =
         Builder.create<tile::AddPtrOp>(GEP.getLoc(), PtrTy, Base, Offset)
             .getResult();
@@ -1046,6 +1065,38 @@ private:
   LogicalResult executeScfIf(scf::IfOp If) {
     if (ContextStack.empty())
       return If.emitError("tilelift lower requires scf.if in a thread context");
+    if (If.getNumResults() == 0) {
+      if (If.getThenRegion().empty() || !If.getThenRegion().hasOneBlock())
+        return executeUnsupported(If);
+      if (!If.getElseRegion().empty() && !If.getElseRegion().hasOneBlock())
+        return executeUnsupported(If);
+
+      OpBuilder::InsertionGuard Guard(Builder);
+      Value Condition = materializeOperand(If.getCondition(), *If);
+      std::optional<Value> SavedMask = CurrentMask;
+
+      CurrentMask = combinePredicates(If.getLoc(), SavedMask, Condition);
+      if (failed(executeRegion(If.getThenRegion())))
+        return failure();
+
+      if (!If.getElseRegion().empty()) {
+        Value True = Builder.create<arith::ConstantOp>(
+            If.getLoc(), Builder.getI1Type(), Builder.getBoolAttr(true));
+        if (auto Shape = rankedShape(Condition.getType()))
+          True = coerceToShape(If.getLoc(), True, *Shape, *If);
+        Value ElseCondition =
+            Builder.create<arith::XOrIOp>(If.getLoc(), Condition, True);
+        CurrentMask = combinePredicates(If.getLoc(), SavedMask, ElseCondition);
+        if (failed(executeRegion(If.getElseRegion())))
+          return failure();
+      }
+
+      CurrentMask = SavedMask;
+      EraseRoots.push_back(If.getOperation());
+      EraseRootSet.insert(If.getOperation());
+      return success();
+    }
+
     if (If.getNumResults() != 1 || If.getThenRegion().empty() ||
         If.getElseRegion().empty())
       return executeUnsupported(If);
@@ -1496,12 +1547,68 @@ private:
     fail(ErrorOp, "tilelift lower requires integer/index offset");
   }
 
+  Type tilePointerTypeForAddPtr(Type BaseTy, Type OffsetTy, Type ElementTy,
+                                Operation &ErrorOp) {
+    if (isa<RankedTensorType>(BaseTy))
+      return BaseTy;
+    return tilePointerTypeForOffset(OffsetTy, ElementTy, ErrorOp);
+  }
+
   Type tileValueTypeForPointer(Type PtrTy, Type ElementTy, Operation &ErrorOp) {
     if (auto Tensor = dyn_cast<RankedTensorType>(PtrTy))
       return RankedTensorType::get(Tensor.getShape(), ElementTy);
     if (isa<tile::PointerType>(PtrTy))
       return ElementTy;
     fail(ErrorOp, "tilelift lower requires tile pointer type");
+  }
+
+  Type tilePointerPointeeType(Type PtrTy) {
+    if (auto Ptr = dyn_cast<tile::PointerType>(PtrTy))
+      return Ptr.getPointeeType();
+    if (auto Tensor = dyn_cast<RankedTensorType>(PtrTy))
+      if (auto Ptr = dyn_cast<tile::PointerType>(Tensor.getElementType()))
+        return Ptr.getPointeeType();
+    return Type();
+  }
+
+  bool isI8(Type Ty) {
+    auto IntTy = dyn_cast<IntegerType>(Ty);
+    return IntTy && IntTy.getWidth() == 8;
+  }
+
+  std::optional<uint64_t> scalarByteWidth(Type Ty) {
+    if (auto IntTy = dyn_cast<IntegerType>(Ty))
+      return llvm::divideCeil(IntTy.getWidth(), 8);
+    if (auto FloatTy = dyn_cast<FloatType>(Ty))
+      return llvm::divideCeil(FloatTy.getWidth(), 8);
+    return std::nullopt;
+  }
+
+  Value divideOffset(Location Loc, Value Offset, uint64_t Divisor,
+                     Operation &ErrorOp) {
+    if (Divisor == 1)
+      return Offset;
+    if (Offset.getType().isIndex()) {
+      AffineExpr Expr = Builder.getAffineDimExpr(0).floorDiv(Divisor);
+      AffineMap Map = AffineMap::get(/*dimCount=*/1, /*symbolCount=*/0, Expr);
+      return Builder.create<affine::AffineApplyOp>(Loc, Map, Offset)
+          .getResult();
+    }
+    if (auto TensorTy = dyn_cast<RankedTensorType>(Offset.getType())) {
+      if (!isa<IntegerType>(TensorTy.getElementType()))
+        fail(ErrorOp, "tilelift lower requires integer byte offset");
+      auto Const = Builder.create<arith::ConstantOp>(
+          Loc, Builder.getIntegerAttr(TensorTy.getElementType(), Divisor));
+      Value Splat =
+          Builder.create<tile::SplatOp>(Loc, TensorTy, Const).getResult();
+      return Builder.create<arith::DivSIOp>(Loc, Offset, Splat).getResult();
+    }
+    if (!isa<IntegerType>(Offset.getType()))
+      fail(ErrorOp, "tilelift lower requires integer byte offset");
+
+    auto Const = Builder.create<arith::ConstantOp>(
+        Loc, Builder.getIntegerAttr(Offset.getType(), Divisor));
+    return Builder.create<arith::DivSIOp>(Loc, Offset, Const).getResult();
   }
 
   Value emitDomainCoordinate(Location Loc, Type ElementTy,
