@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import hashlib
 import importlib.util
 import json
 import math
+import operator
 import sys
 import time
 import traceback
@@ -25,10 +27,9 @@ class ImplConfig:
     name: str
     cuda_source: Path
     launch_symbol: str
-    abi: str
     dtype: str
     output_dtype: str
-    sizes: list[dict[str, int]] | None
+    sizes: list[dict[str, int | float]] | None
     metadata: dict[str, Any]
 
 
@@ -37,21 +38,12 @@ class CaseConfig:
     root: Path
     name: str
     category: str
-    driver_artifact: Path
     atol: float
     rtol: float
-    sizes: list[dict[str, int]]
+    sizes: list[dict[str, int | float]]
     warmup: int
     iters: int
     implementations: list[ImplConfig]
-
-
-@dataclass(frozen=True)
-class LoadedDriver:
-    module: Any
-    build_cuda_wrapper_source: Callable[[CaseConfig, ImplConfig], str]
-    create_case_state: Callable[[CaseConfig, ImplConfig, dict[str, int]], Any]
-    baseline_plan: Callable[[CaseConfig, ImplConfig, Any, Any], tuple[Callable[[], Any], torch.Tensor]]
 
 
 @dataclass(frozen=True)
@@ -76,14 +68,19 @@ def resolve_path(path: Path) -> Path:
     return path if path.is_absolute() else repo_root() / path
 
 
-def parse_sizes(raw_sizes: Any, owner: str) -> list[dict[str, int]]:
+def parse_sizes(raw_sizes: Any, owner: str) -> list[dict[str, int | float]]:
     if not isinstance(raw_sizes, list) or not raw_sizes:
         raise ValueError(f"{owner} must provide a non-empty sizes list")
     sizes = []
     for entry in raw_sizes:
         if not isinstance(entry, dict) or not entry:
             raise ValueError(f"{owner} has an invalid size entry: {entry!r}")
-        sizes.append({key: int(value) for key, value in entry.items()})
+        parsed = {}
+        for key, value in entry.items():
+            if not isinstance(value, (int, float)):
+                raise ValueError(f"{owner} size value {key} must be numeric, got {value!r}")
+            parsed[key] = value
+        sizes.append(parsed)
     return sizes
 
 
@@ -105,7 +102,6 @@ def load_case(case_dir: Path) -> CaseConfig:
                 name=impl["name"],
                 cuda_source=case_dir / impl["cuda"],
                 launch_symbol=impl["launch_symbol"],
-                abi=impl["abi"],
                 dtype=impl["dtype"],
                 output_dtype=impl.get("output_dtype", impl["dtype"]),
                 sizes=impl_sizes,
@@ -117,7 +113,6 @@ def load_case(case_dir: Path) -> CaseConfig:
         root=case_dir,
         name=data["case"]["name"],
         category=data["case"]["category"],
-        driver_artifact=case_dir / data.get("driver", "driver.py"),
         atol=float(data["correctness"]["atol"]),
         rtol=float(data["correctness"]["rtol"]),
         sizes=case_sizes,
@@ -142,25 +137,105 @@ def load_python_artifact(module_name: str, artifact: Path) -> Any:
     return module
 
 
-def load_case_driver(cfg: CaseConfig) -> LoadedDriver:
-    module_name = f"tilelift_driver_{cfg.name}_{hashlib.sha1(str(cfg.root).encode()).hexdigest()[:8]}"
-    module = load_python_artifact(module_name, cfg.driver_artifact)
+def cuda_signature(impl: ImplConfig) -> list[dict[str, Any]]:
+    signature = impl.metadata.get("cuda_signature")
+    if not isinstance(signature, list) or not signature:
+        raise ValueError(f"{impl.name} must provide cuda_signature metadata")
+    return signature
 
-    def require(name: str) -> Callable[..., Any]:
-        value = getattr(module, name, None)
-        if not callable(value):
-            raise AttributeError(f"{cfg.driver_artifact} is missing callable {name}")
-        return value
 
-    return LoadedDriver(
-        module=module,
-        build_cuda_wrapper_source=require("build_cuda_wrapper_source"),
-        create_case_state=require("create_case_state"),
-        baseline_plan=require("baseline_plan"),
+def torch_check(dtype: str) -> str:
+    if dtype == "float32":
+        return "torch::kFloat32"
+    if dtype == "float16":
+        return "torch::kHalf"
+    if dtype == "bfloat16":
+        return "torch::kBFloat16"
+    if dtype == "int32":
+        return "torch::kInt32"
+    if dtype == "int8":
+        return "torch::kInt8"
+    if dtype == "uint8":
+        return "torch::kUInt8"
+    raise NotImplementedError(f"unsupported dtype: {dtype}")
+
+
+def data_ptr_expr(name: str, dtype: str) -> str:
+    if dtype == "float32":
+        return f"{name}.data_ptr<float>()"
+    if dtype == "float16":
+        return f"reinterpret_cast<half *>({name}.data_ptr<at::Half>())"
+    if dtype == "bfloat16":
+        return f"reinterpret_cast<__nv_bfloat16 *>({name}.data_ptr<at::BFloat16>())"
+    if dtype == "int32":
+        return f"{name}.data_ptr<int>()"
+    if dtype == "int8":
+        return f"{name}.data_ptr<int8_t>()"
+    if dtype == "uint8":
+        return f"{name}.data_ptr<uint8_t>()"
+    raise NotImplementedError(f"unsupported dtype: {dtype}")
+
+
+def wrapper_includes(dtypes: set[str], c_types: set[str]) -> str:
+    lines = ["#include <torch/extension.h>"]
+    if "float16" in dtypes or any("half" in c_type for c_type in c_types):
+        lines.insert(0, "#include <cuda_fp16.h>")
+    if "bfloat16" in dtypes or any("bfloat16" in c_type for c_type in c_types):
+        lines.insert(0, "#include <cuda_bf16.h>")
+    if any(token in c_type for c_type in c_types for token in ("uint64_t", "int64_t", "uint8_t", "int8_t")):
+        lines.insert(0, "#include <stdint.h>")
+    return "\n".join(lines)
+
+
+def build_cuda_wrapper_source(impl: ImplConfig) -> str:
+    signature = cuda_signature(impl)
+    tensor_args = [arg for arg in signature if arg.get("kind") == "tensor"]
+    c_types = {str(arg["c_type"]) for arg in signature}
+    dtypes = {str(arg["dtype"]) for arg in tensor_args}
+
+    extern_args = ", ".join(f"{arg['c_type']} {arg['name']}" for arg in signature)
+    py_args = ", ".join(
+        f"{'torch::Tensor' if arg.get('kind') == 'tensor' else arg['c_type']} {arg['name']}"
+        for arg in signature
+        if arg.get("kind") in ("tensor", "scalar")
     )
+    checks = []
+    call_args = []
+
+    for arg in signature:
+        name = str(arg["name"])
+        kind = arg.get("kind")
+        if kind == "tensor":
+            dtype = str(arg["dtype"])
+            checks.append(f'TORCH_CHECK({name}.is_cuda(), "{name} must be CUDA");')
+            checks.append(f'TORCH_CHECK({name}.scalar_type() == {torch_check(dtype)}, "{name} dtype mismatch");')
+            checks.append(f'TORCH_CHECK({name}.is_contiguous(), "{name} must be contiguous");')
+            call_args.append(data_ptr_expr(name, dtype))
+        elif kind == "numel":
+            tensor = str(arg["tensor"])
+            call_args.append(f"static_cast<{arg['c_type']}>({tensor}.numel())")
+        elif kind == "scalar":
+            call_args.append(name)
+        else:
+            raise NotImplementedError(f"unsupported cuda_signature kind: {kind}")
+
+    return f"""
+{wrapper_includes(dtypes, c_types)}
+
+extern "C" void {impl.launch_symbol}({extern_args});
+
+static void run({py_args}) {{
+  {' '.join(checks)}
+  {impl.launch_symbol}({', '.join(call_args)});
+}}
+
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {{
+  m.def("run", &run);
+}}
+"""
 
 
-def build_cuda_baseline(cfg: CaseConfig, impl: ImplConfig, driver: LoadedDriver) -> Any:
+def build_cuda_baseline(cfg: CaseConfig, impl: ImplConfig) -> Any:
     global torch
     if torch is None:
         import torch as torch_module
@@ -183,7 +258,7 @@ def build_cuda_baseline(cfg: CaseConfig, impl: ImplConfig, driver: LoadedDriver)
         time.sleep(5)
 
     wrapper = build_dir / f"binding_{impl.name}.cpp"
-    wrapper_source = driver.build_cuda_wrapper_source(cfg, impl)
+    wrapper_source = build_cuda_wrapper_source(impl)
     wrapper.write_text(wrapper_source)
     digest = hashlib.sha1(
         (str(impl.cuda_source) + "\n" + impl.launch_symbol + "\n" + wrapper_source).encode()
@@ -223,6 +298,8 @@ def torch_dtype(name: str) -> torch.dtype:
         return torch.int32
     if name == "int8":
         return torch.int8
+    if name == "uint8":
+        return torch.uint8
     raise NotImplementedError(f"unsupported dtype: {name}")
 
 
@@ -297,66 +374,134 @@ def find_backend_artifact(cfg: CaseConfig, impl: ImplConfig, backend: str) -> Ba
     raise AttributeError(f"{artifact} must define run, {impl.launch_symbol}, or one public launch_* wrapper")
 
 
-def make_backend_plan(
-    cfg: CaseConfig,
+EXPR_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.FloorDiv: operator.floordiv,
+    ast.Div: operator.truediv,
+    ast.Mod: operator.mod,
+    ast.USub: operator.neg,
+}
+
+
+def eval_size_expr(expr: Any, size: dict[str, int | float]) -> int:
+    if isinstance(expr, int):
+        return expr
+    if isinstance(expr, float):
+        return int(expr)
+
+    def eval_node(node: ast.AST) -> int | float:
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.Name) and node.id in size:
+            return size[node.id]
+        if isinstance(node, ast.BinOp) and type(node.op) in EXPR_OPS:
+            return EXPR_OPS[type(node.op)](eval_node(node.left), eval_node(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in EXPR_OPS:
+            return EXPR_OPS[type(node.op)](eval_node(node.operand))
+        raise ValueError(f"unsupported size expression: {expr!r}")
+
+    return int(eval_node(ast.parse(str(expr), mode="eval").body))
+
+
+def tensor_numel(arg: dict[str, Any], size: dict[str, int | float]) -> int:
+    shape = arg.get("shape")
+    if shape is None:
+        raise ValueError(f"tensor argument {arg['name']} must provide a shape")
+    dims = shape if isinstance(shape, list) else [shape]
+    numel = 1
+    for dim in dims:
+        numel *= eval_size_expr(dim, size)
+    return int(numel)
+
+
+def random_tensor(numel: int, dtype_name: str) -> torch.Tensor:
+    dtype = torch_dtype(dtype_name)
+    if dtype_name in ("float32", "float16", "bfloat16"):
+        return torch.randn((numel,), dtype=dtype, device="cuda").contiguous()
+    if dtype_name == "int32":
+        return torch.randint(-(2**31), 2**31 - 1, (numel,), dtype=dtype, device="cuda").contiguous()
+    if dtype_name == "int8":
+        return torch.randint(-128, 127, (numel,), dtype=dtype, device="cuda").contiguous()
+    if dtype_name == "uint8":
+        return torch.randint(0, 255, (numel,), dtype=dtype, device="cuda").contiguous()
+    raise NotImplementedError(f"unsupported dtype: {dtype_name}")
+
+
+def is_mutable_tensor_arg(arg: dict[str, Any]) -> bool:
+    return arg.get("kind") == "tensor" and not str(arg.get("c_type", "")).lstrip().startswith("const ")
+
+
+def create_case_state(impl: ImplConfig, size: dict[str, int | float]) -> dict[str, Any]:
+    state: dict[str, Any] = dict(size)
+    for arg in cuda_signature(impl):
+        if arg.get("kind") != "tensor":
+            continue
+        name = str(arg["name"])
+        value = random_tensor(tensor_numel(arg, size), str(arg["dtype"]))
+        if is_mutable_tensor_arg(arg):
+            state[f"{name}_cuda"] = value.clone()
+            state[f"{name}_backend"] = value.clone()
+        else:
+            state[name] = value
+    return state
+
+
+def tensor_arg_value(state: dict[str, Any], arg: dict[str, Any], target: str) -> torch.Tensor:
+    name = str(arg["name"])
+    if is_mutable_tensor_arg(arg):
+        return state[f"{name}_{target}"]
+    return state[name]
+
+
+def mutable_result(state: dict[str, Any], impl: ImplConfig, target: str) -> torch.Tensor:
+    for arg in cuda_signature(impl):
+        if is_mutable_tensor_arg(arg):
+            return state[f"{arg['name']}_{target}"]
+    raise ValueError(f"{impl.name} cuda_signature has no mutable tensor result")
+
+
+def signature_tensor_arg(impl: ImplConfig, name: str) -> dict[str, Any]:
+    for arg in cuda_signature(impl):
+        if arg.get("kind") == "tensor" and arg.get("name") == name:
+            return arg
+    raise KeyError(f"{impl.name} cuda_signature has no tensor argument {name!r}")
+
+
+def call_args(
+    state: dict[str, Any],
     impl: ImplConfig,
-    driver: LoadedDriver,
-    runner: Callable[..., Any],
-    state: Any,
-) -> tuple[Callable[[], Any], torch.Tensor]:
-    out_dtype = torch_dtype(impl.output_dtype)
-    abi = impl.abi
+    target: str,
+    include_numel: bool,
+) -> list[Any]:
+    args = []
+    for arg in cuda_signature(impl):
+        kind = arg.get("kind")
+        if kind == "tensor":
+            args.append(tensor_arg_value(state, arg, target))
+        elif kind == "numel":
+            if include_numel:
+                tensor = tensor_arg_value(state, signature_tensor_arg(impl, str(arg["tensor"])), target)
+                args.append(tensor.numel())
+        elif kind == "scalar":
+            args.append(state[str(arg["name"])])
+        else:
+            raise NotImplementedError(f"unsupported cuda_signature kind: {kind}")
+    return args
 
-    if abi == "binary_elementwise_f32_n":
-        out = torch.empty_like(state["a"])
-        return lambda: runner(state["a"], state["b"], out, state["a"].numel()), out
-    if abi == "unary_elementwise_float32_n":
-        out = torch.empty_like(state["x"])
-        return lambda: runner(state["x"], out, state["x"].numel()), out
-    if abi == "softmax_f32_per_token":
-        out = torch.empty_like(state["x"])
-        return lambda: runner(state["x"], out, state["x"].size(0), state["x"].size(1)), out
-    if abi in ("sgemm_f32_mnk", "hgemm_f16_mnk"):
-        out = torch.empty((state["a"].size(0), state["b"].size(1)), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["a"], state["b"], out, state["a"].size(0), state["b"].size(1), state["a"].size(1)), out
-    if abi in ("sgemv_f32_mk", "hgemv_f16_mk"):
-        out = torch.empty((state["a"].size(0), 1), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["a"], state["x"], out, state["a"].size(0), state["a"].size(1)), out
-    if abi in ("mat_transpose_f32_2d", "mat_transpose_i32_2d"):
-        out = torch.empty((state["x"].size(1), state["x"].size(0)), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["x"], out, state["x"].size(0), state["x"].size(1)), out
-    if abi == "rms_norm_f32":
-        out = torch.empty_like(state["x"])
-        scale = getattr(driver.module, "SCALE")
-        return lambda: runner(state["x"], out, float(scale), state["x"].size(0), state["x"].size(1)), out
-    if abi == "layer_norm_f32":
-        out = torch.empty_like(state["x"])
-        scale = getattr(driver.module, "SCALE")
-        bias = getattr(driver.module, "BIAS")
-        return lambda: runner(state["x"], out, float(scale), float(bias), state["x"].size(0), state["x"].size(1)), out
-    if abi == "reduce_sum_f32":
-        out = torch.empty((1,), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["x"], out, state["x"].numel()), out
-    if abi == "dot_product_f32":
-        out = torch.empty((1,), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["a"], state["b"], out, state["a"].numel()), out
-    if abi == "embedding_i32_f32":
-        out = torch.empty((state["idx"].numel(), state["weight"].size(1)), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["idx"], state["weight"], out, state["idx"].numel(), state["weight"].size(1)), out
-    if abi == "histogram_i32":
-        out = torch.empty((state["bins"],), dtype=out_dtype, device="cuda").contiguous()
-        return lambda: runner(state["x"], out, state["x"].numel(), out.numel()), out
-    if abi == "rope_f32":
-        out = torch.empty_like(state["x"])
-        return lambda: runner(state["x"], out, state["x"].size(0), state["x"].size(1)), out
 
-    raise NotImplementedError(f"unsupported benchmark ABI: {abi}")
+def baseline_plan(impl: ImplConfig, cuda_lib: Any, state: dict[str, Any]) -> tuple[Callable[[], Any], torch.Tensor]:
+    return lambda: cuda_lib.run(*call_args(state, impl, "cuda", include_numel=False)), mutable_result(state, impl, "cuda")
+
+
+def backend_plan(impl: ImplConfig, runner: Callable[..., Any], state: dict[str, Any]) -> tuple[Callable[[], Any], torch.Tensor]:
+    return lambda: runner(*call_args(state, impl, "backend", include_numel=True)), mutable_result(state, impl, "backend")
 
 
 def run_impl(
     cfg: CaseConfig,
     impl: ImplConfig,
-    driver: LoadedDriver,
     backend: str,
     backend_artifact: BackendArtifact | None,
     cuda_lib: Any | None,
@@ -373,7 +518,7 @@ def run_impl(
 
     if cuda_lib is None:
         try:
-            cuda_lib = build_cuda_baseline(cfg, impl, driver)
+            cuda_lib = build_cuda_baseline(cfg, impl)
         except Exception as exc:
             return {
                 "implementation": impl.name,
@@ -389,12 +534,12 @@ def run_impl(
     for size in impl.sizes or cfg.sizes:
         log(f"[run] {cfg.name}/{impl.name} [{backend}] {_format_size(size)}")
         try:
-            state = driver.create_case_state(cfg, impl, size)
-            cuda_fn, expected = driver.baseline_plan(cfg, impl, cuda_lib, state)
+            state = create_case_state(impl, size)
+            cuda_fn, expected = baseline_plan(impl, cuda_lib, state)
             cuda_fn()
             torch.cuda.synchronize()
 
-            backend_fn, out = make_backend_plan(cfg, impl, driver, backend_artifact.runner, state)
+            backend_fn, out = backend_plan(impl, backend_artifact.runner, state)
             maybe_out = backend_fn()
             torch.cuda.synchronize()
             actual = maybe_out if isinstance(maybe_out, torch.Tensor) else out
@@ -439,7 +584,6 @@ def run_impl(
 
 def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat: int) -> dict[str, Any]:
     log(f"[case] {cfg.name}")
-    driver = load_case_driver(cfg)
     implementations = []
     for impl in cfg.implementations:
         if only_impl is not None and impl.name != only_impl:
@@ -450,7 +594,7 @@ def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat
         if any(artifact is not None for artifact in artifacts.values()):
             log(f"[cuda] {cfg.name}/{impl.name}")
             try:
-                cuda_lib = build_cuda_baseline(cfg, impl, driver)
+                cuda_lib = build_cuda_baseline(cfg, impl)
             except Exception as exc:
                 for backend in backends:
                     artifact = artifacts[backend]
@@ -468,7 +612,7 @@ def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat
                 continue
 
         for backend in backends:
-            implementations.append(run_impl(cfg, impl, driver, backend, artifacts[backend], cuda_lib, repeat))
+            implementations.append(run_impl(cfg, impl, backend, artifacts[backend], cuda_lib, repeat))
 
     return {"case": cfg.name, "category": cfg.category, "implementations": implementations}
 
