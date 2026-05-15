@@ -769,6 +769,8 @@ private:
     std::string Result = resultName(ResultValue);
     if (Host)
       OS << Indent << Result << " = int(" << Operand << ")\n";
+    else if (!isa<ShapedType>(ResultValue.getType()))
+      OS << Indent << Result << " = " << Operand << "\n";
     else
       OS << Indent << Result << " = " << Operand << ".to(" << Type << ")\n";
     return true;
@@ -1211,6 +1213,10 @@ private:
   }
 
   void printAffineFor(affine::AffineForOp For) {
+    printAffineForIndented(For, "    ");
+  }
+
+  void printAffineForIndented(affine::AffineForOp For, StringRef Indent) {
     std::string IV = freshValue();
     bind(For.getInductionVar(), IV);
 
@@ -1223,10 +1229,11 @@ private:
     else if (For.getUpperBoundOperands().size() == 1)
       Upper = name(For.getUpperBoundOperands().front());
 
-    OS << "    for " << IV << " in range(" << Lower << ", " << Upper;
+    OS << Indent << "for " << IV << " in range(" << Lower << ", " << Upper;
     if (For.getStep() != 1)
       OS << ", " << For.getStep();
     OS << "):\n";
+    std::string BodyIndent = (Indent + "    ").str();
 
     SmallVector<std::string, 4> IterNames;
     for (BlockArgument Arg : For.getRegionIterArgs()) {
@@ -1239,53 +1246,57 @@ private:
     }
 
     for (Operation &Op : For.getBody()->without_terminator()) {
-      if (printScalarOperation(Op, "        ", /*Host=*/false))
+      if (printScalarOperation(Op, BodyIndent, /*Host=*/false))
         continue;
+      if (auto NestedFor = dyn_cast<affine::AffineForOp>(Op)) {
+        printAffineForIndented(NestedFor, BodyIndent);
+        continue;
+      }
       if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
-        printTileMakeRangeIndented(MakeRange, "        ");
+        printTileMakeRangeIndented(MakeRange, BodyIndent);
         continue;
       }
       if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
-        printTileMaskIndented(Mask, "        ");
+        printTileMaskIndented(Mask, BodyIndent);
         continue;
       }
       if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
-        printTileSplatIndented(Splat, "        ");
+        printTileSplatIndented(Splat, BodyIndent);
         continue;
       }
       if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
-        printTileExpandDimsIndented(ExpandDims, "        ");
+        printTileExpandDimsIndented(ExpandDims, BodyIndent);
         continue;
       }
       if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
-        printTileBroadcastIndented(Broadcast, "        ");
+        printTileBroadcastIndented(Broadcast, BodyIndent);
         continue;
       }
       if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
-        printTileAddPtrIndented(AddPtr, "        ");
+        printTileAddPtrIndented(AddPtr, BodyIndent);
         continue;
       }
       if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
-        printTileLoadIndented(Load, "        ");
+        printTileLoadIndented(Load, BodyIndent);
         continue;
       }
       if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
-        printTileStoreIndented(Store, "        ");
+        printTileStoreIndented(Store, BodyIndent);
         continue;
       }
       if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
-        printTileTransIndented(Trans, "        ");
+        printTileTransIndented(Trans, BodyIndent);
         continue;
       }
       if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
-        printTileDotIndented(Dot, "        ");
+        printTileDotIndented(Dot, BodyIndent);
         continue;
       }
       if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
-        printTileReduceIndented(Reduce, "        ");
+        printTileReduceIndented(Reduce, BodyIndent);
         continue;
       }
-      OS << "        # unsupported for op: ";
+      OS << BodyIndent << "# unsupported for op: ";
       Op.print(OS, OpPrintingFlags().skipRegions());
       OS << "\n";
     }
@@ -1296,7 +1307,7 @@ private:
       for (auto It : llvm::enumerate(Yield.getOperands())) {
         if (It.index() >= IterNames.size())
           break;
-        OS << "        " << IterNames[It.index()] << " = " << name(It.value())
+        OS << BodyIndent << IterNames[It.index()] << " = " << name(It.value())
            << "\n";
       }
     }

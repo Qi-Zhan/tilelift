@@ -328,16 +328,22 @@ private:
 
   bool isElementwiseExpressionOp(Operation *Op) {
     return isa<arith::AddIOp, arith::AddFOp, arith::SubIOp, arith::SubFOp,
-               arith::MulIOp, arith::MulFOp, arith::DivSIOp,
+               arith::MulIOp, arith::MulFOp, arith::DivSIOp, arith::DivUIOp,
                arith::FloorDivSIOp, arith::DivFOp, arith::RemSIOp,
-               arith::AndIOp, arith::XOrIOp, arith::MaximumFOp,
-               arith::MinimumFOp, arith::NegFOp, arith::CmpIOp, arith::CmpFOp,
-               arith::SelectOp, arith::IndexCastOp, arith::ExtSIOp,
-               arith::TruncIOp, arith::ExtFOp, arith::TruncFOp, arith::SIToFPOp,
-               math::ExpOp, math::SinOp, math::CosOp, math::SqrtOp, math::LogOp,
-               math::TanhOp, math::RsqrtOp, math::PowFOp, tile::CastOp,
-               tile::SelectOp, tile::SplatOp, tile::ExpandDimsOp,
-               tile::BroadcastOp, tile::ReshapeOp, tile::TransOp>(Op);
+               arith::RemUIOp, arith::AndIOp, arith::OrIOp, arith::XOrIOp,
+               arith::ShLIOp, arith::ShRSIOp, arith::ShRUIOp,
+               arith::MaximumFOp, arith::MinimumFOp, arith::MaxSIOp,
+               arith::MaxUIOp, arith::MinSIOp, arith::MinUIOp, arith::NegFOp,
+               arith::CmpIOp, arith::CmpFOp, arith::SelectOp,
+               arith::IndexCastOp, arith::ExtSIOp, arith::ExtUIOp,
+               arith::TruncIOp, arith::ExtFOp, arith::TruncFOp,
+               arith::SIToFPOp, arith::FPToSIOp, arith::FPToUIOp,
+               arith::BitcastOp, math::AbsFOp, math::ExpOp, math::SinOp,
+               math::CosOp, math::SqrtOp, math::LogOp, math::TanhOp,
+               math::ErfOp, math::RsqrtOp, math::RoundEvenOp, math::PowFOp,
+               tile::CastOp, tile::SelectOp, tile::SplatOp,
+               tile::ExpandDimsOp, tile::BroadcastOp, tile::ReshapeOp,
+               tile::TransOp>(Op);
   }
 
   bool flowsToCollective(Value V, unsigned Depth = 0) {
@@ -994,6 +1000,8 @@ private:
       return printCast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::ExtSIOp>(Op))
       return printCast(Cast.getOut(), Cast.getIn(), Indent);
+    if (auto Cast = dyn_cast<arith::ExtUIOp>(Op))
+      return printCast(Cast.getOut(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::TruncIOp>(Op))
       return printCast(Cast.getOut(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::ExtFOp>(Op))
@@ -1002,6 +1010,12 @@ private:
       return printCast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Cast = dyn_cast<arith::SIToFPOp>(Op))
       return printCast(Cast.getOut(), Cast.getIn(), Indent);
+    if (auto Cast = dyn_cast<arith::FPToSIOp>(Op))
+      return printCast(Cast.getOut(), Cast.getIn(), Indent);
+    if (auto Cast = dyn_cast<arith::FPToUIOp>(Op))
+      return printCast(Cast.getOut(), Cast.getIn(), Indent);
+    if (auto Cast = dyn_cast<arith::BitcastOp>(Op))
+      return printCast(Cast.getResult(), Cast.getIn(), Indent);
     if (auto Add = dyn_cast<arith::AddIOp>(Op))
       return printBinary(Add.getResult(), Add.getLhs(), "+", Add.getRhs(),
                          Indent);
@@ -1023,6 +1037,9 @@ private:
     if (auto Div = dyn_cast<arith::DivSIOp>(Op))
       return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
                          Indent);
+    if (auto Div = dyn_cast<arith::DivUIOp>(Op))
+      return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
+                         Indent);
     if (auto Div = dyn_cast<arith::FloorDivSIOp>(Op))
       return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
                          Indent);
@@ -1032,16 +1049,43 @@ private:
     if (auto Rem = dyn_cast<arith::RemSIOp>(Op))
       return printBinary(Rem.getResult(), Rem.getLhs(), "%", Rem.getRhs(),
                          Indent);
+    if (auto Rem = dyn_cast<arith::RemUIOp>(Op))
+      return printBinary(Rem.getResult(), Rem.getLhs(), "%", Rem.getRhs(),
+                         Indent);
     if (auto And = dyn_cast<arith::AndIOp>(Op))
       return printBinary(And.getResult(), And.getLhs(), "&", And.getRhs(),
+                         Indent);
+    if (auto Or = dyn_cast<arith::OrIOp>(Op))
+      return printBinary(Or.getResult(), Or.getLhs(), "|", Or.getRhs(),
                          Indent);
     if (auto XOr = dyn_cast<arith::XOrIOp>(Op))
       return printBinary(XOr.getResult(), XOr.getLhs(), "^", XOr.getRhs(),
                          Indent);
+    if (auto Shift = dyn_cast<arith::ShLIOp>(Op))
+      return printBinary(Shift.getResult(), Shift.getLhs(), "<<",
+                         Shift.getRhs(), Indent);
+    if (auto Shift = dyn_cast<arith::ShRSIOp>(Op))
+      return printBinary(Shift.getResult(), Shift.getLhs(), ">>",
+                         Shift.getRhs(), Indent);
+    if (auto Shift = dyn_cast<arith::ShRUIOp>(Op))
+      return printBinary(Shift.getResult(), Shift.getLhs(), ">>",
+                         Shift.getRhs(), Indent);
     if (auto Max = dyn_cast<arith::MaximumFOp>(Op))
       return printCallBinary(Max.getResult(), "T.max", Max.getLhs(),
                              Max.getRhs(), Indent);
+    if (auto Max = dyn_cast<arith::MaxSIOp>(Op))
+      return printCallBinary(Max.getResult(), "T.max", Max.getLhs(),
+                             Max.getRhs(), Indent);
+    if (auto Max = dyn_cast<arith::MaxUIOp>(Op))
+      return printCallBinary(Max.getResult(), "T.max", Max.getLhs(),
+                             Max.getRhs(), Indent);
     if (auto Min = dyn_cast<arith::MinimumFOp>(Op))
+      return printCallBinary(Min.getResult(), "T.min", Min.getLhs(),
+                             Min.getRhs(), Indent);
+    if (auto Min = dyn_cast<arith::MinSIOp>(Op))
+      return printCallBinary(Min.getResult(), "T.min", Min.getLhs(),
+                             Min.getRhs(), Indent);
+    if (auto Min = dyn_cast<arith::MinUIOp>(Op))
       return printCallBinary(Min.getResult(), "T.min", Min.getLhs(),
                              Min.getRhs(), Indent);
     if (auto Neg = dyn_cast<arith::NegFOp>(Op))
@@ -1057,6 +1101,8 @@ private:
     if (auto Select = dyn_cast<arith::SelectOp>(Op))
       return printSelect(Select.getResult(), Select.getCondition(),
                          Select.getTrueValue(), Select.getFalseValue(), Indent);
+    if (auto Abs = dyn_cast<math::AbsFOp>(Op))
+      return printCallUnary(Abs.getResult(), "T.abs", Abs.getOperand(), Indent);
     if (auto Exp = dyn_cast<math::ExpOp>(Op))
       return printCallUnary(Exp.getResult(), "T.exp", Exp.getOperand(), Indent);
     if (auto Sin = dyn_cast<math::SinOp>(Op))
@@ -1071,9 +1117,14 @@ private:
     if (auto Tanh = dyn_cast<math::TanhOp>(Op))
       return printCallUnary(Tanh.getResult(), "T.tanh", Tanh.getOperand(),
                             Indent);
+    if (auto Erf = dyn_cast<math::ErfOp>(Op))
+      return printCallUnary(Erf.getResult(), "T.erf", Erf.getOperand(), Indent);
     if (auto Rsqrt = dyn_cast<math::RsqrtOp>(Op))
       return printCallUnary(Rsqrt.getResult(), "T.rsqrt", Rsqrt.getOperand(),
                             Indent);
+    if (auto RoundEven = dyn_cast<math::RoundEvenOp>(Op))
+      return printCallUnary(RoundEven.getResult(), "T.nearbyint",
+                            RoundEven.getOperand(), Indent);
     if (auto Pow = dyn_cast<math::PowFOp>(Op))
       return printPow(Pow.getResult(), Pow.getLhs(), Pow.getRhs(), Indent);
     if (auto Call = dyn_cast<func::CallOp>(Op))
@@ -1753,7 +1804,13 @@ private:
       return "sum";
     if (isa_and_nonnull<arith::MaximumFOp>(Result.getDefiningOp()))
       return "max";
+    if (isa_and_nonnull<arith::MaxSIOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::MaxUIOp>(Result.getDefiningOp()))
+      return "max";
     if (isa_and_nonnull<arith::MinimumFOp>(Result.getDefiningOp()))
+      return "min";
+    if (isa_and_nonnull<arith::MinSIOp>(Result.getDefiningOp()) ||
+        isa_and_nonnull<arith::MinUIOp>(Result.getDefiningOp()))
       return "min";
     if (StringRef CallKind = reduceCallKind(Result); !CallKind.empty())
       return CallKind;
