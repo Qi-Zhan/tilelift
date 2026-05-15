@@ -16,6 +16,8 @@ from typing import Any, Callable
 torch = None
 
 BACKENDS = ("triton", "tilelang")
+RED = "\033[31m"
+RESET = "\033[0m"
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,7 @@ class ImplConfig:
     dtype: str
     output_dtype: str
     sizes: list[dict[str, int]] | None
+    metadata: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,10 @@ class BackendArtifact:
 
 def log(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
+
+
+def red(text: str) -> str:
+    return f"{RED}{text}{RESET}"
 
 
 def repo_root() -> Path:
@@ -102,6 +109,7 @@ def load_case(case_dir: Path) -> CaseConfig:
                 dtype=impl["dtype"],
                 output_dtype=impl.get("output_dtype", impl["dtype"]),
                 sizes=impl_sizes,
+                metadata=dict(impl),
             )
         )
 
@@ -229,9 +237,6 @@ def max_abs_rel_err(actual: torch.Tensor, expected: torch.Tensor) -> tuple[float
 
 
 def benchmark_cuda(fn: Callable[[], Any], warmup: int, iters: int) -> float:
-    for _ in range(warmup):
-        fn()
-    torch.cuda.synchronize()
     start = torch.cuda.Event(enable_timing=True)
     end = torch.cuda.Event(enable_timing=True)
     start.record()
@@ -240,6 +245,30 @@ def benchmark_cuda(fn: Callable[[], Any], warmup: int, iters: int) -> float:
     end.record()
     torch.cuda.synchronize()
     return start.elapsed_time(end) / iters
+
+
+def benchmark_interleaved(
+    fns: list[tuple[str, Callable[[], Any]]],
+    warmup: int,
+    iters: int,
+    repeat: int,
+) -> dict[str, float]:
+    repeat = max(1, repeat)
+    for _, fn in fns:
+        for _ in range(warmup):
+            fn()
+    torch.cuda.synchronize()
+
+    samples: dict[str, list[float]] = {name: [] for name, _ in fns}
+    for round_idx in range(repeat):
+        order = fns if round_idx % 2 == 0 else list(reversed(fns))
+        for name, fn in order:
+            samples[name].append(benchmark_cuda(fn, 0, iters))
+
+    return {
+        name: sorted(values)[len(values) // 2]
+        for name, values in samples.items()
+    }
 
 
 def artifact_path(cfg: CaseConfig, impl: ImplConfig, backend: str) -> Path:
@@ -331,6 +360,7 @@ def run_impl(
     backend: str,
     backend_artifact: BackendArtifact | None,
     cuda_lib: Any | None,
+    repeat: int,
 ) -> dict[str, Any]:
     if backend_artifact is None:
         return {
@@ -363,7 +393,6 @@ def run_impl(
             cuda_fn, expected = driver.baseline_plan(cfg, impl, cuda_lib, state)
             cuda_fn()
             torch.cuda.synchronize()
-            cuda_ms = benchmark_cuda(cuda_fn, cfg.warmup, cfg.iters)
 
             backend_fn, out = make_backend_plan(cfg, impl, driver, backend_artifact.runner, state)
             maybe_out = backend_fn()
@@ -371,7 +400,14 @@ def run_impl(
             actual = maybe_out if isinstance(maybe_out, torch.Tensor) else out
             max_abs, max_rel = max_abs_rel_err(actual, expected)
             correct = max_abs <= cfg.atol or max_rel <= cfg.rtol
-            backend_ms = benchmark_cuda(backend_fn, cfg.warmup, cfg.iters)
+            timings = benchmark_interleaved(
+                [("cuda", cuda_fn), (backend, backend_fn)],
+                cfg.warmup,
+                cfg.iters,
+                repeat,
+            )
+            cuda_ms = timings["cuda"]
+            backend_ms = timings[backend]
             speedup = cuda_ms / backend_ms if backend_ms > 0 else 0.0
             results.append(
                 {
@@ -385,7 +421,8 @@ def run_impl(
                     "speedup_vs_cuda": speedup,
                 }
             )
-            log(f"[ok] {cfg.name}/{impl.name} [{backend}] correct={correct} speedup={speedup:.3f}x")
+            correct_text = "correct=True" if correct else red("correct=False")
+            log(f"[ok] {cfg.name}/{impl.name} [{backend}] {correct_text} speedup={speedup:.3f}x")
         except Exception as exc:
             results.append({"size": size, "status": "failed", "error": str(exc), "traceback": traceback.format_exc()})
             log(f"[fail] {cfg.name}/{impl.name} [{backend}] {exc}")
@@ -400,7 +437,7 @@ def run_impl(
     }
 
 
-def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None) -> dict[str, Any]:
+def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat: int) -> dict[str, Any]:
     log(f"[case] {cfg.name}")
     driver = load_case_driver(cfg)
     implementations = []
@@ -431,7 +468,7 @@ def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None) -> dic
                 continue
 
         for backend in backends:
-            implementations.append(run_impl(cfg, impl, driver, backend, artifacts[backend], cuda_lib))
+            implementations.append(run_impl(cfg, impl, driver, backend, artifacts[backend], cuda_lib, repeat))
 
     return {"case": cfg.name, "category": cfg.category, "implementations": implementations}
 
@@ -484,7 +521,7 @@ def summarize_reports(reports: list[dict[str, Any]], backends: list[str]) -> dic
                 if speedup > 0:
                     summary["num_perf_results"] += 1
                     summary["_log_speedup_sum"] += math.log(speedup)
-                if item.get("correct") is True and speedup > 0:
+                if is_correct_perf_result(item):
                     key = (
                         report["case"],
                         impl["implementation"],
@@ -524,6 +561,10 @@ def summarize_reports(reports: list[dict[str, Any]], backends: list[str]) -> dic
     }
 
 
+def is_correct_perf_result(item: dict[str, Any]) -> bool:
+    return item.get("status") == "ok" and item.get("correct") is True and item.get("speedup_vs_cuda", 0.0) > 0
+
+
 def _format_size(size: dict[str, int]) -> str:
     return ", ".join(f"{key}={value}" for key, value in size.items())
 
@@ -545,8 +586,9 @@ def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None
                 if item["status"] != "ok":
                     print(f"  status={item['status']} error={item['error']}")
                     continue
+                correct_text = "correct=True" if item["correct"] else red("correct=False")
                 print(
-                    f"  correct={item['correct']} "
+                    f"  {correct_text} "
                     f"max_abs_err={item['max_abs_err']:.6e} "
                     f"max_rel_err={item['max_rel_err']:.6e} "
                     f"cuda={item['cuda_ms']:.6f} ms "
@@ -582,6 +624,7 @@ def main() -> None:
     parser.add_argument("path", type=Path, nargs="?", default=Path("bench/cases"))
     parser.add_argument("--impl", help="only run one implementation name")
     parser.add_argument("--backend", choices=(*BACKENDS, "all"), default="triton")
+    parser.add_argument("--repeat", type=int, default=3, help="interleaved timing repeats; use 1 for a faster run")
     parser.add_argument("--json", action="store_true", help="write JSON report to stdout")
     parser.add_argument("--report", type=Path, help="also write JSON report to this path")
     args = parser.parse_args()
@@ -601,7 +644,7 @@ def main() -> None:
     redirect = contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext()
     with redirect:
         for case_dir in discover_cases(path):
-            reports.append(run_case(load_case(case_dir), backends, args.impl))
+            reports.append(run_case(load_case(case_dir), backends, args.impl, args.repeat))
         summary = summarize_reports(reports, backends)
 
     payload = {"reports": reports, "summary": summary}
