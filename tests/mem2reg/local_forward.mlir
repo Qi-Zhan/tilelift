@@ -8,7 +8,7 @@
 
 module {
   func.func @local_forward(%in: !tt.ptr<f32>, %out: !tt.ptr<f32>) {
-    %local = tt.make_ptr : <f32>
+    %local = tt.make_ptr {tile.alloca, tile.alloc_shape = array<i64: 4, 4>, tile.ptr_id = 0 : i64} : <f32>
     %c4 = arith.constant 4 : index
     %idx = tt.make_range 0 to 4 : tensor<4xindex>
     %row = tt.expand_dims %idx, 1 : tensor<4xindex> -> tensor<4x1xindex>

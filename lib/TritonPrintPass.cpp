@@ -913,7 +913,12 @@ private:
       bind(Op.getResult(), "arg" + std::to_string(SourceArg.getInt()));
       return;
     }
-    Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+    if (Op->hasAttr("tile.alloca")) {
+      Op.emitError("Triton backend cannot print surviving local tt.make_ptr; "
+                   "run local memory promotion or forwarding first");
+    } else {
+      Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+    }
     Failed = true;
     bind(Op.getResult(), valueLiteral(Op.getResult()));
   }

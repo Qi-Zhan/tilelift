@@ -657,7 +657,7 @@ FailureOr<AccessImage> TileAccessAnalysis::getAccessImage(Operation &Op) const {
 }
 
 bool TileAccessAnalysis::isLocal(TileAccess Access) const {
-  return !Access.Base->hasAttr("tile.source_arg");
+  return Access.Base->hasAttr("tile.alloca");
 }
 
 bool TileAccessAnalysis::sameAddress(TileAccess Lhs, TileAccess Rhs) const {

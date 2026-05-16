@@ -10,7 +10,7 @@
 
 module {
   func.func @local_mem2reg_affine_for(%out: !tt.ptr<f32>) {
-    %local = tt.make_ptr : <f32>
+    %local = tt.make_ptr {tile.alloca, tile.alloc_shape = array<i64: 4>, tile.ptr_id = 0 : i64} : <f32>
     %idx = tt.make_range 0 to 4 : tensor<4xindex>
     %zero = arith.constant 0.000000e+00 : f32
     %one = arith.constant 1.000000e+00 : f32

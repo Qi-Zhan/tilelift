@@ -1132,7 +1132,7 @@ private:
     Type PtrTy =
         tile::PointerType::get(Func.getContext(), MemRefTy.getElementType());
     auto Ptr = Builder.create<tile::MakePtrOp>(Alloca.getLoc(), PtrTy);
-    setFreshPointerIdentity(Ptr);
+    markLocalAllocaPointer(Ptr, MemRefTy);
     bindValue(Alloca.getMemref(), Ptr.getResult());
     EraseRoots.push_back(Alloca.getOperation());
     EraseRootSet.insert(Alloca.getOperation());
@@ -1744,20 +1744,49 @@ private:
     if (!MemRefTy)
       fail(ErrorOp, "tilelift lower requires memref base for memory access");
 
+    Value Base = materializeOperand(MemRef, ErrorOp);
+    auto LocalBase = Base.getDefiningOp<tile::MakePtrOp>();
+    unsigned LocalContextRank = 0;
+    SmallVector<int64_t, 4> OffsetShape(MemRefTy.getShape().begin(),
+                                        MemRefTy.getShape().end());
+    if (LocalBase) {
+      if (auto Attr =
+              LocalBase->getAttrOfType<IntegerAttr>("tile.alloc_context_rank")) {
+        LocalContextRank = Attr.getInt();
+        auto ShapeAttr =
+            LocalBase->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape");
+        if (!ShapeAttr)
+          fail(ErrorOp, "tilelift lower local alloca missing logical shape");
+        OffsetShape.assign(ShapeAttr.asArrayRef().begin(),
+                           ShapeAttr.asArrayRef().end());
+      }
+    }
+
     SmallVector<Value, 4> FullIndices;
-    FullIndices.reserve(Indices.size());
+    FullIndices.reserve(LocalContextRank + Indices.size());
+    if (LocalContextRank) {
+      if (ContextStack.empty() ||
+          ContextStack.back().Coordinates.size() < LocalContextRank)
+        fail(ErrorOp,
+             "tilelift lower local alloca access escaped its thread context");
+      for (unsigned I = 0; I < LocalContextRank; ++I)
+        FullIndices.push_back(ContextStack.back().Coordinates[I]);
+    }
     for (Value Index : Indices)
       FullIndices.push_back(materializeOperand(Index, ErrorOp));
-    if (static_cast<int64_t>(FullIndices.size()) < MemRefTy.getRank()) {
+    if (static_cast<int64_t>(FullIndices.size()) <
+        static_cast<int64_t>(OffsetShape.size())) {
       int64_t OriginalRank = FullIndices.size();
-      for (int64_t Dim = OriginalRank; Dim < MemRefTy.getRank(); ++Dim) {
-        if (MemRefTy.getDimSize(Dim) != 1)
+      for (int64_t Dim = OriginalRank;
+           Dim < static_cast<int64_t>(OffsetShape.size()); ++Dim) {
+        if (OffsetShape[Dim] != 1)
           break;
         FullIndices.push_back(Builder.create<arith::ConstantIndexOp>(Loc, 0));
       }
     }
 
-    if (MemRefTy.getRank() != static_cast<int64_t>(FullIndices.size()))
+    if (static_cast<int64_t>(OffsetShape.size()) !=
+        static_cast<int64_t>(FullIndices.size()))
       fail(ErrorOp, "tilelift lower memory access rank mismatch");
 
     if (FullIndices.empty())
@@ -1765,7 +1794,7 @@ private:
 
     int64_t Stride = 1;
     Value Offset;
-    for (int64_t Dim = MemRefTy.getRank() - 1; Dim >= 0; --Dim) {
+    for (int64_t Dim = OffsetShape.size() - 1; Dim >= 0; --Dim) {
       Value Term = FullIndices[Dim];
       if (Stride != 1) {
         Value StrideValue =
@@ -1783,7 +1812,7 @@ private:
 
       if (Dim == 0)
         continue;
-      int64_t DimSizeConst = MemRefTy.getDimSize(Dim);
+      int64_t DimSizeConst = OffsetShape[Dim];
       if (!ShapedType::isDynamic(DimSizeConst) && DimSizeConst == 1)
         continue;
       if (ShapedType::isDynamic(DimSizeConst) && Dim != 0)
@@ -2023,6 +2052,19 @@ private:
   void setFreshPointerIdentity(tile::MakePtrOp Ptr) {
     Ptr->setAttr("tile.ptr_id",
                  Builder.getI64IntegerAttr(NextPointerIdentity++));
+  }
+
+  void markLocalAllocaPointer(tile::MakePtrOp Ptr, MemRefType MemRefTy) {
+    SmallVector<int64_t, 4> LogicalShape = currentThreadShape();
+    unsigned ContextRank = LogicalShape.size();
+    llvm::append_range(LogicalShape, MemRefTy.getShape());
+    Ptr->setAttr("tile.alloca", Builder.getUnitAttr());
+    Ptr->setAttr("tile.alloc_shape",
+                 Builder.getDenseI64ArrayAttr(LogicalShape));
+    if (ContextRank)
+      Ptr->setAttr("tile.alloc_context_rank",
+                   Builder.getI64IntegerAttr(ContextRank));
+    setFreshPointerIdentity(Ptr);
   }
 
   void copyPointerIdentity(Value Source, tile::MakePtrOp Ptr) {
