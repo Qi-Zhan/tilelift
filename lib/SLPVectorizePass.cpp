@@ -2,6 +2,7 @@
 
 #include "TileLift/TileIR.h"
 
+#include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
@@ -169,6 +170,37 @@ static bool isPointwiseVectorizable(Operation *Op) {
   return false;
 }
 
+static bool isLoopSLPClonable(Operation *Op) {
+  if (!Op || Op->getNumRegions() != 0)
+    return false;
+  if (isa<tile::StoreOp, tile::MakePtrOp>(Op))
+    return false;
+  if (isa<tile::LoadOp, tile::AddPtrOp, tile::MaskOp, tile::SplatOp,
+          tile::MakeRangeOp, tile::ExpandDimsOp, tile::BroadcastOp>(Op))
+    return true;
+  if (auto Constant = dyn_cast<arith::ConstantOp>(Op))
+    return !rankedTensor(Constant.getResult().getType());
+  return isPointwiseVectorizable(Op);
+}
+
+static Value rootPointerBase(Value Ptr) {
+  while (true) {
+    if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
+      Ptr = AddPtr.getPtr();
+      continue;
+    }
+    if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>()) {
+      Ptr = Splat.getSrc();
+      continue;
+    }
+    if (auto Trans = Ptr.getDefiningOp<tile::TransOp>()) {
+      Ptr = Trans.getSrc();
+      continue;
+    }
+    return Ptr;
+  }
+}
+
 class SLPVectorizer {
 public:
   explicit SLPVectorizer(func::FuncOp Func) : Func(Func) {}
@@ -179,6 +211,13 @@ public:
     Func.walk([&](Block *Block) { Blocks.push_back(Block); });
     for (Block *Block : Blocks)
       Changed |= vectorizeBlock(*Block);
+
+    SmallVector<affine::AffineForOp, 16> Loops;
+    Func.walk([&](affine::AffineForOp For) { Loops.push_back(For); });
+    for (affine::AffineForOp For : llvm::reverse(Loops)) {
+      if (For->getBlock())
+        Changed |= tryVectorizeStaticLoop(For);
+    }
     return Changed;
   }
 
@@ -187,6 +226,7 @@ private:
   llvm::SmallPtrSet<Operation *, 32> TreeOps;
   llvm::SmallPtrSet<Operation *, 16> StoreOps;
   DenseMap<Value, Value> VectorMemo;
+  DenseMap<Value, Value> LoopVectorMemo;
   SmallVector<Operation *, 32> DeadCandidates;
 
   bool vectorizeBlock(Block &Block) {
@@ -253,15 +293,92 @@ private:
       return false;
 
     tile::StoreOp FirstStore = Stores.front();
-    Builder.create<tile::StoreOp>(
-        FirstStore.getLoc(), VectorPtr, VectorValue, VectorMask,
-        FirstStore.getCacheAttr(), FirstStore.getEvictAttr(),
-        FirstStore.getIgnoreCtaAttr());
+    Builder.create<tile::StoreOp>(FirstStore.getLoc(), VectorPtr, VectorValue,
+                                  VectorMask, FirstStore.getCacheAttr(),
+                                  FirstStore.getEvictAttr(),
+                                  FirstStore.getIgnoreCtaAttr());
 
     for (tile::StoreOp Store : llvm::reverse(Stores))
       Store.erase();
     eraseDeadTree();
     return true;
+  }
+
+  bool tryVectorizeStaticLoop(affine::AffineForOp For) {
+    if (For.getNumRegionIterArgs() != 0 || For.getNumResults() != 0 ||
+        !For.hasConstantLowerBound() || !For.hasConstantUpperBound() ||
+        For.getConstantLowerBound() != 0 || For.getStep() != 1)
+      return false;
+
+    unsigned Width = For.getConstantUpperBound();
+    if (!isSupportedWidth(Width))
+      return false;
+
+    auto Yield =
+        dyn_cast<affine::AffineYieldOp>(For.getBody()->getTerminator());
+    if (!Yield || Yield.getNumOperands() != 0)
+      return false;
+
+    tile::StoreOp Store;
+    for (Operation &Op : For.getBody()->without_terminator()) {
+      if (auto Candidate = dyn_cast<tile::StoreOp>(Op)) {
+        if (Store)
+          return false;
+        Store = Candidate;
+      }
+    }
+    if (!Store || !loopBodyIsClosedStoreTree(For, Store))
+      return false;
+
+    LoopVectorMemo.clear();
+    OpBuilder Builder(For);
+    Value Ptr = buildLoopVectorValue(Builder, For, Store.getPtr(), Width);
+    Value StoreValue =
+        buildLoopVectorValue(Builder, For, Store.getValue(), Width);
+    Value Mask = Store.getMask() ? buildLoopVectorValue(Builder, For,
+                                                        Store.getMask(), Width)
+                                 : Value();
+    if (!Ptr || !StoreValue || (Store.getMask() && !Mask))
+      return false;
+
+    Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, StoreValue, Mask,
+                                  Store.getCacheAttr(), Store.getEvictAttr(),
+                                  Store.getIgnoreCtaAttr());
+    For.erase();
+    return true;
+  }
+
+  bool loopBodyIsClosedStoreTree(affine::AffineForOp For, tile::StoreOp Store) {
+    llvm::SmallPtrSet<Operation *, 32> Slice;
+    collectLoopSlice(Store.getPtr(), For.getBody(), Slice);
+    collectLoopSlice(Store.getValue(), For.getBody(), Slice);
+    if (Store.getMask())
+      collectLoopSlice(Store.getMask(), For.getBody(), Slice);
+
+    for (Operation &Op : For.getBody()->without_terminator()) {
+      if (&Op == Store.getOperation())
+        continue;
+      if (!Slice.contains(&Op) || !isLoopSLPClonable(&Op))
+        return false;
+    }
+
+    Value StoreBase = rootPointerBase(Store.getPtr());
+    for (Operation *Op : Slice) {
+      auto Load = dyn_cast<tile::LoadOp>(Op);
+      if (Load && rootPointerBase(Load.getPtr()) == StoreBase)
+        return false;
+    }
+    return true;
+  }
+
+  void collectLoopSlice(Value V, Block *Body,
+                        llvm::SmallPtrSetImpl<Operation *> &Slice) {
+    Operation *Def = V.getDefiningOp();
+    if (!Def || Def->getBlock() != Body || Slice.contains(Def))
+      return;
+    Slice.insert(Def);
+    for (Value Operand : Def->getOperands())
+      collectLoopSlice(Operand, Body, Slice);
   }
 
   bool sameStoreAttrs(ArrayRef<tile::StoreOp> Stores) {
@@ -387,6 +504,74 @@ private:
     return Result;
   }
 
+  Value buildLoopVectorValue(OpBuilder &Builder, affine::AffineForOp For,
+                             Value V, unsigned Width) {
+    if (Value Existing = LoopVectorMemo.lookup(V))
+      return Existing;
+    if (V == For.getInductionVar())
+      return {};
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def || Def->getBlock() != For.getBody()) {
+      Type TargetTy = appendLaneDim(V.getType(), Width);
+      if (!TargetTy)
+        return V;
+      return widenValueToType(Builder, V.getLoc(), V, TargetTy);
+    }
+
+    if (!isLoopSLPClonable(Def))
+      return {};
+
+    if (auto Splat = dyn_cast<tile::SplatOp>(Def)) {
+      Type TargetTy = appendLaneDim(Splat.getResult().getType(), Width);
+      auto TargetTensor = rankedTensor(TargetTy);
+      if (!TargetTensor)
+        return {};
+
+      if (Splat.getSrc() == For.getInductionVar()) {
+        Value Lane =
+            buildLaneOffsets(Builder, Splat.getLoc(), TargetTensor.getShape(),
+                             TargetTensor.getElementType());
+        LoopVectorMemo[V] = Lane;
+        return Lane;
+      }
+
+      Value Src = buildLoopVectorValue(Builder, For, Splat.getSrc(), Width);
+      if (!Src)
+        return {};
+      Value Result =
+          Builder.create<tile::SplatOp>(Splat.getLoc(), TargetTy, Src)
+              .getResult();
+      LoopVectorMemo[V] = Result;
+      return Result;
+    }
+
+    SmallVector<Value, 4> NewOperands;
+    for (Value Operand : Def->getOperands()) {
+      Value NewOperand = buildLoopVectorValue(Builder, For, Operand, Width);
+      if (!NewOperand)
+        return {};
+      NewOperands.push_back(NewOperand);
+    }
+
+    SmallVector<Type, 4> NewResultTypes;
+    for (Type Ty : Def->getResultTypes()) {
+      if (Type VectorTy = appendLaneDim(Ty, Width))
+        NewResultTypes.push_back(VectorTy);
+      else
+        NewResultTypes.push_back(Ty);
+    }
+
+    OperationState State(Def->getLoc(), Def->getName());
+    State.addOperands(NewOperands);
+    State.addTypes(NewResultTypes);
+    State.addAttributes(Def->getAttrs());
+    Operation *NewOp = Builder.create(State);
+    for (auto It : llvm::zip_equal(Def->getResults(), NewOp->getResults()))
+      LoopVectorMemo[std::get<0>(It)] = std::get<1>(It);
+    return LoopVectorMemo.lookup(V);
+  }
+
   Value buildVectorLoad(OpBuilder &Builder, ArrayRef<Value> Values) {
     SmallVector<Value, 8> Ptrs;
     SmallVector<Value, 8> Masks;
@@ -474,7 +659,8 @@ private:
     Type ExpandedTy =
         RankedTensorType::get(ExpandedShape, SourceTensor.getElementType());
     Value Expanded = Builder.create<tile::ExpandDimsOp>(
-        Loc, ExpandedTy, V, Builder.getI32IntegerAttr(ExpandedShape.size() - 1));
+        Loc, ExpandedTy, V,
+        Builder.getI32IntegerAttr(ExpandedShape.size() - 1));
     return Builder.create<tile::BroadcastOp>(Loc, TargetTy, Expanded)
         .getResult();
   }
@@ -501,8 +687,8 @@ private:
     for (unsigned I = 0, Rank = TargetShape.size() - 1; I < Rank; ++I) {
       CurrentShape.insert(CurrentShape.begin(), 1);
       Type ExpandedTy = RankedTensorType::get(CurrentShape, ElemTy);
-      Range = Builder.create<tile::ExpandDimsOp>(
-          Loc, ExpandedTy, Range, Builder.getI32IntegerAttr(0));
+      Range = Builder.create<tile::ExpandDimsOp>(Loc, ExpandedTy, Range,
+                                                 Builder.getI32IntegerAttr(0));
     }
     Type TargetTy = RankedTensorType::get(TargetShape, ElemTy);
     return Builder.create<tile::BroadcastOp>(Loc, TargetTy, Range).getResult();
@@ -542,9 +728,7 @@ public:
   }
 
   void runOnOperation() final {
-    getOperation().walk([&](func::FuncOp Func) {
-      SLPVectorizer(Func).run();
-    });
+    getOperation().walk([&](func::FuncOp Func) { SLPVectorizer(Func).run(); });
   }
 };
 
