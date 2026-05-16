@@ -1,0 +1,557 @@
+#include "TileLift/Passes.h"
+
+#include "TileLift/TileIR.h"
+
+#include "mlir/Dialect/Arith/IR/Arith.h"
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Math/IR/Math.h"
+#include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/Matchers.h"
+#include "mlir/IR/PatternMatch.h"
+#include "mlir/Interfaces/SideEffectInterfaces.h"
+#include "mlir/Pass/Pass.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallPtrSet.h"
+
+#include <memory>
+
+using namespace mlir;
+
+namespace tile_lift {
+namespace {
+
+static RankedTensorType rankedTensor(Type Ty) {
+  return dyn_cast<RankedTensorType>(Ty);
+}
+
+static SmallVector<int64_t, 4> shape(Type Ty) {
+  SmallVector<int64_t, 4> Shape;
+  if (auto Tensor = rankedTensor(Ty))
+    Shape.assign(Tensor.getShape().begin(), Tensor.getShape().end());
+  return Shape;
+}
+
+static Type appendLaneDim(Type Ty, unsigned Width) {
+  auto Tensor = rankedTensor(Ty);
+  if (!Tensor)
+    return {};
+  SmallVector<int64_t, 4> Shape(Tensor.getShape().begin(),
+                                Tensor.getShape().end());
+  Shape.push_back(Width);
+  return RankedTensorType::get(Shape, Tensor.getElementType());
+}
+
+static Type pointerElementType(Type Ty) {
+  if (auto Ptr = dyn_cast<tile::PointerType>(Ty))
+    return Ptr;
+  auto Tensor = rankedTensor(Ty);
+  if (!Tensor)
+    return {};
+  return dyn_cast<tile::PointerType>(Tensor.getElementType());
+}
+
+static Type pointerTensorType(Type PtrLikeTy, ArrayRef<int64_t> Shape) {
+  Type Ptr = pointerElementType(PtrLikeTy);
+  if (!Ptr)
+    return {};
+  return RankedTensorType::get(Shape, Ptr);
+}
+
+static bool sameValueOrNull(Value Lhs, Value Rhs) {
+  if (!Lhs || !Rhs)
+    return !Lhs && !Rhs;
+  return Lhs == Rhs;
+}
+
+static bool isSupportedWidth(unsigned Width) {
+  return Width == 2 || Width == 3 || Width == 4 || Width == 8;
+}
+
+static std::optional<int64_t> splatInteger(Value V) {
+  APInt Int;
+  if (matchPattern(V, m_ConstantInt(&Int)))
+    return Int.getSExtValue();
+
+  auto Splat = V.getDefiningOp<tile::SplatOp>();
+  if (!Splat)
+    return std::nullopt;
+  if (matchPattern(Splat.getSrc(), m_ConstantInt(&Int)))
+    return Int.getSExtValue();
+  return std::nullopt;
+}
+
+static std::optional<int64_t> offsetLane(Value Offset, Value Base) {
+  if (Offset == Base)
+    return 0;
+
+  auto Add = Offset.getDefiningOp<arith::AddIOp>();
+  if (!Add)
+    return std::nullopt;
+
+  if (Add.getLhs() == Base)
+    return splatInteger(Add.getRhs());
+  if (Add.getRhs() == Base)
+    return splatInteger(Add.getLhs());
+  return std::nullopt;
+}
+
+struct PointerGroup {
+  Value BasePtr;
+  Value BaseOffset;
+  Value Mask;
+  Type PtrTy;
+  Type OffsetTy;
+  SmallVector<int64_t, 4> BaseShape;
+  unsigned Width = 0;
+};
+
+static std::optional<PointerGroup>
+matchContiguousPointers(ArrayRef<Value> Ptrs, ArrayRef<Value> Masks) {
+  if (Ptrs.empty() || !isSupportedWidth(Ptrs.size()))
+    return std::nullopt;
+
+  auto First = Ptrs.front().getDefiningOp<tile::AddPtrOp>();
+  if (!First)
+    return std::nullopt;
+
+  PointerGroup Group;
+  Group.BasePtr = First.getPtr();
+  Group.BaseOffset = First.getOffset();
+  Group.Mask = Masks.empty() ? Value() : Masks.front();
+  Group.PtrTy = First.getResult().getType();
+  Group.OffsetTy = First.getOffset().getType();
+  Group.BaseShape = shape(First.getResult().getType());
+  Group.Width = Ptrs.size();
+
+  if (!rankedTensor(Group.PtrTy) || !rankedTensor(Group.OffsetTy))
+    return std::nullopt;
+
+  for (auto It : llvm::enumerate(Ptrs)) {
+    auto AddPtr = It.value().getDefiningOp<tile::AddPtrOp>();
+    if (!AddPtr || AddPtr.getPtr() != Group.BasePtr)
+      return std::nullopt;
+    if (AddPtr.getResult().getType() != Group.PtrTy ||
+        AddPtr.getOffset().getType() != Group.OffsetTy)
+      return std::nullopt;
+    auto Lane = offsetLane(AddPtr.getOffset(), Group.BaseOffset);
+    if (!Lane || *Lane != static_cast<int64_t>(It.index()))
+      return std::nullopt;
+  }
+
+  for (Value Mask : Masks) {
+    if (!sameValueOrNull(Mask, Group.Mask))
+      return std::nullopt;
+  }
+
+  return Group;
+}
+
+static bool sameAttributes(Operation *Lhs, Operation *Rhs) {
+  return Lhs->getAttrDictionary() == Rhs->getAttrDictionary();
+}
+
+static bool isPointwiseVectorizable(Operation *Op) {
+  if (!Op || Op->getNumResults() != 1 || Op->getNumRegions() != 0)
+    return false;
+  if (isa<tile::LoadOp, tile::StoreOp, tile::AddPtrOp, tile::MakePtrOp>(Op))
+    return false;
+  if (isa<MemoryEffectOpInterface>(Op) &&
+      !cast<MemoryEffectOpInterface>(Op).hasNoEffect())
+    return false;
+
+  StringRef Dialect = Op->getName().getDialectNamespace();
+  if (Dialect == arith::ArithDialect::getDialectNamespace())
+    return !isa<arith::ConstantOp>(Op);
+  if (Dialect == math::MathDialect::getDialectNamespace())
+    return true;
+  if (Dialect == tile::TileDialect::getDialectNamespace())
+    return isa<tile::CastOp, tile::SelectOp>(Op);
+  return false;
+}
+
+class SLPVectorizer {
+public:
+  explicit SLPVectorizer(func::FuncOp Func) : Func(Func) {}
+
+  bool run() {
+    bool Changed = false;
+    SmallVector<Block *, 16> Blocks;
+    Func.walk([&](Block *Block) { Blocks.push_back(Block); });
+    for (Block *Block : Blocks)
+      Changed |= vectorizeBlock(*Block);
+    return Changed;
+  }
+
+private:
+  func::FuncOp Func;
+  llvm::SmallPtrSet<Operation *, 32> TreeOps;
+  llvm::SmallPtrSet<Operation *, 16> StoreOps;
+  DenseMap<Value, Value> VectorMemo;
+  SmallVector<Operation *, 32> DeadCandidates;
+
+  bool vectorizeBlock(Block &Block) {
+    SmallVector<tile::StoreOp, 16> Stores;
+    for (Operation &Op : Block) {
+      if (auto Store = dyn_cast<tile::StoreOp>(Op))
+        Stores.push_back(Store);
+    }
+
+    bool Changed = false;
+    for (unsigned I = 0; I < Stores.size();) {
+      bool Matched = false;
+      for (unsigned Width : {8u, 4u, 3u, 2u}) {
+        if (I + Width > Stores.size())
+          continue;
+        if (tryVectorizeStoreGroup(ArrayRef(Stores).slice(I, Width))) {
+          Changed = true;
+          Matched = true;
+          I += Width;
+          break;
+        }
+      }
+      if (!Matched)
+        ++I;
+    }
+    return Changed;
+  }
+
+  bool tryVectorizeStoreGroup(ArrayRef<tile::StoreOp> Stores) {
+    TreeOps.clear();
+    StoreOps.clear();
+    VectorMemo.clear();
+    DeadCandidates.clear();
+
+    SmallVector<Value, 8> StorePtrs;
+    SmallVector<Value, 8> StoreMasks;
+    SmallVector<Value, 8> StoreValues;
+    for (tile::StoreOp Store : Stores) {
+      StorePtrs.push_back(Store.getPtr());
+      StoreMasks.push_back(Store.getMask());
+      StoreValues.push_back(Store.getValue());
+      StoreOps.insert(Store.getOperation());
+      if (Operation *PtrDef = Store.getPtr().getDefiningOp())
+        DeadCandidates.push_back(PtrDef);
+    }
+
+    auto StorePtrGroup = matchContiguousPointers(StorePtrs, StoreMasks);
+    if (!StorePtrGroup)
+      return false;
+    if (!sameStoreAttrs(Stores))
+      return false;
+    if (!canVectorizeValues(StoreValues, 0))
+      return false;
+    if (!treeHasNoExternalUsers())
+      return false;
+
+    OpBuilder Builder(Stores.front());
+    Value VectorValue = buildVectorValue(Builder, StoreValues);
+    if (!VectorValue)
+      return false;
+    Value VectorPtr = buildVectorPointer(Builder, *StorePtrGroup);
+    Value VectorMask = buildVectorMask(Builder, *StorePtrGroup);
+    if (!VectorPtr || (StorePtrGroup->Mask && !VectorMask))
+      return false;
+
+    tile::StoreOp FirstStore = Stores.front();
+    Builder.create<tile::StoreOp>(
+        FirstStore.getLoc(), VectorPtr, VectorValue, VectorMask,
+        FirstStore.getCacheAttr(), FirstStore.getEvictAttr(),
+        FirstStore.getIgnoreCtaAttr());
+
+    for (tile::StoreOp Store : llvm::reverse(Stores))
+      Store.erase();
+    eraseDeadTree();
+    return true;
+  }
+
+  bool sameStoreAttrs(ArrayRef<tile::StoreOp> Stores) {
+    tile::StoreOp First = Stores.front();
+    for (tile::StoreOp Store : Stores.drop_front()) {
+      if (Store.getCache() != First.getCache() ||
+          Store.getEvict() != First.getEvict() ||
+          Store.getIgnoreCta() != First.getIgnoreCta())
+        return false;
+    }
+    return true;
+  }
+
+  bool canVectorizeValues(ArrayRef<Value> Values, unsigned Depth) {
+    if (Values.empty() || Depth > 16)
+      return false;
+    if (llvm::all_of(Values, [&](Value V) { return V == Values.front(); }))
+      return appendLaneDim(Values.front().getType(), Values.size()) != Type();
+
+    if (canVectorizeLoadGroup(Values))
+      return true;
+
+    Operation *First = Values.front().getDefiningOp();
+    if (!isPointwiseVectorizable(First))
+      return false;
+
+    for (Value V : Values) {
+      Operation *Op = V.getDefiningOp();
+      if (!Op || Op->getName() != First->getName() ||
+          Op->getNumOperands() != First->getNumOperands() ||
+          Op->getNumResults() != 1 || !sameAttributes(Op, First) ||
+          Op->getBlock() != First->getBlock())
+        return false;
+    }
+
+    for (Value V : Values)
+      TreeOps.insert(V.getDefiningOp());
+
+    for (unsigned Operand = 0; Operand < First->getNumOperands(); ++Operand) {
+      SmallVector<Value, 8> OperandValues;
+      for (Value V : Values)
+        OperandValues.push_back(V.getDefiningOp()->getOperand(Operand));
+      if (!canVectorizeValues(OperandValues, Depth + 1))
+        return false;
+    }
+    return true;
+  }
+
+  bool canVectorizeLoadGroup(ArrayRef<Value> Values) {
+    SmallVector<Value, 8> Ptrs;
+    SmallVector<Value, 8> Masks;
+    tile::LoadOp First;
+    for (Value V : Values) {
+      auto Load = V.getDefiningOp<tile::LoadOp>();
+      if (!Load || Load.getOther())
+        return false;
+      if (!First)
+        First = Load;
+      if (Load.getCache() != First.getCache() ||
+          Load.getEvict() != First.getEvict() ||
+          Load.getIsVolatile() != First.getIsVolatile())
+        return false;
+      Ptrs.push_back(Load.getPtr());
+      Masks.push_back(Load.getMask());
+    }
+    if (!matchContiguousPointers(Ptrs, Masks))
+      return false;
+    for (Value V : Values) {
+      TreeOps.insert(V.getDefiningOp());
+      auto Load = V.getDefiningOp<tile::LoadOp>();
+      if (Operation *PtrDef = Load.getPtr().getDefiningOp())
+        DeadCandidates.push_back(PtrDef);
+    }
+    return true;
+  }
+
+  bool treeHasNoExternalUsers() {
+    for (Operation *Op : TreeOps) {
+      for (Value Result : Op->getResults()) {
+        for (Operation *User : Result.getUsers()) {
+          if (!TreeOps.contains(User) && !StoreOps.contains(User))
+            return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  Value buildVectorValue(OpBuilder &Builder, ArrayRef<Value> Values) {
+    if (Value Existing = VectorMemo.lookup(Values.front()))
+      return Existing;
+
+    if (llvm::all_of(Values, [&](Value V) { return V == Values.front(); }))
+      return widenCommonValue(Builder, Values.front(), Values.size());
+
+    if (Value Load = buildVectorLoad(Builder, Values)) {
+      VectorMemo[Values.front()] = Load;
+      return Load;
+    }
+
+    Operation *First = Values.front().getDefiningOp();
+    if (!First)
+      return {};
+
+    SmallVector<Value, 4> NewOperands;
+    for (unsigned Operand = 0; Operand < First->getNumOperands(); ++Operand) {
+      SmallVector<Value, 8> OperandValues;
+      for (Value V : Values)
+        OperandValues.push_back(V.getDefiningOp()->getOperand(Operand));
+      Value NewOperand = buildVectorValue(Builder, OperandValues);
+      if (!NewOperand)
+        return {};
+      NewOperands.push_back(NewOperand);
+    }
+
+    OperationState State(First->getLoc(), First->getName());
+    State.addOperands(NewOperands);
+    State.addTypes(appendLaneDim(First->getResult(0).getType(), Values.size()));
+    State.addAttributes(First->getAttrs());
+    Operation *NewOp = Builder.create(State);
+    Value Result = NewOp->getResult(0);
+    VectorMemo[Values.front()] = Result;
+    return Result;
+  }
+
+  Value buildVectorLoad(OpBuilder &Builder, ArrayRef<Value> Values) {
+    SmallVector<Value, 8> Ptrs;
+    SmallVector<Value, 8> Masks;
+    tile::LoadOp First;
+    for (Value V : Values) {
+      auto Load = V.getDefiningOp<tile::LoadOp>();
+      if (!Load)
+        return {};
+      if (!First)
+        First = Load;
+      Ptrs.push_back(Load.getPtr());
+      Masks.push_back(Load.getMask());
+    }
+
+    auto PtrGroup = matchContiguousPointers(Ptrs, Masks);
+    if (!PtrGroup)
+      return {};
+    Value Ptr = buildVectorPointer(Builder, *PtrGroup);
+    Value Mask = buildVectorMask(Builder, *PtrGroup);
+    if (!Ptr || (PtrGroup->Mask && !Mask))
+      return {};
+
+    Type ResultTy = appendLaneDim(First.getResult().getType(), Values.size());
+    return Builder
+        .create<tile::LoadOp>(First.getLoc(), ResultTy, Ptr, Mask, Value(),
+                              First.getCacheAttr(), First.getEvictAttr(),
+                              First.getIsVolatileAttr())
+        .getResult();
+  }
+
+  Value buildVectorPointer(OpBuilder &Builder, const PointerGroup &Group) {
+    Location Loc = Group.BaseOffset.getLoc();
+    SmallVector<int64_t, 4> VectorShape = Group.BaseShape;
+    VectorShape.push_back(Group.Width);
+
+    Value BaseOffset = appendMinorDim(Builder, Loc, Group.BaseOffset,
+                                      VectorShape, Group.OffsetTy);
+    if (!BaseOffset)
+      return {};
+
+    Type OffsetElemTy = rankedTensor(Group.OffsetTy).getElementType();
+    Value Lane = buildLaneOffsets(Builder, Loc, VectorShape, OffsetElemTy);
+    if (!Lane)
+      return {};
+
+    Value Offset = Builder.create<arith::AddIOp>(Loc, BaseOffset, Lane);
+    Type PtrTy = pointerTensorType(Group.PtrTy, VectorShape);
+    return Builder.create<tile::AddPtrOp>(Loc, PtrTy, Group.BasePtr, Offset)
+        .getResult();
+  }
+
+  Value buildVectorMask(OpBuilder &Builder, const PointerGroup &Group) {
+    if (!Group.Mask)
+      return {};
+    SmallVector<int64_t, 4> VectorShape = Group.BaseShape;
+    VectorShape.push_back(Group.Width);
+    Type MaskTy = RankedTensorType::get(VectorShape, Builder.getI1Type());
+    return widenValueToType(Builder, Group.Mask.getLoc(), Group.Mask, MaskTy);
+  }
+
+  Value widenCommonValue(OpBuilder &Builder, Value V, unsigned Width) {
+    Type TargetTy = appendLaneDim(V.getType(), Width);
+    if (!TargetTy)
+      return {};
+    return widenValueToType(Builder, V.getLoc(), V, TargetTy);
+  }
+
+  Value widenValueToType(OpBuilder &Builder, Location Loc, Value V,
+                         Type TargetTy) {
+    if (V.getType() == TargetTy)
+      return V;
+
+    auto TargetTensor = rankedTensor(TargetTy);
+    if (!TargetTensor)
+      return {};
+
+    if (!rankedTensor(V.getType())) {
+      return Builder.create<tile::SplatOp>(Loc, TargetTy, V).getResult();
+    }
+
+    auto SourceTensor = rankedTensor(V.getType());
+    SmallVector<int64_t, 4> ExpandedShape(SourceTensor.getShape().begin(),
+                                          SourceTensor.getShape().end());
+    ExpandedShape.push_back(1);
+    Type ExpandedTy =
+        RankedTensorType::get(ExpandedShape, SourceTensor.getElementType());
+    Value Expanded = Builder.create<tile::ExpandDimsOp>(
+        Loc, ExpandedTy, V, Builder.getI32IntegerAttr(ExpandedShape.size() - 1));
+    return Builder.create<tile::BroadcastOp>(Loc, TargetTy, Expanded)
+        .getResult();
+  }
+
+  Value appendMinorDim(OpBuilder &Builder, Location Loc, Value V,
+                       ArrayRef<int64_t> TargetShape, Type SourceTy) {
+    auto SourceTensor = rankedTensor(SourceTy);
+    if (!SourceTensor)
+      return {};
+    Type TargetTy =
+        RankedTensorType::get(TargetShape, SourceTensor.getElementType());
+    return widenValueToType(Builder, Loc, V, TargetTy);
+  }
+
+  Value buildLaneOffsets(OpBuilder &Builder, Location Loc,
+                         ArrayRef<int64_t> TargetShape, Type ElemTy) {
+    int64_t Width = TargetShape.back();
+    Type RangeTy = RankedTensorType::get({Width}, ElemTy);
+    Value Range = Builder.create<tile::MakeRangeOp>(
+        Loc, RangeTy, Builder.getI32IntegerAttr(0),
+        Builder.getI32IntegerAttr(Width));
+
+    SmallVector<int64_t, 4> CurrentShape{Width};
+    for (unsigned I = 0, Rank = TargetShape.size() - 1; I < Rank; ++I) {
+      CurrentShape.insert(CurrentShape.begin(), 1);
+      Type ExpandedTy = RankedTensorType::get(CurrentShape, ElemTy);
+      Range = Builder.create<tile::ExpandDimsOp>(
+          Loc, ExpandedTy, Range, Builder.getI32IntegerAttr(0));
+    }
+    Type TargetTy = RankedTensorType::get(TargetShape, ElemTy);
+    return Builder.create<tile::BroadcastOp>(Loc, TargetTy, Range).getResult();
+  }
+
+  void eraseDeadTree() {
+    SmallVector<Operation *, 64> Candidates;
+    for (Operation *Op : TreeOps)
+      Candidates.push_back(Op);
+    Candidates.append(DeadCandidates.begin(), DeadCandidates.end());
+
+    llvm::sort(Candidates, [](Operation *Lhs, Operation *Rhs) {
+      if (Lhs == Rhs)
+        return false;
+      if (Lhs->getBlock() == Rhs->getBlock())
+        return Rhs->isBeforeInBlock(Lhs);
+      return Lhs < Rhs;
+    });
+    Candidates.erase(std::unique(Candidates.begin(), Candidates.end()),
+                     Candidates.end());
+
+    for (Operation *Op : Candidates) {
+      if (Op && Op->getBlock() && Op->use_empty())
+        Op->erase();
+    }
+  }
+};
+
+class TileLiftSLPVectorizePass
+    : public PassWrapper<TileLiftSLPVectorizePass, OperationPass<ModuleOp>> {
+public:
+  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileLiftSLPVectorizePass)
+
+  StringRef getArgument() const final { return "tilelift-slp-vectorize"; }
+  StringRef getDescription() const final {
+    return "Vectorize closed contiguous Tile IR pointwise store trees.";
+  }
+
+  void runOnOperation() final {
+    getOperation().walk([&](func::FuncOp Func) {
+      SLPVectorizer(Func).run();
+    });
+  }
+};
+
+} // namespace
+
+std::unique_ptr<Pass> createTileLiftSLPVectorizePass() {
+  return std::make_unique<TileLiftSLPVectorizePass>();
+}
+
+} // namespace tile_lift
