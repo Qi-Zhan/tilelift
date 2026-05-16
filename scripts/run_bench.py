@@ -60,6 +60,14 @@ def red(text: str) -> str:
     return f"{RED}{text}{RESET}"
 
 
+def module_identifier(name: str) -> str:
+    chars = [c if c.isalnum() or c == "_" else "_" for c in name]
+    result = "".join(chars)
+    if not result or result[0].isdigit():
+        result = "_" + result
+    return result
+
+
 def repo_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
@@ -271,7 +279,7 @@ def build_cuda_baseline(cfg: CaseConfig, impl: ImplConfig) -> Any:
     digest = hashlib.sha1(
         (str(impl.cuda_source) + "\n" + impl.launch_symbol + "\n" + wrapper_source).encode()
     ).hexdigest()[:10]
-    module_name = f"tilelift_bench_{cfg.name}_{impl.name}_{digest}"
+    module_name = module_identifier(f"tilelift_bench_{cfg.name}_{impl.name}_{digest}")
     sources = [str(impl.cuda_source)]
     if wrapper_source.strip():
         sources.append(str(wrapper))

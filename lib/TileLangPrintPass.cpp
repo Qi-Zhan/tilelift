@@ -236,6 +236,18 @@ private:
     return "(" + llvm::join(Dims, ", ") + ")";
   }
 
+  std::optional<int64_t> staticFlatShape(DenseI64ArrayAttr ShapeAttr) {
+    if (!ShapeAttr)
+      return std::nullopt;
+    int64_t Size = 1;
+    for (int64_t Dim : ShapeAttr.asArrayRef()) {
+      if (ShapedType::isDynamic(Dim) || Dim <= 0)
+        return std::nullopt;
+      Size *= Dim;
+    }
+    return Size;
+  }
+
   std::string indexList(ArrayRef<std::string> Indices) {
     if (Indices.empty())
       return "";
@@ -1438,11 +1450,24 @@ private:
 
   bool printMakePtr(tile::MakePtrOp Op, StringRef Indent) {
     if (Op->hasAttr("tile.alloca")) {
-      Op.emitError("TileLang backend cannot print surviving local tt.make_ptr "
-                   "yet; local buffer printing is not implemented");
-    } else {
-      Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+      auto PtrTy = dyn_cast<tile::PointerType>(Op.getResult().getType());
+      std::optional<int64_t> FlatSize =
+          staticFlatShape(Op->getAttrOfType<DenseI64ArrayAttr>(
+              "tile.alloc_shape"));
+      if (!PtrTy || !FlatSize) {
+        Op.emitError("cannot print shared tt.make_ptr without static shape");
+        Failed = true;
+        bind(Op.getResult(), valueLiteral(Op.getResult()));
+        return true;
+      }
+
+      std::string Result = resultName(Op.getResult());
+      OS << Indent << Result << " = T.alloc_shared((" << *FlatSize
+         << ",), " << tileLangType(PtrTy.getPointeeType()) << ")\n";
+      PointerBases[Op.getResult()] = Result;
+      return true;
     }
+    Op.emitError("cannot print tt.make_ptr without tile.source_arg");
     Failed = true;
     bind(Op.getResult(), valueLiteral(Op.getResult()));
     return true;
@@ -2010,9 +2035,15 @@ private:
                             : name(For.getUpperBoundOperands().front());
     SmallVector<std::string, 4> IterNames;
     for (auto It : llvm::enumerate(For.getRegionIterArgs())) {
-      if (isa<ShapedType>(For.getInits()[It.index()].getType()))
-        materializeTensor(For.getInits()[It.index()], Indent);
-      std::string Iter = name(For.getInits()[It.index()]);
+      std::string Iter = freshValue();
+      if (isa<ShapedType>(For.getInits()[It.index()].getType())) {
+        allocFragmentNamed(Iter, For.getInits()[It.index()].getType(), Indent);
+        copyTensorToName(Iter, For.getInits()[It.index()].getType(),
+                         For.getInits()[It.index()], Indent);
+      } else {
+        OS << Indent << Iter << " = " << name(For.getInits()[It.index()])
+           << "\n";
+      }
       bind(It.value(), Iter);
       IterNames.push_back(Iter);
     }
