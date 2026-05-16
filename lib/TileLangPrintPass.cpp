@@ -111,12 +111,13 @@ private:
   DenseMap<Value, std::string> Names;
   DenseMap<Value, std::function<std::string(ArrayRef<std::string>)>>
       TensorExprs;
-  DenseMap<Value, std::string> PointerBases;
-  DenseMap<Value, Value> PointerBaseValues;
-  DenseMap<Value, Value> PointerOffsetValues;
+  struct PointerInfo {
+    std::string Base;
+    Value OffsetValue;
+    std::function<std::string(ArrayRef<std::string>)> OffsetExpr;
+  };
+  DenseMap<Value, PointerInfo> Pointers;
   DenseMap<Value, std::string> FragmentLayouts;
-  DenseMap<Value, std::function<std::string(ArrayRef<std::string>)>>
-      PointerOffsetExprs;
   DenseMap<Value, Value> HostAliases;
   llvm::StringMap<std::string> FlatArgLengths;
   SmallVector<unsigned, 4> ZeroArgIndices;
@@ -128,11 +129,8 @@ private:
   void resetNames() {
     Names.clear();
     TensorExprs.clear();
-    PointerBases.clear();
-    PointerBaseValues.clear();
-    PointerOffsetValues.clear();
+    Pointers.clear();
     FragmentLayouts.clear();
-    PointerOffsetExprs.clear();
     HostAliases.clear();
     FlatArgLengths.clear();
     ZeroArgIndices.clear();
@@ -392,23 +390,24 @@ private:
   }
 
   std::string pointerOffsetExpr(Value Ptr, ArrayRef<std::string> Indices) {
-    auto It = PointerOffsetExprs.find(Ptr);
-    if (It == PointerOffsetExprs.end())
+    auto It = Pointers.find(Ptr);
+    if (It == Pointers.end() || !It->second.OffsetExpr)
       return "0";
-    return It->second(Indices.take_front(shape(Ptr.getType()).size()));
+    return It->second.OffsetExpr(
+        Indices.take_front(shape(Ptr.getType()).size()));
   }
 
   std::string pointerBaseExpr(Value Ptr) {
-    auto Base = PointerBases.find(Ptr);
-    return Base == PointerBases.end() ? name(Ptr) : Base->second;
+    auto It = Pointers.find(Ptr);
+    return It == Pointers.end() ? name(Ptr) : It->second.Base;
   }
 
   void emitPointerTensor(
       Value Result, Value Source, StringRef Indent,
       std::function<std::string(ArrayRef<std::string>)> OffsetExpr) {
     resultName(Result);
-    PointerBases[Result] = pointerBaseExpr(Source);
-    PointerOffsetExprs[Result] = std::move(OffsetExpr);
+    Pointers[Result] = PointerInfo{pointerBaseExpr(Source), Value(),
+                                   std::move(OffsetExpr)};
   }
 
   std::string affineExpr(AffineExpr Expr, ArrayRef<std::string> Dims,
@@ -618,11 +617,11 @@ private:
 
   bool linearAccess(Value Ptr, SmallVectorImpl<std::string> &Strides,
                     std::string &Base) {
-    auto OffsetIt = PointerOffsetValues.find(Ptr);
-    if (OffsetIt == PointerOffsetValues.end())
+    auto It = Pointers.find(Ptr);
+    if (It == Pointers.end() || !It->second.OffsetValue)
       return false;
     unsigned Rank = shape(Ptr.getType()).size();
-    auto Form = linearForm(OffsetIt->second, Rank);
+    auto Form = linearForm(It->second.OffsetValue, Rank);
     if (!Form || Form->Coeffs.size() != Rank)
       return false;
     Base = Form->Base;
@@ -762,6 +761,18 @@ private:
   void allocFragmentNamed(StringRef Target, Type TargetType, StringRef Indent) {
     OS << Indent << Target << " = T.alloc_fragment(" << shapeTuple(TargetType)
        << ", " << tileLangType(TargetType) << ")\n";
+  }
+
+  std::string initLoopCarriedValue(Value Init, StringRef Indent) {
+    std::string Iter = freshValue();
+    if (isa<ShapedType>(Init.getType())) {
+      allocFragmentNamed(Iter, Init.getType(), Indent);
+      copyTensorToName(Iter, Init.getType(), Init, Indent);
+      return Iter;
+    }
+
+    OS << Indent << Iter << " = " << name(Init) << "\n";
+    return Iter;
   }
 
   std::string binaryPredicate(arith::CmpIPredicate Predicate) {
@@ -981,12 +992,10 @@ private:
       if (isa<tile::PointerType>(It.value().getType()) &&
           Operand.getDefiningOp<tile::MakePtrOp>()) {
         std::string Arg = "arg" + std::to_string(It.index());
-        if (It.index() < HostFunc.getNumArguments()) {
+        if (It.index() < HostFunc.getNumArguments())
           Arg = name(HostFunc.getArgument(It.index()));
-          PointerBaseValues[It.value()] = HostFunc.getArgument(It.index());
-        }
         bind(It.value(), Arg);
-        PointerBases[It.value()] = Arg;
+        Pointers[It.value()] = PointerInfo{Arg, Value(), nullptr};
         continue;
       }
       bind(It.value(), name(Operand));
@@ -1464,7 +1473,7 @@ private:
       std::string Result = resultName(Op.getResult());
       OS << Indent << Result << " = T.alloc_shared((" << *FlatSize
          << ",), " << tileLangType(PtrTy.getPointeeType()) << ")\n";
-      PointerBases[Op.getResult()] = Result;
+      Pointers[Op.getResult()] = PointerInfo{Result, Value(), nullptr};
       return true;
     }
     Op.emitError("cannot print tt.make_ptr without tile.source_arg");
@@ -1484,17 +1493,15 @@ private:
 
   bool printAddPtr(tile::AddPtrOp Op, StringRef Indent) {
     resultName(Op.getResult());
-    PointerBases[Op.getResult()] = pointerBaseExpr(Op.getPtr());
-    auto BaseValue = PointerBaseValues.find(Op.getPtr());
-    if (BaseValue != PointerBaseValues.end())
-      PointerBaseValues[Op.getResult()] = BaseValue->second;
-    PointerOffsetValues[Op.getResult()] = Op.getOffset();
-    PointerOffsetExprs[Op.getResult()] =
-        [this, Offset = Op.getOffset()](ArrayRef<std::string> Indices) {
-          return exprAt(Offset, Indices);
-        };
+    std::string Base = pointerBaseExpr(Op.getPtr());
+    Pointers[Op.getResult()] =
+        PointerInfo{Base, Op.getOffset(),
+                    [this, Offset = Op.getOffset()](
+                        ArrayRef<std::string> Indices) {
+                      return exprAt(Offset, Indices);
+                    }};
     OS << Indent << "# " << name(Op.getResult()) << " = ptr("
-       << PointerBases[Op.getResult()] << ", " << name(Op.getOffset()) << ")\n";
+       << Base << ", " << name(Op.getOffset()) << ")\n";
     return true;
   }
 
@@ -2035,15 +2042,8 @@ private:
                             : name(For.getUpperBoundOperands().front());
     SmallVector<std::string, 4> IterNames;
     for (auto It : llvm::enumerate(For.getRegionIterArgs())) {
-      std::string Iter = freshValue();
-      if (isa<ShapedType>(For.getInits()[It.index()].getType())) {
-        allocFragmentNamed(Iter, For.getInits()[It.index()].getType(), Indent);
-        copyTensorToName(Iter, For.getInits()[It.index()].getType(),
-                         For.getInits()[It.index()], Indent);
-      } else {
-        OS << Indent << Iter << " = " << name(For.getInits()[It.index()])
-           << "\n";
-      }
+      std::string Iter = initLoopCarriedValue(For.getInits()[It.index()],
+                                              Indent);
       bind(It.value(), Iter);
       IterNames.push_back(Iter);
     }
