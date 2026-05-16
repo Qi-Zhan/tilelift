@@ -91,6 +91,7 @@ public:
   void print() {
     OS << "import tilelang\n";
     OS << "import tilelang.language as T\n\n";
+    OS << "import torch\n\n";
     OS << "import tilelang.layout as TL\n\n";
     for (func::FuncOp Func : Module.getOps<func::FuncOp>()) {
       if (Func.isDeclaration() || Func->hasAttr("tile.extracted_block"))
@@ -188,6 +189,8 @@ private:
       return "T.float64";
     if (Ty.isF16())
       return "T.float16";
+    if (Ty.isBF16())
+      return "T.bfloat16";
     return "T.int32";
   }
 
@@ -772,6 +775,8 @@ private:
           "pass_configs={\"tl.disable_data_race_check\": True})\n";
     OS << "    args = tuple(arg.reshape(-1) if hasattr(arg, \"dim\") and "
           "arg.dim() > 1 else arg for arg in args)\n";
+    OS << "    args = tuple(arg.view(torch.int64) if hasattr(arg, \"dtype\") "
+          "and arg.dtype == torch.uint64 else arg for arg in args)\n";
     for (unsigned Index : ZeroArgIndices)
       OS << "    args[" << Index << "].zero_()\n";
     OS << "    return " << Compiled << "(*args)\n";
@@ -1281,6 +1286,8 @@ private:
   std::string maskToWidth(StringRef Expr, unsigned Width) {
     if (Width == 0 || Width >= 64)
       return Expr.str();
+    if (Width == 32)
+      return "T.reinterpret(T.cast(" + Expr.str() + ", T.uint32), T.int32)";
     uint64_t Mask = (uint64_t{1} << Width) - 1;
     return "((" + Expr.str() + ") & (" + std::to_string(Mask) + "))";
   }
@@ -1430,7 +1437,12 @@ private:
   }
 
   bool printMakePtr(tile::MakePtrOp Op, StringRef Indent) {
-    Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+    if (Op->hasAttr("tile.alloca")) {
+      Op.emitError("TileLang backend cannot print surviving local tt.make_ptr "
+                   "yet; local buffer printing is not implemented");
+    } else {
+      Op.emitError("cannot print tt.make_ptr without tile.source_arg");
+    }
     Failed = true;
     bind(Op.getResult(), valueLiteral(Op.getResult()));
     return true;
