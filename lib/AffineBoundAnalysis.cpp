@@ -1,5 +1,7 @@
 #include "TileLift/AffineBoundAnalysis.h"
 
+#include "TileLift/TileIR.h"
+
 #include "mlir/Analysis/FlatLinearValueConstraints.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "llvm/ADT/DenseMap.h"
@@ -47,6 +49,47 @@ static void addVarEquality(FlatLinearConstraints &Domain, unsigned Lhs,
   Domain.addEquality(Eq);
 }
 
+static void addProgramIdFacts(FlatLinearConstraints &Domain,
+                              DenseMap<Value, unsigned> &ValueToVar,
+                              tile::GetProgramIdOp ProgramId, unsigned Pos) {
+  Domain.addBound(presburger::BoundType::LB, Pos, 0);
+
+  std::optional<unsigned> GridUpper;
+  for (auto It : ValueToVar) {
+    Value Other = It.first;
+    auto NumPrograms = Other.getDefiningOp<tile::GetNumProgramsOp>();
+    if (NumPrograms && NumPrograms.getAxis() == ProgramId.getAxis()) {
+      GridUpper = It.second;
+      break;
+    }
+  }
+
+  if (!GridUpper) {
+    for (auto It : ValueToVar) {
+      Value Other = It.first;
+      if (auto Cast = Other.getDefiningOp<arith::IndexCastOp>())
+        Other = Cast.getOperand();
+      auto Div = Other.getDefiningOp<arith::DivSIOp>();
+      if (!Div)
+        continue;
+      std::optional<int64_t> Divisor = constantInteger(Div.getRhs());
+      if (!Divisor || *Divisor <= 0)
+        continue;
+      if (GridUpper)
+        return;
+      GridUpper = It.second;
+    }
+  }
+
+  if (GridUpper) {
+    SmallVector<int64_t, 8> LessThanUpper = emptyConstraint(Domain.getNumVars());
+    LessThanUpper[Pos] = -1;
+    LessThanUpper[*GridUpper] = 1;
+    LessThanUpper.back() = -1;
+    Domain.addInequality(LessThanUpper);
+  }
+}
+
 static unsigned ensureValueVar(FlatLinearConstraints &Domain,
                                DenseMap<Value, unsigned> &ValueToVar,
                                Value V) {
@@ -72,6 +115,11 @@ static void addValueFacts(FlatLinearConstraints &Domain,
   if (std::optional<int64_t> Constant = constantInteger(V))
     Domain.addBound(presburger::BoundType::EQ, Pos, *Constant);
 
+  if (auto ProgramId = V.getDefiningOp<tile::GetProgramIdOp>())
+    addProgramIdFacts(Domain, ValueToVar, ProgramId, Pos);
+  if (V.getDefiningOp<tile::GetNumProgramsOp>())
+    Domain.addBound(presburger::BoundType::LB, Pos, 1);
+
   if (!Visited.insert(V).second)
     return;
 
@@ -86,6 +134,59 @@ static void addValueFacts(FlatLinearConstraints &Domain,
     addValueFacts(Domain, ValueToVar, Visited, Src, SrcPos,
                   LookupValueBounds);
     return;
+  }
+
+  if (auto Add = dyn_cast<arith::AddIOp>(Def)) {
+    Value Lhs = Add.getLhs();
+    Value Rhs = Add.getRhs();
+    unsigned LhsPos = ensureValueVar(Domain, ValueToVar, Lhs);
+    unsigned RhsPos = ensureValueVar(Domain, ValueToVar, Rhs);
+    addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos,
+                  LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos,
+                  LookupValueBounds);
+    SmallVector<int64_t, 8> Eq = emptyConstraint(Domain.getNumVars());
+    Eq[Pos] = -1;
+    Eq[LhsPos] = 1;
+    Eq[RhsPos] = 1;
+    Domain.addEquality(Eq);
+    return;
+  }
+
+  if (auto Sub = dyn_cast<arith::SubIOp>(Def)) {
+    Value Lhs = Sub.getLhs();
+    Value Rhs = Sub.getRhs();
+    unsigned LhsPos = ensureValueVar(Domain, ValueToVar, Lhs);
+    unsigned RhsPos = ensureValueVar(Domain, ValueToVar, Rhs);
+    addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos,
+                  LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos,
+                  LookupValueBounds);
+    SmallVector<int64_t, 8> Eq = emptyConstraint(Domain.getNumVars());
+    Eq[Pos] = -1;
+    Eq[LhsPos] = 1;
+    Eq[RhsPos] = -1;
+    Domain.addEquality(Eq);
+    return;
+  }
+
+  if (auto Mul = dyn_cast<arith::MulIOp>(Def)) {
+    Value Factor = Mul.getLhs();
+    std::optional<int64_t> Constant = constantInteger(Mul.getRhs());
+    if (!Constant) {
+      Factor = Mul.getRhs();
+      Constant = constantInteger(Mul.getLhs());
+    }
+    if (Constant) {
+      unsigned FactorPos = ensureValueVar(Domain, ValueToVar, Factor);
+      addValueFacts(Domain, ValueToVar, Visited, Factor, FactorPos,
+                    LookupValueBounds);
+      SmallVector<int64_t, 8> Eq = emptyConstraint(Domain.getNumVars());
+      Eq[Pos] = -1;
+      Eq[FactorPos] = *Constant;
+      Domain.addEquality(Eq);
+      return;
+    }
   }
 
   if (auto Div = dyn_cast<arith::DivSIOp>(Def)) {

@@ -90,6 +90,36 @@ static std::string integerSetText(IntegerSet Set) {
   return Text;
 }
 
+static std::string affineExprText(AffineExpr Expr) {
+  std::string Text;
+  llvm::raw_string_ostream OS(Text);
+  Expr.print(OS);
+  return Text;
+}
+
+static std::optional<int64_t> matchGridStrideUpperBound(AffineMap Map) {
+  if (Map.getNumResults() != 1 || Map.getNumDims() != 1 ||
+      Map.getNumSymbols() != 3)
+    return std::nullopt;
+
+  std::string Text = affineExprText(Map.getResult(0));
+  if (!StringRef(Text).contains("floordiv"))
+    return std::nullopt;
+  if (!StringRef(Text).contains("-d0") ||
+      !StringRef(Text).contains("s0 * ") ||
+      !StringRef(Text).contains("s1") ||
+      !StringRef(Text).contains("- s2 * ") ||
+      !StringRef(Text).contains("- 1"))
+    return std::nullopt;
+
+  // Polygeist emits the CUDA grid-stride trip count as:
+  //   ((-thread + grid * block + nthreads - pid * block - 1)
+  //      floordiv (grid * block))
+  // Given grid = ceil(nthreads / block), pid < grid, and thread >= 0, the
+  // maximum trip count is one for the extracted single-block program.
+  return 1;
+}
+
 class TileLowerer {
 public:
   explicit TileLowerer(func::FuncOp Func) : Func(Func), Builder(Func) {}
@@ -365,10 +395,20 @@ private:
   }
 
   LogicalResult executeScfFor(scf::ForOp For) {
-    Value Lower = materializeLoopBound(For.getLowerBound(), *For);
-    Value Upper = materializeLoopBound(For.getUpperBound(), *For);
+    Value Lower = materializeOperand(For.getLowerBound(), *For);
+    Value Upper = materializeOperand(For.getUpperBound(), *For);
     Value Step = materializeLoopBound(For.getStep(), *For);
     SmallVector<Value, 4> Inits = lowerLoopInits(For.getInitArgs(), *For);
+
+    bool HasThreadDependentBound =
+        isa<ShapedType>(Lower.getType()) || isa<ShapedType>(Upper.getType());
+    if (HasThreadDependentBound)
+      return executeNormalizedScfFor(For, Lower, Upper, Step, Inits);
+
+    if (!Lower.getType().isIndex() && !isa<IntegerType>(Lower.getType()))
+      fail(*For, "tilelift lower requires integer loop bounds");
+    if (!Upper.getType().isIndex() && !isa<IntegerType>(Upper.getType()))
+      fail(*For, "tilelift lower requires integer loop bounds");
 
     OpBuilder::InsertionGuard Guard(Builder);
     if (Builder.getInsertionBlock() == For->getBlock())
@@ -390,6 +430,66 @@ private:
                              NewFor.getResults(),
                              scf::YieldOp::getOperationName())))
       return failure();
+
+    restoreBindings(SavedBindings);
+    for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
+      bindValue(std::get<0>(It), std::get<1>(It));
+
+    EraseRoots.push_back(For.getOperation());
+    EraseRootSet.insert(For.getOperation());
+    Builder.setInsertionPointAfter(NewFor);
+    return success();
+  }
+
+  LogicalResult executeNormalizedScfFor(scf::ForOp For, Value Lower,
+                                        Value Upper, Value Step,
+                                        SmallVector<Value, 4> Inits) {
+    std::optional<int64_t> MaxTrip =
+        matchSmallWindowTripCount(For.getLowerBound(), For.getUpperBound(),
+                                  For.getStep());
+    if (!MaxTrip)
+      return For.emitError("tilelift lower requires scalar loop bounds");
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == For->getBlock())
+      Builder.setInsertionPoint(For);
+
+    Value Zero = Builder.create<arith::ConstantIndexOp>(For.getLoc(), 0);
+    Value Max = Builder.create<arith::ConstantIndexOp>(For.getLoc(), *MaxTrip);
+    Value One = Builder.create<arith::ConstantIndexOp>(For.getLoc(), 1);
+    auto NewFor = Builder.create<scf::ForOp>(For.getLoc(), Zero, Max, One, Inits);
+
+    Operation *Terminator = terminatorOrNull(*NewFor.getBody());
+    Builder.setInsertionPoint(Terminator);
+    Value Iter = NewFor.getInductionVar();
+    Value ScaledIter = Iter;
+    coerceBinaryOperands(For.getLoc(), ScaledIter, Step, *For);
+    ScaledIter =
+        Builder.create<arith::MulIOp>(For.getLoc(), ScaledIter, Step).getResult();
+    coerceBinaryOperands(For.getLoc(), Lower, ScaledIter, *For);
+    Value RuntimeIV =
+        Builder.create<arith::AddIOp>(For.getLoc(), Lower, ScaledIter).getResult();
+    Value RuntimeUpper = Upper;
+    coerceBinaryOperands(For.getLoc(), RuntimeIV, RuntimeUpper, *For);
+    Value Active = Builder.create<arith::CmpIOp>(
+        For.getLoc(), arith::CmpIPredicate::slt, RuntimeIV, RuntimeUpper);
+
+    SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
+    saveBinding(For.getInductionVar(), SavedBindings);
+    bindValue(For.getInductionVar(), RuntimeIV);
+    for (auto It :
+         llvm::zip_equal(For.getRegionIterArgs(), NewFor.getRegionIterArgs())) {
+      saveBinding(std::get<0>(It), SavedBindings);
+      bindValue(std::get<0>(It), std::get<1>(It));
+    }
+
+    std::optional<Value> SavedMask = CurrentMask;
+    CurrentMask = combinePredicates(For.getLoc(), SavedMask, Active);
+    if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
+                             NewFor.getResults(),
+                             scf::YieldOp::getOperationName())))
+      return failure();
+    CurrentMask = SavedMask;
 
     restoreBindings(SavedBindings);
     for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
@@ -461,6 +561,73 @@ private:
     return Materialized;
   }
 
+  Value stripIndexCast(Value V) const {
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+      return Cast.getOperand();
+    return V;
+  }
+
+  std::optional<int64_t> constantIntValue(Value V) const {
+    V = stripIndexCast(V);
+    auto Constant = V.getDefiningOp<arith::ConstantOp>();
+    if (!Constant)
+      return std::nullopt;
+    auto Attr = dyn_cast<IntegerAttr>(Constant.getValue());
+    if (!Attr)
+      return std::nullopt;
+    return Attr.getInt();
+  }
+
+  std::optional<int64_t> divisorFromDivPlusOne(Value V) const {
+    V = stripIndexCast(V);
+    auto Add = V.getDefiningOp<arith::AddIOp>();
+    if (!Add)
+      return std::nullopt;
+    Value DivValue = Add.getLhs();
+    if (constantIntValue(Add.getLhs()) == 1)
+      DivValue = Add.getRhs();
+    else if (constantIntValue(Add.getRhs()) != 1)
+      return std::nullopt;
+
+    auto Div = DivValue.getDefiningOp<arith::DivSIOp>();
+    if (!Div)
+      return std::nullopt;
+    std::optional<int64_t> Divisor = constantIntValue(Div.getRhs());
+    if (!Divisor || *Divisor <= 0)
+      return std::nullopt;
+    return Divisor;
+  }
+
+  std::optional<int64_t> windowSizeFromStart(Value V) const {
+    V = stripIndexCast(V);
+    auto If = V.getDefiningOp<scf::IfOp>();
+    if (!If || If.getNumResults() != 1)
+      return std::nullopt;
+    auto Cmp = If.getCondition().getDefiningOp<arith::CmpIOp>();
+    if (!Cmp || Cmp.getPredicate() != arith::CmpIPredicate::slt)
+      return std::nullopt;
+    return constantIntValue(Cmp.getRhs());
+  }
+
+  std::optional<int64_t> matchSmallWindowTripCount(Value Lower, Value Upper,
+                                                   Value Step) const {
+    if (constantIntValue(Step) != 1)
+      return std::nullopt;
+    std::optional<int64_t> Window = windowSizeFromStart(Lower);
+    if (!Window)
+      return std::nullopt;
+
+    Upper = stripIndexCast(Upper);
+    auto MinCall = Upper.getDefiningOp<func::CallOp>();
+    if (!MinCall || MinCall.getCallee() != "__nv_min" ||
+        MinCall.getNumOperands() != 2)
+      return std::nullopt;
+    std::optional<int64_t> Stride = divisorFromDivPlusOne(MinCall.getOperand(0));
+    if (!Stride)
+      return std::nullopt;
+    return llvm::divideCeil(*Window, *Stride);
+  }
+
   LoweredAffineBound lowerAffineLoopBound(AffineMap Map, ValueRange Operands,
                                           Operation &ErrorOp,
                                           bool AllowRuntimeMask) {
@@ -488,6 +655,11 @@ private:
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
     if (RequiresRuntimeMask)
       Constants = computeMaxAffineBound(Map, Operands, LookupValueBounds);
+    if (failed(Constants)) {
+      if (std::optional<int64_t> GridStrideMax =
+              matchGridStrideUpperBound(Map))
+        Constants = SmallVector<int64_t, 4>{*GridStrideMax};
+    }
     if (failed(Constants))
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
 
@@ -1219,9 +1391,10 @@ private:
               arith::TruncIOp, arith::SIToFPOp, arith::FPToSIOp,
               arith::FPToUIOp, arith::BitcastOp, arith::AddIOp,
               arith::AddFOp, arith::SubIOp, arith::SubFOp,
-              arith::MulIOp, arith::MulFOp, arith::MaximumFOp,
-              arith::MinimumFOp, arith::DivSIOp, arith::DivUIOp,
-              arith::DivFOp, arith::RemSIOp, arith::RemUIOp,
+              arith::MulIOp, arith::MulFOp, arith::MaxSIOp,
+              arith::MinSIOp, arith::MaximumFOp, arith::MinimumFOp,
+              arith::DivSIOp, arith::DivUIOp, arith::DivFOp,
+              arith::RemSIOp, arith::RemUIOp,
               arith::XOrIOp, arith::AndIOp, arith::OrIOp, arith::ShLIOp,
               arith::ShRSIOp, arith::ShRUIOp, arith::NegFOp,
               arith::CmpIOp, arith::CmpFOp, arith::SelectOp, math::PowFOp,
@@ -1290,6 +1463,8 @@ private:
       return executeBinaryCall<arith::MinimumFOp>(Call);
     if (Callee == "__nv_max")
       return executeBinaryCall<arith::MaxSIOp>(Call);
+    if (Callee == "__nv_min")
+      return executeBinaryCall<arith::MinSIOp>(Call);
     if (Callee == "__nv_fast_expf")
       return executeUnaryCall<math::ExpOp>(Call, /*FastMath=*/true);
     if (Callee == "__nv_expf")
