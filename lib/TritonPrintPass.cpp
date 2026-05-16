@@ -794,102 +794,106 @@ private:
     return true;
   }
 
+  bool printIndentedOperation(Operation &Op, StringRef Indent) {
+    if (printScalarOperation(Op, Indent, /*Host=*/false))
+      return true;
+    if (auto ProgramId = dyn_cast<tile::GetProgramIdOp>(Op)) {
+      printTileGetProgramIdIndented(ProgramId, Indent);
+      return true;
+    }
+    if (auto NumPrograms = dyn_cast<tile::GetNumProgramsOp>(Op)) {
+      printTileGetNumProgramsIndented(NumPrograms, Indent);
+      return true;
+    }
+    if (auto MakePtr = dyn_cast<tile::MakePtrOp>(Op)) {
+      printTileMakePtr(MakePtr);
+      return true;
+    }
+    if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
+      printTileMakeRangeIndented(MakeRange, Indent);
+      return true;
+    }
+    if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
+      printTileAddPtrIndented(AddPtr, Indent);
+      return true;
+    }
+    if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
+      printTileMaskIndented(Mask, Indent);
+      return true;
+    }
+    if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
+      printTileSplatIndented(Splat, Indent);
+      return true;
+    }
+    if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
+      printTileExpandDimsIndented(ExpandDims, Indent);
+      return true;
+    }
+    if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
+      printTileBroadcastIndented(Broadcast, Indent);
+      return true;
+    }
+    if (auto Reshape = dyn_cast<tile::ReshapeOp>(Op)) {
+      printTileReshapeIndented(Reshape, Indent);
+      return true;
+    }
+    if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
+      printTileTransIndented(Trans, Indent);
+      return true;
+    }
+    if (auto Join = dyn_cast<tile::JoinOp>(Op)) {
+      printTileJoinIndented(Join, Indent);
+      return true;
+    }
+    if (auto Split = dyn_cast<tile::SplitOp>(Op)) {
+      printTileSplitIndented(Split, Indent);
+      return true;
+    }
+    if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
+      printTileLoadIndented(Load, Indent);
+      return true;
+    }
+    if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
+      printTileStoreIndented(Store, Indent);
+      return true;
+    }
+    if (auto Atomic = dyn_cast<tile::AtomicRMWOp>(Op)) {
+      printTileAtomicRMWIndented(Atomic, Indent);
+      return true;
+    }
+    if (auto Cast = dyn_cast<tile::CastOp>(Op)) {
+      printTileCastIndented(Cast, Indent);
+      return true;
+    }
+    if (auto Select = dyn_cast<tile::SelectOp>(Op)) {
+      printTileSelectIndented(Select, Indent);
+      return true;
+    }
+    if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
+      printTileDotIndented(Dot, Indent);
+      return true;
+    }
+    if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
+      printTileReduceIndented(Reduce, Indent);
+      return true;
+    }
+    if (auto For = dyn_cast<affine::AffineForOp>(Op)) {
+      printAffineForIndented(For, Indent);
+      return true;
+    }
+    if (auto For = dyn_cast<scf::ForOp>(Op)) {
+      printScfForIndented(For, Indent);
+      return true;
+    }
+    if (auto While = dyn_cast<scf::WhileOp>(Op))
+      return printScfWhile(While, Indent);
+    return false;
+  }
+
   void printBlockBody(func::FuncOp BlockFunc) {
     for (Operation &Op : BlockFunc.getBody().front().without_terminator()) {
-      if (printScalarOperation(Op, "    ", /*Host=*/false))
+      if (printIndentedOperation(Op, "    "))
         continue;
-      if (auto ProgramId = dyn_cast<tile::GetProgramIdOp>(Op)) {
-        printTileGetProgramId(ProgramId);
-        continue;
-      }
-      if (auto NumPrograms = dyn_cast<tile::GetNumProgramsOp>(Op)) {
-        printTileGetNumPrograms(NumPrograms);
-        continue;
-      }
-      if (auto MakePtr = dyn_cast<tile::MakePtrOp>(Op)) {
-        printTileMakePtr(MakePtr);
-        continue;
-      }
-      if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
-        printTileMakeRange(MakeRange);
-        continue;
-      }
-      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
-        printTileAddPtr(AddPtr);
-        continue;
-      }
-      if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
-        printTileMask(Mask);
-        continue;
-      }
-      if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
-        printTileSplat(Splat);
-        continue;
-      }
-      if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
-        printTileExpandDims(ExpandDims);
-        continue;
-      }
-      if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
-        printTileBroadcast(Broadcast);
-        continue;
-      }
-      if (auto Reshape = dyn_cast<tile::ReshapeOp>(Op)) {
-        printTileReshape(Reshape);
-        continue;
-      }
-      if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
-        printTileTrans(Trans);
-        continue;
-      }
-      if (auto Join = dyn_cast<tile::JoinOp>(Op)) {
-        printTileJoin(Join);
-        continue;
-      }
-      if (auto Split = dyn_cast<tile::SplitOp>(Op)) {
-        printTileSplit(Split);
-        continue;
-      }
-      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
-        printTileLoad(Load);
-        continue;
-      }
-      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
-        printTileStore(Store);
-        continue;
-      }
-      if (auto Atomic = dyn_cast<tile::AtomicRMWOp>(Op)) {
-        printTileAtomicRMW(Atomic);
-        continue;
-      }
-      if (auto Cast = dyn_cast<tile::CastOp>(Op)) {
-        printTileCast(Cast);
-        continue;
-      }
-      if (auto Select = dyn_cast<tile::SelectOp>(Op)) {
-        printTileSelect(Select);
-        continue;
-      }
-      if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
-        printTileDot(Dot);
-        continue;
-      }
-      if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
-        printTileReduce(Reduce);
-        continue;
-      }
-      if (auto For = dyn_cast<affine::AffineForOp>(Op)) {
-        printAffineFor(For);
-        continue;
-      }
-      if (auto For = dyn_cast<scf::ForOp>(Op)) {
-        printScfFor(For);
-        continue;
-      }
-      if (auto While = dyn_cast<scf::WhileOp>(Op)) {
-        if (printScfWhile(While, "    "))
-          continue;
-      }
       if (Op.hasTrait<OpTrait::IsTerminator>())
         continue;
       OS << "    # unsupported block op: ";
@@ -899,16 +903,26 @@ private:
   }
 
   void printTileGetProgramId(tile::GetProgramIdOp Op) {
+    printTileGetProgramIdIndented(Op, "    ");
+  }
+
+  void printTileGetProgramIdIndented(tile::GetProgramIdOp Op,
+                                     StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << "    " << Result << " = tl.program_id(" << axisNumber(Op.getAxis())
+    OS << Indent << Result << " = tl.program_id(" << axisNumber(Op.getAxis())
        << ")\n";
   }
 
   void printTileGetNumPrograms(tile::GetNumProgramsOp Op) {
+    printTileGetNumProgramsIndented(Op, "    ");
+  }
+
+  void printTileGetNumProgramsIndented(tile::GetNumProgramsOp Op,
+                                       StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << "    " << Result << " = tl.num_programs(" << axisNumber(Op.getAxis())
+    OS << Indent << Result << " = tl.num_programs(" << axisNumber(Op.getAxis())
        << ")\n";
   }
 
@@ -1004,9 +1018,13 @@ private:
   }
 
   void printTileReshape(tile::ReshapeOp Op) {
+    printTileReshapeIndented(Op, "    ");
+  }
+
+  void printTileReshapeIndented(tile::ReshapeOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << "    " << Result << " = tl.reshape(" << name(Op.getSrc()) << ", "
+    OS << Indent << Result << " = tl.reshape(" << name(Op.getSrc()) << ", "
        << tritonShape(Op.getType()) << ")\n";
   }
 
@@ -1021,18 +1039,26 @@ private:
   }
 
   void printTileJoin(tile::JoinOp Op) {
+    printTileJoinIndented(Op, "    ");
+  }
+
+  void printTileJoinIndented(tile::JoinOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << "    " << Result << " = tl.join(" << name(Op.getLhs()) << ", "
+    OS << Indent << Result << " = tl.join(" << name(Op.getLhs()) << ", "
        << name(Op.getRhs()) << ")\n";
   }
 
   void printTileSplit(tile::SplitOp Op) {
+    printTileSplitIndented(Op, "    ");
+  }
+
+  void printTileSplitIndented(tile::SplitOp Op, StringRef Indent) {
     std::string Lhs = freshValue();
     std::string Rhs = freshValue();
     bind(Op.getOutLhs(), Lhs);
     bind(Op.getOutRhs(), Rhs);
-    OS << "    " << Lhs << ", " << Rhs << " = tl.split(" << name(Op.getSrc())
+    OS << Indent << Lhs << ", " << Rhs << " = tl.split(" << name(Op.getSrc())
        << ")\n";
   }
 
@@ -1060,6 +1086,10 @@ private:
   }
 
   void printTileAtomicRMW(tile::AtomicRMWOp Op) {
+    printTileAtomicRMWIndented(Op, "    ");
+  }
+
+  void printTileAtomicRMWIndented(tile::AtomicRMWOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
     StringRef Intrinsic =
@@ -1067,7 +1097,7 @@ private:
                 Op.getAtomicRmwOp() == tile::RMWOp::ADD
             ? "tl.atomic_add"
             : "tl.atomic_add";
-    OS << "    " << Result << " = " << Intrinsic << "(" << name(Op.getPtr())
+    OS << Indent << Result << " = " << Intrinsic << "(" << name(Op.getPtr())
        << ", " << name(Op.getValue());
     if (Op.getMask())
       OS << ", sem=\"relaxed\", mask=" << name(Op.getMask());
@@ -1077,16 +1107,24 @@ private:
   }
 
   void printTileCast(tile::CastOp Op) {
+    printTileCastIndented(Op, "    ");
+  }
+
+  void printTileCastIndented(tile::CastOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << "    " << Result << " = " << name(Op.getSrc()) << ".to("
+    OS << Indent << Result << " = " << name(Op.getSrc()) << ".to("
        << tritonType(Op.getType()) << ")\n";
   }
 
   void printTileSelect(tile::SelectOp Op) {
+    printTileSelectIndented(Op, "    ");
+  }
+
+  void printTileSelectIndented(tile::SelectOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << "    " << Result << " = tl.where(" << name(Op.getCond()) << ", "
+    OS << Indent << Result << " = tl.where(" << name(Op.getCond()) << ", "
        << name(Op.getTrueValue()) << ", " << name(Op.getFalseValue()) << ")\n";
   }
 
@@ -1227,6 +1265,14 @@ private:
 
   void printScfFor(scf::ForOp For) { printScfForIndented(For, "    "); }
 
+  std::string initLoopCarriedScalar(Value Init, BlockArgument Arg,
+                                    StringRef Indent) {
+    std::string IterName = freshValue();
+    OS << Indent << IterName << " = " << name(Init) << "\n";
+    bind(Arg, IterName);
+    return IterName;
+  }
+
   void printAffineForIndented(affine::AffineForOp For, StringRef Indent) {
     std::string IV = freshValue();
     bind(For.getInductionVar(), IV);
@@ -1245,11 +1291,8 @@ private:
       unsigned Index = Arg.getArgNumber();
       if (Index == 0 || Index - 1 >= For.getInits().size())
         continue;
-      std::string IterName = freshValue();
-      OS << Indent << IterName << " = " << name(For.getInits()[Index - 1])
-         << "\n";
-      bind(Arg, IterName);
-      IterNames.push_back(IterName);
+      IterNames.push_back(
+          initLoopCarriedScalar(For.getInits()[Index - 1], Arg, Indent));
     }
 
     OS << Indent << "for " << IV << " in range(" << Lower << ", " << Upper;
@@ -1259,60 +1302,8 @@ private:
     std::string BodyIndent = (Indent + "    ").str();
 
     for (Operation &Op : For.getBody()->without_terminator()) {
-      if (printScalarOperation(Op, BodyIndent, /*Host=*/false))
+      if (printIndentedOperation(Op, BodyIndent))
         continue;
-      if (auto NestedFor = dyn_cast<affine::AffineForOp>(Op)) {
-        printAffineForIndented(NestedFor, BodyIndent);
-        continue;
-      }
-      if (auto NestedFor = dyn_cast<scf::ForOp>(Op)) {
-        printScfForIndented(NestedFor, BodyIndent);
-        continue;
-      }
-      if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
-        printTileMakeRangeIndented(MakeRange, BodyIndent);
-        continue;
-      }
-      if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
-        printTileMaskIndented(Mask, BodyIndent);
-        continue;
-      }
-      if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
-        printTileSplatIndented(Splat, BodyIndent);
-        continue;
-      }
-      if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
-        printTileExpandDimsIndented(ExpandDims, BodyIndent);
-        continue;
-      }
-      if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
-        printTileBroadcastIndented(Broadcast, BodyIndent);
-        continue;
-      }
-      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
-        printTileAddPtrIndented(AddPtr, BodyIndent);
-        continue;
-      }
-      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
-        printTileLoadIndented(Load, BodyIndent);
-        continue;
-      }
-      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
-        printTileStoreIndented(Store, BodyIndent);
-        continue;
-      }
-      if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
-        printTileTransIndented(Trans, BodyIndent);
-        continue;
-      }
-      if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
-        printTileDotIndented(Dot, BodyIndent);
-        continue;
-      }
-      if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
-        printTileReduceIndented(Reduce, BodyIndent);
-        continue;
-      }
       OS << BodyIndent << "# unsupported for op: ";
       Op.print(OS, OpPrintingFlags().skipRegions());
       OS << "\n";
@@ -1342,11 +1333,9 @@ private:
 
     SmallVector<std::string, 4> IterNames;
     for (auto It : llvm::enumerate(For.getRegionIterArgs())) {
-      std::string IterName = freshValue();
-      OS << Indent << IterName << " = " << name(For.getInitArgs()[It.index()])
-         << "\n";
-      bind(It.value(), IterName);
-      IterNames.push_back(IterName);
+      IterNames.push_back(
+          initLoopCarriedScalar(For.getInitArgs()[It.index()], It.value(),
+                                Indent));
     }
 
     OS << Indent << "for " << IV << " in range("
@@ -1356,72 +1345,7 @@ private:
     bool PrintedBody = false;
 
     for (Operation &Op : For.getBody()->without_terminator()) {
-      if (printScalarOperation(Op, BodyIndent, /*Host=*/false)) {
-        PrintedBody = true;
-        continue;
-      }
-      if (auto NestedFor = dyn_cast<affine::AffineForOp>(Op)) {
-        printAffineForIndented(NestedFor, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto NestedFor = dyn_cast<scf::ForOp>(Op)) {
-        printScfForIndented(NestedFor, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
-        printTileMakeRangeIndented(MakeRange, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
-        printTileMaskIndented(Mask, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
-        printTileSplatIndented(Splat, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
-        printTileExpandDimsIndented(ExpandDims, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
-        printTileBroadcastIndented(Broadcast, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
-        printTileAddPtrIndented(AddPtr, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
-        printTileLoadIndented(Load, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
-        printTileStoreIndented(Store, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
-        printTileTransIndented(Trans, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
-        printTileDotIndented(Dot, BodyIndent);
-        PrintedBody = true;
-        continue;
-      }
-      if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
-        printTileReduceIndented(Reduce, BodyIndent);
+      if (printIndentedOperation(Op, BodyIndent)) {
         PrintedBody = true;
         continue;
       }
@@ -1454,59 +1378,7 @@ private:
   }
 
   bool printWhileBodyOperation(Operation &Op, StringRef Indent) {
-    if (printScalarOperation(Op, Indent, /*Host=*/false))
-      return true;
-    if (auto For = dyn_cast<scf::ForOp>(Op)) {
-      printScfForIndented(For, Indent);
-      return true;
-    }
-    if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
-      printTileMakeRangeIndented(MakeRange, Indent);
-      return true;
-    }
-    if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
-      printTileMaskIndented(Mask, Indent);
-      return true;
-    }
-    if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
-      printTileSplatIndented(Splat, Indent);
-      return true;
-    }
-    if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
-      printTileExpandDimsIndented(ExpandDims, Indent);
-      return true;
-    }
-    if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
-      printTileBroadcastIndented(Broadcast, Indent);
-      return true;
-    }
-    if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
-      printTileAddPtrIndented(AddPtr, Indent);
-      return true;
-    }
-    if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
-      printTileLoadIndented(Load, Indent);
-      return true;
-    }
-    if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
-      printTileStoreIndented(Store, Indent);
-      return true;
-    }
-    if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
-      printTileTransIndented(Trans, Indent);
-      return true;
-    }
-    if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
-      printTileDotIndented(Dot, Indent);
-      return true;
-    }
-    if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
-      printTileReduceIndented(Reduce, Indent);
-      return true;
-    }
-    if (auto While = dyn_cast<scf::WhileOp>(Op))
-      return printScfWhile(While, Indent);
-    return false;
+    return printIndentedOperation(Op, Indent);
   }
 
   bool printWhileBefore(scf::WhileOp While, StringRef Indent) {
@@ -1539,10 +1411,10 @@ private:
     SmallVector<std::string, 8> LoopVars;
     LoopVars.reserve(While.getInits().size());
     for (auto It : llvm::enumerate(While.getInits())) {
-      std::string LoopVar = freshValue();
+      std::string LoopVar =
+          initLoopCarriedScalar(It.value(), Before.getArgument(It.index()),
+                                Indent);
       LoopVars.push_back(LoopVar);
-      bind(Before.getArgument(It.index()), LoopVar);
-      OS << Indent << LoopVar << " = " << name(It.value()) << "\n";
     }
 
     if (!printWhileBefore(While, Indent))
