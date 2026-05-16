@@ -38,12 +38,12 @@ static tile::MakePtrOp localMakePtrBase(Value Ptr) {
 
   if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
     auto Base = AddPtr.getPtr().getDefiningOp<tile::MakePtrOp>();
-    if (Base && !Base->hasAttr("tile.source_arg"))
+    if (Base && Base->hasAttr("tile.alloca"))
       return Base;
   }
 
   if (auto Base = Ptr.getDefiningOp<tile::MakePtrOp>())
-    if (!Base->hasAttr("tile.source_arg"))
+    if (Base->hasAttr("tile.alloca"))
       return Base;
 
   return {};
@@ -436,10 +436,6 @@ private:
       if (failed(StoreAccess))
         continue;
       bool SameAddress = Analysis.sameAddress(*StoreAccess, LoadAccess);
-      if (SameAddress && Store.getMask() &&
-          Store.getValue().getType() == Load.getResult().getType() &&
-          isUniformTensorValue(Store.getValue()))
-        return Store.getValue();
       if (Store.getMask())
         continue;
       if (SameAddress)
@@ -478,7 +474,7 @@ private:
       if (!Splat->getBlock())
         continue;
       auto Load = Splat.getSrc().getDefiningOp<tile::LoadOp>();
-      if (!Load || !Load->getBlock() || Load.getOther())
+      if (!Load || !Load->getBlock() || Load.getOther() || Load.getMask())
         continue;
 
       FailureOr<TileAccess> LoadAccess = Analysis.getAccess(Load.getPtr());
@@ -487,6 +483,8 @@ private:
 
       for (tile::StoreOp Store : llvm::reverse(Stores)) {
         if (!Store->getBlock())
+          continue;
+        if (Store.getMask())
           continue;
         if (!Store->isBeforeInBlock(Load.getOperation()))
           continue;
