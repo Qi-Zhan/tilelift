@@ -70,6 +70,7 @@ add_mlir_library(TileLiftIR
   lib/LiftReductionsPass.cpp
   lib/LowerToTileIRPass.cpp
   lib/Mem2RegPass.cpp
+  lib/ConvToDotPass.cpp
   lib/RecognizeDotPass.cpp
   lib/RecognizeLoopReductionsPass.cpp
   lib/SLPVectorizePass.cpp

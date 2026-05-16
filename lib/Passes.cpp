@@ -23,6 +23,7 @@ void registerTileLiftPasses() {
   registerPass([] { return createTileLiftLiftReductionsPass(); });
   registerPass([] { return createTileLiftLowerToTileIRPass(); });
   registerPass([] { return createTileLiftMem2RegPass(); });
+  registerPass([] { return createTileLiftConvToDotPass(); });
   registerPass([] { return createTileLiftRecognizeDotPass(); });
   registerPass([] { return createTileLiftRecognizeLoopReductionsPass(); });
   registerPass([] { return createTileLiftSLPVectorizePass(); });
@@ -43,6 +44,11 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createTileLiftMem2RegPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
+  // tilelift-conv-to-dot is registered for targeted experiments, but it should
+  // not run in the default block-level lifting pipeline yet.
+  // PM.addPass(createTileLiftConvToDotPass());
+  // PM.addPass(createCanonicalizerPass());
+  // PM.addPass(createCSEPass());
   PM.addPass(createTileLiftRecognizeDotPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
