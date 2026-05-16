@@ -15,13 +15,14 @@ DEFAULT_PIPELINE = "builtin.module(tilelift-pipeline)"
 @dataclass(frozen=True)
 class Impl:
     case_dir: Path
+    output_dir: Path
     case_name: str
     name: str
     mlir: Path
     lifted_mlir: Path
 
     def backend_python(self, backend: str) -> Path:
-        return self.case_dir / f"{self.name}.{backend}.py"
+        return self.output_dir / f"{self.name}.{backend}.py"
 
 
 def repo_root() -> Path:
@@ -39,10 +40,19 @@ def discover_cases(path: Path) -> list[Path]:
 
 
 def discover_impls(path: Path, only_impl: str | None) -> list[Impl]:
+    return discover_impls_with_output(path, only_impl)
+
+
+def discover_impls_with_output(
+    path: Path, only_impl: str | None, output_root: Path | None = None
+) -> list[Impl]:
     impls: list[Impl] = []
     for case_dir in discover_cases(path):
         data = json.loads((case_dir / "case.json").read_text())
         case_name = data["case"]["name"]
+        output_dir = (
+            output_root / case_dir.relative_to(path) if output_root else case_dir
+        )
         for impl in data["implementations"]:
             name = impl["name"]
             if only_impl is not None and name != only_impl:
@@ -50,10 +60,11 @@ def discover_impls(path: Path, only_impl: str | None) -> list[Impl]:
             impls.append(
                 Impl(
                     case_dir=case_dir,
+                    output_dir=output_dir,
                     case_name=case_name,
                     name=name,
                     mlir=case_dir / f"{name}.mlir",
-                    lifted_mlir=case_dir / f"{name}.lift.mlir",
+                    lifted_mlir=output_dir / f"{name}.lift.mlir",
                 )
             )
     return impls
@@ -79,6 +90,7 @@ def lower_to_tile_ir(opt: Path, impl: Impl, pipeline: str) -> dict:
         "-o",
         str(impl.lifted_mlir),
     ]
+    impl.output_dir.mkdir(parents=True, exist_ok=True)
     result = run(cmd)
     if result.returncode != 0:
         return {
