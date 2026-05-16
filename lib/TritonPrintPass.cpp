@@ -1229,21 +1229,23 @@ private:
     else if (For.getUpperBoundOperands().size() == 1)
       Upper = name(For.getUpperBoundOperands().front());
 
-    OS << Indent << "for " << IV << " in range(" << Lower << ", " << Upper;
-    if (For.getStep() != 1)
-      OS << ", " << For.getStep();
-    OS << "):\n";
-    std::string BodyIndent = (Indent + "    ").str();
-
     SmallVector<std::string, 4> IterNames;
     for (BlockArgument Arg : For.getRegionIterArgs()) {
       unsigned Index = Arg.getArgNumber();
       if (Index == 0 || Index - 1 >= For.getInits().size())
         continue;
-      std::string IterName = name(For.getInits()[Index - 1]);
+      std::string IterName = freshValue();
+      OS << Indent << IterName << " = " << name(For.getInits()[Index - 1])
+         << "\n";
       bind(Arg, IterName);
       IterNames.push_back(IterName);
     }
+
+    OS << Indent << "for " << IV << " in range(" << Lower << ", " << Upper;
+    if (For.getStep() != 1)
+      OS << ", " << For.getStep();
+    OS << "):\n";
+    std::string BodyIndent = (Indent + "    ").str();
 
     for (Operation &Op : For.getBody()->without_terminator()) {
       if (printScalarOperation(Op, BodyIndent, /*Host=*/false))
