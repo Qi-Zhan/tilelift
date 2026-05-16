@@ -21,6 +21,7 @@ std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
 std::unique_ptr<mlir::Pass> createTileLiftMem2RegPass();
 std::unique_ptr<mlir::Pass> createTileLiftRecognizeDotPass();
+std::unique_ptr<mlir::Pass> createTileLiftRecognizeLoopReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftSLPVectorizePass();
 std::unique_ptr<mlir::Pass> createTileLangPrintPass(llvm::raw_ostream &OS);
 std::unique_ptr<mlir::Pass> createTritonPrintPass(llvm::raw_ostream &OS);
