@@ -7,6 +7,7 @@
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
+#include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Dominance.h"
 #include "mlir/IR/IRMapping.h"
@@ -359,6 +360,10 @@ private:
         promoteAffineFor(For, Values);
         continue;
       }
+      if (auto For = dyn_cast<scf::ForOp>(Op)) {
+        promoteScfFor(For, Values);
+        continue;
+      }
       if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
         promoteStore(Store, Values);
         continue;
@@ -377,8 +382,20 @@ private:
     if (failed(Access) || !Analysis.isLocal(*Access))
       return;
 
+    auto It = Values.find(Store.getPtr());
     if (Store.getMask()) {
-      Values.erase(Store.getPtr());
+      if (It == Values.end() ||
+          It->second.getType() != Store.getValue().getType()) {
+        Values.erase(Store.getPtr());
+        Stores.push_back(Store);
+        return;
+      }
+      OpBuilder Builder(Store);
+      Values[Store.getPtr()] =
+          Builder
+              .create<arith::SelectOp>(Store.getLoc(), Store.getMask(),
+                                       Store.getValue(), It->second)
+              .getResult();
       Stores.push_back(Store);
       return;
     }
@@ -396,11 +413,8 @@ private:
       Values.erase(Load.getPtr());
       return;
     }
-    if (Load.getMask())
-      Values.erase(Load.getPtr());
-
     auto It = Values.find(Load.getPtr());
-    if (!Load.getMask() && It != Values.end() &&
+    if (It != Values.end() &&
         It->second.getType() == Load.getResult().getType()) {
       Load.getResult().replaceAllUsesWith(It->second);
       markErase(Load.getOperation());
@@ -507,7 +521,8 @@ private:
     }
   }
 
-  void promoteAffineFor(affine::AffineForOp For, ValueMap &Values) {
+  template <typename LoopOp>
+  void promoteLoopWithState(LoopOp For, ValueMap &Values) {
     llvm::SetVector<Value> TouchedPointers;
     collectPromotablePointerUses(For.getOperation(), TouchedPointers);
     SmallVector<Value, 8> StoredPointers;
@@ -515,19 +530,14 @@ private:
 
     SmallVector<Value, 4> CarriedPointers;
     SmallVector<Value, 4> InitValues;
-    SmallVector<Value, 4> LoopYieldValues;
     for (Value Ptr : TouchedPointers) {
       auto It = Values.find(Ptr);
       if (It == Values.end())
         continue;
       if (!llvm::is_contained(StoredPointers, Ptr))
         continue;
-      Value LoopYield = findLastStoreValueForPointer(For.getOperation(), Ptr);
-      if (!LoopYield || LoopYield.getType() != It->second.getType())
-        continue;
       CarriedPointers.push_back(Ptr);
       InitValues.push_back(It->second);
-      LoopYieldValues.push_back(LoopYield);
     }
 
     if (CarriedPointers.empty()) {
@@ -549,8 +559,8 @@ private:
     FailureOr<LoopLikeOpInterface> NewLoop = For.replaceWithAdditionalYields(
         Rewriter, InitValues,
         /*replaceInitOperandUsesInLoop=*/false,
-        [&](OpBuilder &, Location, ArrayRef<BlockArgument>) {
-          return LoopYieldValues;
+        [&](OpBuilder &, Location, ArrayRef<BlockArgument> NewIterArgs) {
+          return SmallVector<Value>(NewIterArgs.begin(), NewIterArgs.end());
         });
 
     if (failed(NewLoop)) {
@@ -559,7 +569,7 @@ private:
       return;
     }
 
-    auto NewFor = cast<affine::AffineForOp>((*NewLoop).getOperation());
+    auto NewFor = cast<LoopOp>((*NewLoop).getOperation());
     ValueMap InnerValues = Values;
     for (Value Ptr : StoredPointers) {
       if (!llvm::is_contained(CarriedPointers, Ptr))
@@ -573,12 +583,30 @@ private:
 
     promoteRegion(NewFor.getRegion(), InnerValues);
 
+    Operation *Terminator = NewFor.getBody()->getTerminator();
+    unsigned FirstNewYield =
+        Terminator->getNumOperands() - CarriedPointers.size();
+    for (auto It : llvm::enumerate(CarriedPointers)) {
+      Value Yield = InnerValues.lookup(It.value());
+      if (!Yield || Yield.getType() != InitValues[It.index()].getType())
+        Yield = NewIterArgs[It.index()];
+      Terminator->setOperand(FirstNewYield + It.index(), Yield);
+    }
+
     for (auto It : llvm::enumerate(CarriedPointers))
       Values[It.value()] = NewFor.getResult(OldResultCount + It.index());
     for (Value Ptr : StoredPointers) {
       if (!llvm::is_contained(CarriedPointers, Ptr))
         Values.erase(Ptr);
     }
+  }
+
+  void promoteAffineFor(affine::AffineForOp For, ValueMap &Values) {
+    promoteLoopWithState(For, Values);
+  }
+
+  void promoteScfFor(scf::ForOp For, ValueMap &Values) {
+    promoteLoopWithState(For, Values);
   }
 
   void collectPromotablePointerUses(Operation *Scope,
@@ -880,7 +908,7 @@ public:
 
   void getDependentDialects(DialectRegistry &Registry) const override {
     Registry.insert<affine::AffineDialect, func::FuncDialect,
-                    tile::TileDialect>();
+                    scf::SCFDialect, tile::TileDialect>();
   }
 
   void runOnOperation() final {

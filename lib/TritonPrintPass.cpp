@@ -882,6 +882,10 @@ private:
         printAffineFor(For);
         continue;
       }
+      if (auto For = dyn_cast<scf::ForOp>(Op)) {
+        printScfFor(For);
+        continue;
+      }
       if (auto While = dyn_cast<scf::WhileOp>(Op)) {
         if (printScfWhile(While, "    "))
           continue;
@@ -1221,6 +1225,8 @@ private:
     printAffineForIndented(For, "    ");
   }
 
+  void printScfFor(scf::ForOp For) { printScfForIndented(For, "    "); }
+
   void printAffineForIndented(affine::AffineForOp For, StringRef Indent) {
     std::string IV = freshValue();
     bind(For.getInductionVar(), IV);
@@ -1257,6 +1263,10 @@ private:
         continue;
       if (auto NestedFor = dyn_cast<affine::AffineForOp>(Op)) {
         printAffineForIndented(NestedFor, BodyIndent);
+        continue;
+      }
+      if (auto NestedFor = dyn_cast<scf::ForOp>(Op)) {
+        printScfForIndented(NestedFor, BodyIndent);
         continue;
       }
       if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
@@ -1326,9 +1336,130 @@ private:
     }
   }
 
+  void printScfForIndented(scf::ForOp For, StringRef Indent) {
+    std::string IV = freshValue();
+    bind(For.getInductionVar(), IV);
+
+    SmallVector<std::string, 4> IterNames;
+    for (auto It : llvm::enumerate(For.getRegionIterArgs())) {
+      std::string IterName = freshValue();
+      OS << Indent << IterName << " = " << name(For.getInitArgs()[It.index()])
+         << "\n";
+      bind(It.value(), IterName);
+      IterNames.push_back(IterName);
+    }
+
+    OS << Indent << "for " << IV << " in range("
+       << name(For.getLowerBound()) << ", " << name(For.getUpperBound())
+       << ", " << name(For.getStep()) << "):\n";
+    std::string BodyIndent = (Indent + "    ").str();
+    bool PrintedBody = false;
+
+    for (Operation &Op : For.getBody()->without_terminator()) {
+      if (printScalarOperation(Op, BodyIndent, /*Host=*/false)) {
+        PrintedBody = true;
+        continue;
+      }
+      if (auto NestedFor = dyn_cast<affine::AffineForOp>(Op)) {
+        printAffineForIndented(NestedFor, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto NestedFor = dyn_cast<scf::ForOp>(Op)) {
+        printScfForIndented(NestedFor, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
+        printTileMakeRangeIndented(MakeRange, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
+        printTileMaskIndented(Mask, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
+        printTileSplatIndented(Splat, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op)) {
+        printTileExpandDimsIndented(ExpandDims, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Broadcast = dyn_cast<tile::BroadcastOp>(Op)) {
+        printTileBroadcastIndented(Broadcast, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op)) {
+        printTileAddPtrIndented(AddPtr, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
+        printTileLoadIndented(Load, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
+        printTileStoreIndented(Store, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Trans = dyn_cast<tile::TransOp>(Op)) {
+        printTileTransIndented(Trans, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Dot = dyn_cast<tile::DotOp>(Op)) {
+        printTileDotIndented(Dot, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      if (auto Reduce = dyn_cast<tile::ReduceOp>(Op)) {
+        printTileReduceIndented(Reduce, BodyIndent);
+        PrintedBody = true;
+        continue;
+      }
+      OS << BodyIndent << "# unsupported for op: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+      PrintedBody = true;
+    }
+
+    auto Yield = dyn_cast<scf::YieldOp>(For.getBody()->getTerminator());
+    if (Yield && !IterNames.empty()) {
+      OS << BodyIndent << llvm::join(IterNames, ", ") << " = ";
+      for (auto It : llvm::enumerate(Yield.getOperands())) {
+        if (It.index() != 0)
+          OS << ", ";
+        OS << name(It.value());
+      }
+      OS << "\n";
+      PrintedBody = true;
+    }
+
+    if (!PrintedBody)
+      OS << BodyIndent << "pass\n";
+
+    for (auto It : llvm::enumerate(For.getResults())) {
+      if (It.index() >= IterNames.size())
+        break;
+      bind(It.value(), IterNames[It.index()]);
+    }
+  }
+
   bool printWhileBodyOperation(Operation &Op, StringRef Indent) {
     if (printScalarOperation(Op, Indent, /*Host=*/false))
       return true;
+    if (auto For = dyn_cast<scf::ForOp>(Op)) {
+      printScfForIndented(For, Indent);
+      return true;
+    }
     if (auto MakeRange = dyn_cast<tile::MakeRangeOp>(Op)) {
       printTileMakeRangeIndented(MakeRange, Indent);
       return true;
