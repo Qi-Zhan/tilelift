@@ -320,6 +320,22 @@ def Tile_TransOp : Tile_Op<"trans", [Pure]> {
   let assemblyFormat = "$src $order attr-dict `:` type($src) `->` type($result)";
 }
 
+def Tile_ExtractOp : Tile_Op<"extract", [Pure]> {
+  let summary = "extract a tile slice by fixing trailing dimensions";
+  let arguments = (ins Tile_Tensor:$src, Variadic<Index>:$indices);
+  let results = (outs Tile_Tensor:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$src `[` $indices `]` attr-dict `:` type($src) `->` type($result)";
+}
+
+def Tile_InsertOp : Tile_Op<"insert", [Pure]> {
+  let summary = "insert a tile slice by fixing trailing dimensions";
+  let arguments = (ins Tile_Tensor:$value, Tile_Tensor:$dest, Variadic<Index>:$indices);
+  let results = (outs Tile_Tensor:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$value `into` $dest `[` $indices `]` attr-dict `:` type($value) `,` type($dest) `->` type($result)";
+}
+
 def Tile_JoinOp : Tile_Op<"join", [Pure]> {
   let summary = "join two tile values along a new minor dimension";
   let arguments = (ins Tile_Tensor:$lhs, Tile_Tensor:$rhs);

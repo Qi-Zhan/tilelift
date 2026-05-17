@@ -208,6 +208,52 @@ LogicalResult SelectOp::verify() {
   return success();
 }
 
+LogicalResult ExtractOp::verify() {
+  auto SrcTy = cast<RankedTensorType>(getSrc().getType());
+  auto ResultTy = cast<RankedTensorType>(getResult().getType());
+  unsigned NumIndices = getIndices().size();
+
+  if (NumIndices == 0)
+    return emitOpError("requires at least one index");
+  if (ResultTy.getRank() + NumIndices != static_cast<unsigned>(SrcTy.getRank()))
+    return emitOpError(
+        "result rank plus index count must equal source rank");
+  if (SrcTy.getElementType() != ResultTy.getElementType())
+    return emitOpError("source and result element types must match");
+
+  for (unsigned Axis = 0; Axis < static_cast<unsigned>(ResultTy.getRank());
+       ++Axis) {
+    if (SrcTy.getDimSize(Axis) != ResultTy.getDimSize(Axis))
+      return emitOpError("result shape must match source prefix shape");
+  }
+  return success();
+}
+
+LogicalResult InsertOp::verify() {
+  auto ValueTy = cast<RankedTensorType>(getValue().getType());
+  auto DestTy = cast<RankedTensorType>(getDest().getType());
+  auto ResultTy = cast<RankedTensorType>(getResult().getType());
+  unsigned NumIndices = getIndices().size();
+
+  if (NumIndices == 0)
+    return emitOpError("requires at least one index");
+  if (DestTy != ResultTy)
+    return emitOpError("destination and result types must match");
+  if (ValueTy.getRank() + NumIndices !=
+      static_cast<unsigned>(DestTy.getRank()))
+    return emitOpError(
+        "value rank plus index count must equal destination rank");
+  if (ValueTy.getElementType() != DestTy.getElementType())
+    return emitOpError("value and destination element types must match");
+
+  for (unsigned Axis = 0; Axis < static_cast<unsigned>(ValueTy.getRank());
+       ++Axis) {
+    if (ValueTy.getDimSize(Axis) != DestTy.getDimSize(Axis))
+      return emitOpError("value shape must match destination prefix shape");
+  }
+  return success();
+}
+
 static LogicalResult verifyScalarReduce(Operation *Op, OperandRange Operands,
                                         ResultRange Results, Region &Combiner,
                                         StringRef Mode) {

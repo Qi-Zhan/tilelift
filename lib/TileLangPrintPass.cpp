@@ -1209,6 +1209,10 @@ private:
       return printMakeRange(MakeRange, Indent);
     if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Op))
       return printAddPtr(AddPtr, Indent);
+    if (auto Extract = dyn_cast<tile::ExtractOp>(Op))
+      return printExtract(Extract, Indent);
+    if (auto Insert = dyn_cast<tile::InsertOp>(Op))
+      return printInsert(Insert, Indent);
     if (auto Mask = dyn_cast<tile::MaskOp>(Op))
       return printMask(Mask, Indent);
     if (auto Splat = dyn_cast<tile::SplatOp>(Op))
@@ -1543,6 +1547,36 @@ private:
     return true;
   }
 
+  bool printExtract(tile::ExtractOp Op, StringRef Indent) {
+    Value Src = Op.getSrc();
+    SmallVector<Value, 4> FixedIndices(Op.getIndices());
+    tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
+      SmallVector<std::string, 4> SrcIndices(Indices.begin(), Indices.end());
+      for (Value Index : FixedIndices)
+        SrcIndices.push_back(name(Index));
+      return exprAt(Src, SrcIndices);
+    });
+    return true;
+  }
+
+  bool printInsert(tile::InsertOp Op, StringRef Indent) {
+    Value ValueToInsert = Op.getValue();
+    Value Dest = Op.getDest();
+    unsigned ValueRank = shape(ValueToInsert.getType()).size();
+    SmallVector<Value, 4> FixedIndices(Op.getIndices());
+    tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
+      SmallVector<std::string, 4> ValueIndices(Indices.begin(),
+                                               Indices.begin() + ValueRank);
+      bool Match = true;
+      for (auto It : llvm::enumerate(FixedIndices))
+        Match &= Indices[ValueRank + It.index()] == name(It.value());
+      if (Match)
+        return exprAt(ValueToInsert, ValueIndices);
+      return exprAt(Dest, Indices);
+    });
+    return true;
+  }
+
   bool printMask(tile::MaskOp Op, StringRef Indent) {
     tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
       return integerSetPredicate(Op, Indices);
@@ -1845,11 +1879,17 @@ private:
   }
 
   bool printDot(tile::DotOp Op, StringRef Indent) {
+    SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
+    if (Shape.size() != 2) {
+      Op.emitError("TileLang printer only supports rank-2 tt.dot");
+      Failed = true;
+      return true;
+    }
+
     materializeTensor(Op.getA(), Indent);
     materializeTensor(Op.getB(), Indent);
     materializeTensor(Op.getC(), Indent);
     allocFragment(Op.getResult(), Indent);
-    SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
     OS << Indent << "for i0, i1 in T.Parallel(" << Shape[0] << ", " << Shape[1]
        << "):\n";
     OS << Indent << "    " << name(Op.getResult())

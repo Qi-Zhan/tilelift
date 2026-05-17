@@ -1064,7 +1064,10 @@ private:
   void printTileTransIndented(tile::TransOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
-    OS << Indent << Result << " = tl.trans(" << name(Op.getSrc()) << ")\n";
+    OS << Indent << Result << " = tl.trans(" << name(Op.getSrc());
+    for (int32_t Axis : Op.getOrder())
+      OS << ", " << Axis;
+    OS << ")\n";
   }
 
   void printTileJoin(tile::JoinOp Op) {

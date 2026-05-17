@@ -44,10 +44,11 @@ struct ReductionMatch {
   Value Init;
   Value Yielded;
   int64_t UpperBound;
-  RankedTensorType AccTy;
+  RankedTensorType ReduceTy;
   CombineKind Kind;
   Operation *Combiner = nullptr;
   tile::LoadOp Load;
+  SmallVector<Value, 4> InsertIndices;
 };
 
 static bool sameShape(ArrayRef<int64_t> A, ArrayRef<int64_t> B) {
@@ -349,7 +350,8 @@ static bool isAllowedLoopOp(Operation &Op) {
              arith::TruncIOp, arith::DivSIOp, arith::FloorDivSIOp,
              arith::MaximumFOp, arith::MinimumFOp, arith::MaxSIOp,
              arith::MinSIOp, tile::AddPtrOp, tile::LoadOp, tile::SplatOp,
-             tile::MakeRangeOp, tile::ExpandDimsOp, tile::BroadcastOp>(&Op);
+             tile::MakeRangeOp, tile::ExpandDimsOp, tile::BroadcastOp,
+             tile::ExtractOp, tile::InsertOp>(&Op);
 }
 
 static void collectSlice(Value V, Block *Body,
@@ -378,6 +380,41 @@ static tile::LoadOp loadInput(Value Input) {
   return Input.getDefiningOp<tile::LoadOp>();
 }
 
+static bool sameIndices(ValueRange Lhs, ValueRange Rhs) {
+  return Lhs.size() == Rhs.size() && llvm::equal(Lhs, Rhs);
+}
+
+static std::optional<std::pair<CombineKind, Value>>
+matchProjectedCombiner(Value Yielded, Value AccArg,
+                       RankedTensorType &ReduceTy,
+                       SmallVectorImpl<Value> &InsertIndices) {
+  auto Insert = Yielded.getDefiningOp<tile::InsertOp>();
+  if (!Insert || Insert.getDest() != AccArg)
+    return std::nullopt;
+
+  Operation *CombineOp = Insert.getValue().getDefiningOp();
+  if (!CombineOp || CombineOp->getNumOperands() != 2 ||
+      CombineOp->getNumResults() != 1)
+    return std::nullopt;
+
+  for (Value Operand : CombineOp->getOperands()) {
+    auto Extract = Operand.getDefiningOp<tile::ExtractOp>();
+    if (!Extract || Extract.getSrc() != AccArg ||
+        !sameIndices(Extract.getIndices(), Insert.getIndices()))
+      continue;
+
+    ReduceTy = dyn_cast<RankedTensorType>(Extract.getResult().getType());
+    if (!ReduceTy)
+      return std::nullopt;
+
+    InsertIndices.assign(Insert.getIndices().begin(),
+                         Insert.getIndices().end());
+    return matchCombiner(Insert.getValue(), Extract.getResult());
+  }
+
+  return std::nullopt;
+}
+
 static FailureOr<Value> buildExpandedLoad(OpBuilder &Builder, Location Loc,
                                           const ReductionMatch &Match) {
   tile::LoadOp Load = Match.Load;
@@ -388,7 +425,7 @@ static FailureOr<Value> buildExpandedLoad(OpBuilder &Builder, Location Loc,
   if (failed(Ptr))
     return failure();
 
-  SmallVector<int64_t, 4> AccShape(Match.AccTy.getShape());
+  SmallVector<int64_t, 4> AccShape(Match.ReduceTy.getShape());
   if (!sameShape(Ptr->Offset.Shape, AccShape))
     return failure();
 
@@ -443,7 +480,7 @@ static FailureOr<Value> buildExpandedLoad(OpBuilder &Builder, Location Loc,
       Builder.create<tile::AddPtrOp>(Loc, PtrTy, Ptr->Base, Offset).getResult();
 
   Type ValueTy =
-      RankedTensorType::get(ExpandedShape, Match.AccTy.getElementType());
+      RankedTensorType::get(ExpandedShape, Match.ReduceTy.getElementType());
   return Builder
       .create<tile::LoadOp>(Loc, ValueTy, ExpandedPtr, Value(), Value(),
                             Load.getCache(), Load.getEvict(),
@@ -478,15 +515,16 @@ static Value createReduce(OpBuilder &Builder, Location Loc,
                           const ReductionMatch &Match, Value ExpandedLoad) {
   OperationState State(Loc, "tt.reduce");
   State.addOperands(ExpandedLoad);
-  State.addTypes(Match.AccTy);
-  State.addAttribute("axis", Builder.getI32IntegerAttr(Match.AccTy.getRank()));
+  State.addTypes(Match.ReduceTy);
+  State.addAttribute("axis",
+                     Builder.getI32IntegerAttr(Match.ReduceTy.getRank()));
   State.addRegion(std::make_unique<Region>());
   Operation *Reduce = Builder.create(State);
 
   Region &Combiner = Reduce->getRegion(0);
   auto *CombinerBlock = new mlir::Block();
   Combiner.push_back(CombinerBlock);
-  Type ElementTy = Match.AccTy.getElementType();
+  Type ElementTy = Match.ReduceTy.getElementType();
   CombinerBlock->addArgument(ElementTy, Loc);
   CombinerBlock->addArgument(ElementTy, Loc);
 
@@ -508,7 +546,16 @@ static bool rewriteLoop(ForOpT For, const ReductionMatch &Match) {
     return false;
 
   Value Reduce = createReduce(Builder, For.getLoc(), Match, *ExpandedLoad);
-  For.getResult(0).replaceAllUsesWith(Reduce);
+  Value Replacement = Reduce;
+  if (!Match.InsertIndices.empty()) {
+    Replacement = Builder
+                      .create<tile::InsertOp>(For.getLoc(),
+                                              For.getResult(0).getType(),
+                                              Reduce, Match.Init,
+                                              Match.InsertIndices)
+                      .getResult();
+  }
+  For.getResult(0).replaceAllUsesWith(Replacement);
   For.erase();
   return true;
 }
@@ -524,13 +571,20 @@ static std::optional<ReductionMatch> matchAffineFor(affine::AffineForOp For) {
     return std::nullopt;
 
   BlockArgument AccArg = For.getRegionIterArgs().front();
+  RankedTensorType ReduceTy;
+  SmallVector<Value, 4> InsertIndices;
   auto Combiner = matchCombiner(Yield.getOperand(0), AccArg);
+  if (!Combiner)
+    Combiner =
+        matchProjectedCombiner(Yield.getOperand(0), AccArg, ReduceTy,
+                               InsertIndices);
   if (!Combiner)
     return std::nullopt;
 
-  auto AccTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
+  if (!ReduceTy)
+    ReduceTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
   tile::LoadOp Load = loadInput(Combiner->second);
-  if (!AccTy || !Load || Load.getResult().getType() != AccTy ||
+  if (!ReduceTy || !Load || Load.getResult().getType() != ReduceTy ||
       !hasIdentityInit(For.getInits().front(), Combiner->first) ||
       !loopBodyIsPureSlice(For.getBody(), Yield.getOperand(0)))
     return std::nullopt;
@@ -540,10 +594,11 @@ static std::optional<ReductionMatch> matchAffineFor(affine::AffineForOp For) {
                         For.getInits().front(),
                         Yield.getOperand(0),
                         For.getConstantUpperBound(),
-                        AccTy,
+                        ReduceTy,
                         Combiner->first,
                         Yield.getOperand(0).getDefiningOp(),
-                        Load};
+                        Load,
+                        std::move(InsertIndices)};
 }
 
 static std::optional<int64_t> constantIndexOrInteger(Value V) {
@@ -568,13 +623,20 @@ static std::optional<ReductionMatch> matchScfFor(scf::ForOp For) {
     return std::nullopt;
 
   BlockArgument AccArg = For.getRegionIterArgs().front();
+  RankedTensorType ReduceTy;
+  SmallVector<Value, 4> InsertIndices;
   auto Combiner = matchCombiner(Yield.getOperand(0), AccArg);
+  if (!Combiner)
+    Combiner =
+        matchProjectedCombiner(Yield.getOperand(0), AccArg, ReduceTy,
+                               InsertIndices);
   if (!Combiner)
     return std::nullopt;
 
-  auto AccTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
+  if (!ReduceTy)
+    ReduceTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
   tile::LoadOp Load = loadInput(Combiner->second);
-  if (!AccTy || !Load || Load.getResult().getType() != AccTy ||
+  if (!ReduceTy || !Load || Load.getResult().getType() != ReduceTy ||
       !hasIdentityInit(For.getInitArgs().front(), Combiner->first) ||
       !loopBodyIsPureSlice(For.getBody(), Yield.getOperand(0)))
     return std::nullopt;
@@ -584,10 +646,11 @@ static std::optional<ReductionMatch> matchScfFor(scf::ForOp For) {
                         For.getInitArgs().front(),
                         Yield.getOperand(0),
                         *Upper,
-                        AccTy,
+                        ReduceTy,
                         Combiner->first,
                         Yield.getOperand(0).getDefiningOp(),
-                        Load};
+                        Load,
+                        std::move(InsertIndices)};
 }
 
 class LoopReductionRecognizer {
