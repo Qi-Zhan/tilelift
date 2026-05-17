@@ -66,11 +66,6 @@ static llvm::cl::opt<bool> RunTileLangPrint(
     llvm::cl::desc("Print Tile IR as a TileLang Python program"),
     llvm::cl::init(false));
 
-static llvm::cl::opt<bool> DebugPrintIR(
-    "debug-print-ir",
-    llvm::cl::desc("Print IR before and after each pass in the pipeline"),
-    llvm::cl::init(false));
-
 int main(int Argc, char **Argv) {
   llvm::InitLLVM Init(Argc, Argv);
   tile_lift::registerTileLiftPasses();
@@ -123,8 +118,6 @@ int main(int Argc, char **Argv) {
 
   MLIRContext Context(Registry);
   Context.allowUnregisteredDialects(AllowUnregisteredDialects);
-  if (DebugPrintIR)
-    Context.disableMultithreading();
   Context.loadAllAvailableDialects();
 
   std::string ErrorMessage;
@@ -143,14 +136,6 @@ int main(int Argc, char **Argv) {
   }
 
   PassManager PM(&Context);
-  if (DebugPrintIR) {
-    PM.enableIRPrinting(
-        /*shouldPrintBeforePass=*/[](Pass *, Operation *) { return true; },
-        /*shouldPrintAfterPass=*/[](Pass *, Operation *) { return true; },
-        /*printModuleScope=*/true,
-        /*printAfterOnlyOnChange=*/true,
-        /*printAfterOnlyOnFailure=*/false, llvm::outs());
-  }
   if (RunTileLift)
     tile_lift::addTileLiftPipeline(PM);
   if (PassPipeline.hasAnyOccurrences()) {
