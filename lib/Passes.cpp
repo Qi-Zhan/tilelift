@@ -1,6 +1,7 @@
 #include "TileLift/Passes.h"
 
 #include "mlir/IR/BuiltinOps.h"
+#include "mlir/IR/OperationSupport.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Pass/PassRegistry.h"
@@ -12,6 +13,60 @@
 using namespace mlir;
 
 namespace tile_lift {
+namespace {
+
+struct TileLiftOptimizeTileIRPass
+    : PassWrapper<TileLiftOptimizeTileIRPass, OperationPass<ModuleOp>> {
+  StringRef getArgument() const final { return "tilelift-optimize-tile-ir"; }
+
+  StringRef getDescription() const final {
+    return "Run fixed-point Tile IR optimization rounds";
+  }
+
+  void runOnOperation() final {
+    ModuleOp Module = getOperation();
+    constexpr unsigned MaxRounds = 10;
+
+    for (unsigned RoundIndex = 0; RoundIndex < MaxRounds; ++RoundIndex) {
+      OperationFingerPrint Before(Module);
+      OpPassManager Round(ModuleOp::getOperationName(),
+                          OpPassManager::Nesting::Implicit);
+      addOptimizationRound(Round);
+      if (failed(runPipeline(Round, Module))) {
+        signalPassFailure();
+        return;
+      }
+      OperationFingerPrint After(Module);
+      if (Before == After)
+        return;
+    }
+
+    Module.emitWarning()
+        << "tilelift-optimize-tile-ir did not converge after " << MaxRounds
+        << " rounds";
+  }
+
+  void addOptimizationRound(OpPassManager &PM) {
+    PM.addPass(createTileLiftMem2RegPass());
+    PM.addPass(createCanonicalizerPass());
+    PM.addPass(createCSEPass());
+    PM.addPass(createTileLiftSLPVectorizePass());
+    PM.addPass(createCanonicalizerPass());
+    PM.addPass(createCSEPass());
+    PM.addPass(createTileLiftRecognizeDotPass());
+    PM.addPass(createCanonicalizerPass());
+    PM.addPass(createCSEPass());
+    PM.addPass(createTileLiftRecognizeLoopReductionsPass());
+    PM.addPass(createCanonicalizerPass());
+    PM.addPass(createCSEPass());
+  }
+};
+
+} // namespace
+
+std::unique_ptr<Pass> createTileLiftOptimizeTileIRPass() {
+  return std::make_unique<TileLiftOptimizeTileIRPass>();
+}
 
 void registerTileLiftPasses() {
   static bool Registered = false;
@@ -27,6 +82,7 @@ void registerTileLiftPasses() {
   registerPass([] { return createTileLiftRecognizeDotPass(); });
   registerPass([] { return createTileLiftRecognizeLoopReductionsPass(); });
   registerPass([] { return createTileLiftSLPVectorizePass(); });
+  registerPass([] { return createTileLiftOptimizeTileIRPass(); });
   PassPipelineRegistration<> Pipeline(
       "tilelift-pipeline", "Run the TileLift pipeline",
       [](OpPassManager &PM) { addTileLiftPipeline(PM); });
@@ -41,24 +97,7 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createTileLiftLowerToTileIRPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
-  PM.addPass(createTileLiftMem2RegPass());
-  PM.addPass(createCanonicalizerPass());
-  PM.addPass(createCSEPass());
-  // tilelift-conv-to-dot is registered for targeted experiments, but it should
-  // not run in the default block-level lifting pipeline yet.
-  // PM.addPass(createTileLiftConvToDotPass());
-  // PM.addPass(createCanonicalizerPass());
-  // PM.addPass(createCSEPass());
-  PM.addPass(createTileLiftRecognizeDotPass());
-  PM.addPass(createCanonicalizerPass());
-  PM.addPass(createCSEPass());
-  PM.addPass(createTileLiftRecognizeLoopReductionsPass());
-  PM.addPass(createCanonicalizerPass());
-  PM.addPass(createCSEPass());
-  PM.addPass(createTileLiftSLPVectorizePass());
-  PM.addPass(createTileLiftMem2RegPass());
-  PM.addPass(createCanonicalizerPass());
-  PM.addPass(createCSEPass());
+  PM.addPass(createTileLiftOptimizeTileIRPass());
   PM.addPass(createSymbolDCEPass());
 }
 
