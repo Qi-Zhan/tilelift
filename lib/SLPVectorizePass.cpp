@@ -170,6 +170,20 @@ static bool isPointwiseVectorizable(Operation *Op) {
   return false;
 }
 
+static bool isScalarLoopVectorizable(Operation *Op) {
+  if (!Op || Op->getNumResults() != 1 || Op->getNumRegions() != 0)
+    return false;
+  if (rankedTensor(Op->getResult(0).getType()))
+    return false;
+  if (isa<MemoryEffectOpInterface>(Op) &&
+      !cast<MemoryEffectOpInterface>(Op).hasNoEffect())
+    return false;
+
+  StringRef Dialect = Op->getName().getDialectNamespace();
+  return Dialect == arith::ArithDialect::getDialectNamespace() ||
+         Dialect == math::MathDialect::getDialectNamespace();
+}
+
 static bool isLoopSLPClonable(Operation *Op) {
   if (!Op || Op->getNumRegions() != 0)
     return false;
@@ -524,26 +538,27 @@ private:
 
     if (auto Splat = dyn_cast<tile::SplatOp>(Def)) {
       Type TargetTy = appendLaneDim(Splat.getResult().getType(), Width);
-      auto TargetTensor = rankedTensor(TargetTy);
-      if (!TargetTensor)
-        return {};
-
-      if (Splat.getSrc() == For.getInductionVar()) {
-        Value Lane =
-            buildLaneOffsets(Builder, Splat.getLoc(), TargetTensor.getShape(),
-                             TargetTensor.getElementType());
-        LoopVectorMemo[V] = Lane;
-        return Lane;
-      }
-
-      Value Src = buildLoopVectorValue(Builder, For, Splat.getSrc(), Width);
+      Value Src =
+          buildLoopScalarValueToType(Builder, For, Splat.getSrc(), TargetTy,
+                                     Width);
       if (!Src)
         return {};
-      Value Result =
-          Builder.create<tile::SplatOp>(Splat.getLoc(), TargetTy, Src)
-              .getResult();
-      LoopVectorMemo[V] = Result;
-      return Result;
+      LoopVectorMemo[V] = Src;
+      return Src;
+    }
+
+    if (auto Range = dyn_cast<tile::MakeRangeOp>(Def)) {
+      OperationState State(Range.getLoc(), Range->getName());
+      State.addTypes(Range.getResult().getType());
+      State.addAttributes(Range->getAttrs());
+      Operation *NewRange = Builder.create(State);
+      Type TargetTy = appendLaneDim(Range.getResult().getType(), Width);
+      Value Widened =
+          widenValueToType(Builder, Range.getLoc(), NewRange->getResult(0),
+                           TargetTy);
+      if (Widened)
+        LoopVectorMemo[V] = Widened;
+      return Widened;
     }
 
     SmallVector<Value, 4> NewOperands;
@@ -570,6 +585,77 @@ private:
     for (auto It : llvm::zip_equal(Def->getResults(), NewOp->getResults()))
       LoopVectorMemo[std::get<0>(It)] = std::get<1>(It);
     return LoopVectorMemo.lookup(V);
+  }
+
+  Value buildLoopScalarValueToType(OpBuilder &Builder, affine::AffineForOp For,
+                                   Value V, Type TargetTy, unsigned Width) {
+    auto TargetTensor = rankedTensor(TargetTy);
+    if (!TargetTensor || rankedTensor(V.getType()))
+      return {};
+
+    if (Value Existing = LoopVectorMemo.lookup(V)) {
+      if (Existing.getType() == TargetTy)
+        return Existing;
+    }
+
+    Location Loc = V.getLoc();
+    if (V == For.getInductionVar()) {
+      Value Lane = buildLaneOffsets(Builder, Loc, TargetTensor.getShape(),
+                                    TargetTensor.getElementType());
+      LoopVectorMemo[V] = Lane;
+      return Lane;
+    }
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def || Def->getBlock() != For.getBody()) {
+      Value Widened = widenValueToType(Builder, Loc, V, TargetTy);
+      if (Widened)
+        LoopVectorMemo[V] = Widened;
+      return Widened;
+    }
+
+    if (auto Constant = dyn_cast<arith::ConstantOp>(Def)) {
+      OperationState State(Constant.getLoc(), Constant->getName());
+      State.addTypes(Constant.getResult().getType());
+      State.addAttributes(Constant->getAttrs());
+      Operation *NewConstant = Builder.create(State);
+      Value Widened = widenValueToType(Builder, Constant.getLoc(),
+                                       NewConstant->getResult(0), TargetTy);
+      if (Widened)
+        LoopVectorMemo[V] = Widened;
+      return Widened;
+    }
+
+    if (!isScalarLoopVectorizable(Def))
+      return {};
+
+    SmallVector<Value, 4> NewOperands;
+    for (Value Operand : Def->getOperands()) {
+      if (rankedTensor(Operand.getType())) {
+        Value NewOperand = buildLoopVectorValue(Builder, For, Operand, Width);
+        if (!NewOperand)
+          return {};
+        NewOperands.push_back(NewOperand);
+        continue;
+      }
+
+      Type OperandTy =
+          RankedTensorType::get(TargetTensor.getShape(), Operand.getType());
+      Value NewOperand =
+          buildLoopScalarValueToType(Builder, For, Operand, OperandTy, Width);
+      if (!NewOperand)
+        return {};
+      NewOperands.push_back(NewOperand);
+    }
+
+    OperationState State(Def->getLoc(), Def->getName());
+    State.addOperands(NewOperands);
+    State.addTypes(TargetTy);
+    State.addAttributes(Def->getAttrs());
+    Operation *NewOp = Builder.create(State);
+    Value Result = NewOp->getResult(0);
+    LoopVectorMemo[V] = Result;
+    return Result;
   }
 
   Value buildVectorLoad(OpBuilder &Builder, ArrayRef<Value> Values) {

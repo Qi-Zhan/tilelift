@@ -1636,6 +1636,13 @@ private:
           [=](ArrayRef<std::string>) { return pointerOffsetExpr(Src, {}); });
       return true;
     }
+    if (auto Constant = Src.getDefiningOp<arith::ConstantOp>()) {
+      resultName(Op.getResult());
+      std::string Literal = constantLiteral(Constant.getValue());
+      TensorExprs[Op.getResult()] =
+          [Literal](ArrayRef<std::string>) { return Literal; };
+      return true;
+    }
     tensorAssign(Op.getResult(), Indent,
                  [=](ArrayRef<std::string>) { return name(Src); });
     return true;

@@ -6,6 +6,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(LLVM REQUIRED CONFIG)
 find_package(MLIR REQUIRED CONFIG)
+find_path(Z3_INCLUDE_DIR z3++.h REQUIRED)
+find_library(Z3_LIBRARY z3 REQUIRED)
 
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
@@ -32,6 +34,7 @@ set(POLYGEIST_TRANSFORMS_LIB
 
 include_directories(${LLVM_INCLUDE_DIRS})
 include_directories(${MLIR_INCLUDE_DIRS})
+include_directories(${Z3_INCLUDE_DIR})
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/include)
 include_directories(${POLYGEIST_SOURCE_DIR}/include)
@@ -74,6 +77,7 @@ add_mlir_library(TileLiftIR
   lib/RecognizeDotPass.cpp
   lib/RecognizeLoopReductionsPass.cpp
   lib/SLPVectorizePass.cpp
+  lib/AssignLayoutPass.cpp
   lib/TileLangPrintPass.cpp
   lib/TritonPrintPass.cpp
   lib/Passes.cpp
@@ -92,7 +96,7 @@ add_mlir_library(TileLiftIR
   MLIRSCFDialect
   MLIRSupport
 )
-target_link_libraries(TileLiftIR PUBLIC tilelift_config)
+target_link_libraries(TileLiftIR PUBLIC tilelift_config ${Z3_LIBRARY})
 
 add_llvm_executable(tilelift-opt
   tool/tilelift-opt.cpp
