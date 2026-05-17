@@ -38,8 +38,7 @@ static tile::MakePtrOp localMakePtrBase(Value Ptr) {
     return localMakePtrBase(Splat.getSrc());
 
   if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
-    auto Base = AddPtr.getPtr().getDefiningOp<tile::MakePtrOp>();
-    if (Base && Base->hasAttr("tile.alloca"))
+    if (auto Base = localMakePtrBase(AddPtr.getPtr()))
       return Base;
   }
 
@@ -153,6 +152,63 @@ static AffineExpr buildLinearExpr(ArrayRef<int64_t> DimCoeffs,
       Result = Result + getAffineSymbolExpr(It.index(), Context) * It.value();
   }
   return Result;
+}
+
+static std::optional<int64_t> constantAffineExpr(AffineExpr Expr) {
+  auto Constant = Expr.dyn_cast<AffineConstantExpr>();
+  if (!Constant)
+    return std::nullopt;
+  return Constant.getValue();
+}
+
+static Value extractLastDimElement(OpBuilder &Builder, Location Loc,
+                                   Value Input, unsigned Index) {
+  auto TensorTy = dyn_cast<RankedTensorType>(Input.getType());
+  if (!TensorTy || TensorTy.getRank() == 0)
+    return {};
+
+  int64_t LastDim = TensorTy.getShape().back();
+  if (LastDim < 2 || LastDim % 2 != 0 || Index >= static_cast<unsigned>(LastDim))
+    return {};
+
+  if (LastDim > 2) {
+    SmallVector<int64_t, 4> Reshape(TensorTy.getShape().begin(),
+                                    TensorTy.getShape().end());
+    Reshape.back() = LastDim / 2;
+    Reshape.push_back(2);
+    Type ReshapeTy =
+        RankedTensorType::get(Reshape, TensorTy.getElementType());
+    Value Reshaped =
+        Builder
+            .create<tile::ReshapeOp>(Loc, ReshapeTy, Input,
+                                     /*allow_reorder=*/false,
+                                     /*efficient_layout=*/false)
+            .getResult();
+    SmallVector<int64_t, 4> HalfShape(Reshape.begin(), Reshape.end() - 1);
+    Type HalfTy = RankedTensorType::get(HalfShape, TensorTy.getElementType());
+    auto Split =
+        Builder.create<tile::SplitOp>(Loc, HalfTy, HalfTy, Reshaped);
+    if (Index % 2 == 0)
+      return extractLastDimElement(Builder, Loc, Split.getOutLhs(), Index / 2);
+    return extractLastDimElement(Builder, Loc, Split.getOutRhs(), Index / 2);
+  }
+
+  SmallVector<int64_t, 4> HalfShape(TensorTy.getShape().begin(),
+                                    TensorTy.getShape().end() - 1);
+  Type HalfTy = RankedTensorType::get(HalfShape, TensorTy.getElementType());
+  auto Split =
+      Builder.create<tile::SplitOp>(Loc, HalfTy, HalfTy, Input);
+  return Index == 0 ? Split.getOutLhs() : Split.getOutRhs();
+}
+
+static bool isSameOrBroadcastOf(Value Mask, Value Base) {
+  if (Mask == Base)
+    return true;
+  if (auto Broadcast = Mask.getDefiningOp<tile::BroadcastOp>())
+    return isSameOrBroadcastOf(Broadcast.getSrc(), Base);
+  if (auto Expand = Mask.getDefiningOp<tile::ExpandDimsOp>())
+    return isSameOrBroadcastOf(Expand.getSrc(), Base);
+  return false;
 }
 
 static Value splatTo(OpBuilder &Builder, Location Loc, Value Scalar,
@@ -306,11 +362,11 @@ public:
 
   bool run() {
     // Keep local-memory elimination staged. Each phase has a different proof:
-    // exact mem2reg forwards stored SSA values, scalar broadcast forwards
-    // uniform values through local scalar scratch, and staged forwarding rewrites
+    // exact mem2reg forwards stored SSA values, scalar scratch forwards
+    // representative/uniform scalar values, and staged forwarding rewrites
     // shared-memory staging loads back to remapped producer loads.
     runExactMem2RegPhase();
-    runScalarBroadcastForwardPhase();
+    runScalarScratchForwardPhase();
     eraseMarkedOps();
     runStagedLocalForwardPhase();
     eraseDeadLocalStores();
@@ -381,7 +437,6 @@ private:
     FailureOr<TileAccess> Access = Analysis.getAccess(Store.getPtr());
     if (failed(Access) || !Analysis.isLocal(*Access))
       return;
-
     auto It = Values.find(Store.getPtr());
     if (Store.getMask()) {
       if (It == Values.end() ||
@@ -408,7 +463,6 @@ private:
     FailureOr<TileAccess> Access = Analysis.getAccess(Load.getPtr());
     if (failed(Access) || !Analysis.isLocal(*Access))
       return;
-
     if (Load.getOther()) {
       Values.erase(Load.getPtr());
       return;
@@ -450,17 +504,20 @@ private:
       if (failed(StoreAccess))
         continue;
       bool SameAddress = Analysis.sameAddress(*StoreAccess, LoadAccess);
-      if (Store.getMask())
-        continue;
-      if (SameAddress)
-        return Store.getValue();
-
       FailureOr<AccessImage> StoreImage =
           Analysis.getAccessImage(*Store.getOperation());
       FailureOr<AccessImage> LoadImage =
           Analysis.getAccessImage(*Load.getOperation());
       if (failed(StoreImage) || failed(LoadImage))
         continue;
+      if (Value Slice = findStoredSliceValue(Store, *StoreImage, Load,
+                                             *LoadImage, Builder))
+        return Slice;
+
+      if (Store.getMask())
+        continue;
+      if (SameAddress)
+        return Store.getValue();
       if (sameAccessImage(*StoreImage, *LoadImage))
         return Store.getValue();
 
@@ -477,7 +534,112 @@ private:
     return {};
   }
 
-  void runScalarBroadcastForwardPhase() {
+  Value findStoredSliceValue(tile::StoreOp Store, const AccessImage &StoreImage,
+                             tile::LoadOp Load, const AccessImage &LoadImage,
+                             OpBuilder &Builder) {
+    if (StoreImage.Base != LoadImage.Base)
+      return {};
+    if (Store.getMask()) {
+      if (!Load.getMask() ||
+          !isSameOrBroadcastOf(Store.getMask(), Load.getMask()))
+        return {};
+    }
+
+    auto StoreTy = dyn_cast<RankedTensorType>(Store.getValue().getType());
+    auto LoadTy = dyn_cast<RankedTensorType>(Load.getResult().getType());
+    if (!StoreTy || !LoadTy || StoreTy.getRank() != LoadTy.getRank() + 1)
+      return {};
+    if (!llvm::equal(StoreTy.getShape().drop_back(), LoadTy.getShape()))
+      return {};
+
+    AffineMap StoreMap = StoreImage.AccessMap.getAffineMap();
+    AffineMap LoadMap = LoadImage.AccessMap.getAffineMap();
+    if (StoreMap.getNumResults() != 1 || LoadMap.getNumResults() != 1)
+      return {};
+
+    SmallVector<Value, 4> Symbols(StoreImage.AccessMap.getOperands());
+    appendUnique(Symbols, LoadImage.AccessMap.getOperands());
+    AffineExpr StoreExpr =
+        remapSymbols(StoreMap.getResult(0), StoreImage.AccessMap.getOperands(),
+                     Symbols);
+    AffineExpr LoadExpr =
+        remapSymbols(LoadMap.getResult(0), LoadImage.AccessMap.getOperands(),
+                     Symbols);
+    if (!StoreExpr || !LoadExpr)
+      return {};
+
+    MLIRContext *Context = StoreExpr.getContext();
+    SmallVector<AffineExpr, 4> DimReplacements;
+    for (unsigned I = 0; I < LoadTy.getRank(); ++I)
+      DimReplacements.push_back(getAffineDimExpr(I, Context));
+
+    int64_t LastDim = StoreTy.getShape().back();
+    if (ShapedType::isDynamic(LastDim) || LastDim <= 0)
+      return {};
+
+    for (int64_t Column = 0; Column < LastDim; ++Column) {
+      SmallVector<AffineExpr, 4> Replacements = DimReplacements;
+      Replacements.push_back(getAffineConstantExpr(Column, Context));
+      AffineExpr Candidate = simplifyAffineExpr(
+          StoreExpr.replaceDims(Replacements), LoadTy.getRank(),
+          Symbols.size());
+      AffineExpr Difference =
+          simplifyAffineExpr(LoadExpr - Candidate, LoadTy.getRank(),
+                             Symbols.size());
+      std::optional<int64_t> Constant = constantAffineExpr(Difference);
+      if (!Constant || *Constant != 0)
+        continue;
+      return extractLastDimElement(Builder, Load.getLoc(), Store.getValue(),
+                                   Column);
+    }
+    return {};
+  }
+
+  Value findRepresentativeScalarScratchValue(tile::LoadOp Load) {
+    if (Load.getOther())
+      return {};
+    FailureOr<TileAccess> LoadAccess = Analysis.getAccess(Load.getPtr());
+    if (failed(LoadAccess) || !Analysis.isLocal(*LoadAccess))
+      return {};
+
+    for (tile::StoreOp Store : llvm::reverse(Stores)) {
+      if (!Store->getBlock())
+        continue;
+      if (Store->getBlock() != Load->getBlock())
+        continue;
+      if (!Store->isBeforeInBlock(Load.getOperation()))
+        continue;
+      if (!Store.getMask())
+        continue;
+
+      FailureOr<TileAccess> StoreAccess = Analysis.getAccess(Store.getPtr());
+      if (failed(StoreAccess) || !Analysis.sameAddress(*StoreAccess, *LoadAccess))
+        continue;
+
+      auto Splat = Store.getValue().getDefiningOp<tile::SplatOp>();
+      if (Splat && Splat.getSrc().getType() == Load.getResult().getType())
+        return Splat.getSrc();
+    }
+    return {};
+  }
+
+  void runScalarScratchForwardPhase() {
+    SmallVector<tile::LoadOp, 16> Loads;
+    Func.walk([&](tile::LoadOp Load) {
+      if (Load->getBlock())
+        Loads.push_back(Load);
+    });
+
+    for (tile::LoadOp Load : Loads) {
+      if (!Load->getBlock())
+        continue;
+      Value Scalar = findRepresentativeScalarScratchValue(Load);
+      if (!Scalar)
+        continue;
+      Load.getResult().replaceAllUsesWith(Scalar);
+      markErase(Load.getOperation());
+    }
+
     SmallVector<tile::SplatOp, 16> Splats;
     Func.walk([&](tile::SplatOp Splat) {
       if (Splat.getSrc().getDefiningOp<tile::LoadOp>())
@@ -646,60 +808,60 @@ private:
   }
 
   std::optional<StagedLocalStore> buildStagedLocalStore(tile::StoreOp Store) {
-    if (Store.getMask())
-      return std::nullopt;
-
     auto Producer = Store.getValue().getDefiningOp<tile::LoadOp>();
-    if (!Producer || Producer.getMask() || Producer.getOther())
+    if (!Producer || Producer.getOther())
       return std::nullopt;
 
-    tile::AddPtrOp LocalPtr = addPtr(Store.getPtr());
-    tile::AddPtrOp GlobalPtr = addPtr(Producer.getPtr());
-    if (!LocalPtr || !GlobalPtr || localMakePtrBase(GlobalPtr.getResult()))
+    FailureOr<PointerExprImage> LocalImage =
+        analyzePointerExpr(Store.getPtr());
+    FailureOr<PointerExprImage> GlobalImage =
+        analyzePointerExpr(Producer.getPtr());
+    if (failed(LocalImage) || failed(GlobalImage))
+      return std::nullopt;
+    if (!localMakePtrBase(LocalImage->Base) ||
+        localMakePtrBase(GlobalImage->Base))
       return std::nullopt;
 
-    FailureOr<TileExprImage> Local = analyzeTileExpr(LocalPtr.getOffset());
-    FailureOr<TileExprImage> Global = analyzeTileExpr(GlobalPtr.getOffset());
-    if (failed(Local))
-      return std::nullopt;
-    if (failed(Global))
-      return std::nullopt;
-    if (Local->Shape != Global->Shape || Local->Shape.empty())
+    TileExprImage Local{LocalImage->Expr, LocalImage->Shape,
+                        std::move(LocalImage->Symbols)};
+    TileExprImage Global{GlobalImage->Expr, GlobalImage->Shape,
+                         std::move(GlobalImage->Symbols)};
+    if (Local.Shape != Global.Shape || Local.Shape.empty())
       return std::nullopt;
 
-    SmallVector<int64_t, 4> DimCoeffs(Local->Shape.size());
-    SmallVector<int64_t, 4> SymbolCoeffs(Local->Symbols.size());
+    SmallVector<int64_t, 4> DimCoeffs(Local.Shape.size());
+    SmallVector<int64_t, 4> SymbolCoeffs(Local.Symbols.size());
     int64_t Constant = 0;
-    if (!collectLinearFull(Local->Expr, DimCoeffs, SymbolCoeffs, Constant))
+    if (!collectLinearFull(Local.Expr, DimCoeffs, SymbolCoeffs, Constant))
       return std::nullopt;
 
     SmallVector<int64_t, 4> Strides;
-    Strides.reserve(Local->Shape.size());
+    Strides.reserve(Local.Shape.size());
     int64_t Stride = 1;
-    for (auto It : llvm::enumerate(Local->Shape)) {
+    for (auto It : llvm::enumerate(Local.Shape)) {
       int64_t Extent = It.value();
-      if (ShapedType::isDynamic(Extent) || Extent <= 0 ||
-          DimCoeffs[It.index()] != Stride)
+      int64_t DimStride = DimCoeffs[It.index()];
+      if (ShapedType::isDynamic(Extent) || Extent <= 0 || DimStride <= 0)
         return std::nullopt;
-      Strides.push_back(Stride);
-      Stride *= Extent;
+      Strides.push_back(DimStride);
+      Stride = std::max(Stride, DimStride * Extent);
     }
 
-    SmallVector<int64_t, 4> ZeroDimCoeffs(Local->Shape.size(), 0);
+    SmallVector<int64_t, 4> ZeroDimCoeffs(Local.Shape.size(), 0);
     AffineExpr LocalBase =
         buildLinearExpr(ZeroDimCoeffs, SymbolCoeffs, Constant,
-                        Local->Expr.getContext());
-    LocalBase = simplifyAffineExpr(LocalBase, Local->Shape.size(),
-                                   Local->Symbols.size());
+                        Local.Expr.getContext());
+    LocalBase = simplifyAffineExpr(LocalBase, Local.Shape.size(),
+                                   Local.Symbols.size());
 
     return StagedLocalStore{Store,
                             Producer,
-                            GlobalPtr.getPtr(),
-                            Global->Expr,
-                            std::move(Global->Symbols),
+                            GlobalImage->Base,
+                            Global.Expr,
+                            std::move(Global.Symbols),
                             LocalBase,
-                            std::move(Local->Symbols),
-                            std::move(Local->Shape),
+                            std::move(Local.Symbols),
+                            std::move(Local.Shape),
                             std::move(Strides)};
   }
 
@@ -722,6 +884,17 @@ private:
     AffineExpr LocalAddress =
         simplifyAffineExpr(LoadExpr - LocalBase, LoadLocal.Shape.size(),
                            Symbols.size());
+    int64_t MinStride =
+        *std::min_element(Store.Strides.begin(), Store.Strides.end());
+    AffineExpr Residual = getAffineConstantExpr(0, LoadLocal.Expr.getContext());
+    if (MinStride > 1) {
+      std::optional<int64_t> LocalBaseConstant =
+          constantAffineExpr(Store.LocalBaseExpr);
+      if (!LocalBaseConstant || *LocalBaseConstant != 0)
+        return {};
+      Residual = simplifyAffineExpr(LocalAddress % MinStride,
+                                    LoadLocal.Shape.size(), Symbols.size());
+    }
 
     SmallVector<AffineExpr, 4> Replacements;
     Replacements.reserve(Store.LocalShape.size());
@@ -740,11 +913,14 @@ private:
     AffineExpr Remapped =
         simplifyAffineExpr(GlobalExpr.replaceDims(Replacements),
                            LoadLocal.Shape.size(), Symbols.size());
+    if (MinStride > 1)
+      Remapped = simplifyAffineExpr(Remapped + Residual,
+                                    LoadLocal.Shape.size(), Symbols.size());
     return emitAffineExpr(Builder, Loc, Remapped, Symbols, LoadLocal.Shape);
   }
 
   bool forwardOneStagedLoad(tile::LoadOp Load, DominanceInfo &Dominance) {
-    if (Load.getMask() || Load.getOther())
+    if (Load.getOther())
       return false;
     tile::MakePtrOp Base = localMakePtrBase(Load.getPtr());
     if (!Base)
@@ -771,6 +947,15 @@ private:
           buildStagedLocalStore(Store);
       if (!ForwardStore)
         continue;
+      if ((ForwardStore->Store.getMask() || ForwardStore->Producer.getMask()) &&
+          !Load.getMask())
+        continue;
+      if (ForwardStore->Store.getMask() &&
+          !isSameOrBroadcastOf(Load.getMask(), ForwardStore->Store.getMask()))
+        continue;
+      if (ForwardStore->Producer.getMask() &&
+          !isSameOrBroadcastOf(Load.getMask(), ForwardStore->Producer.getMask()))
+        continue;
 
       OpBuilder Builder(Load);
       Value NewOffset =
@@ -784,7 +969,7 @@ private:
           NewOffset);
       auto NewLoad = Builder.create<tile::LoadOp>(
           Load.getLoc(), Load.getResult().getType(), NewPtr.getResult(),
-          Value(), Value(), ForwardStore->Producer.getCache(),
+          Load.getMask(), Value(), ForwardStore->Producer.getCache(),
           ForwardStore->Producer.getEvict(),
           ForwardStore->Producer.getIsVolatile());
       Load.getResult().replaceAllUsesWith(NewLoad.getResult());

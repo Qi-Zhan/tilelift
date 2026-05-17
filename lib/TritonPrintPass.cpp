@@ -14,6 +14,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <cctype>
 #include <string>
 
 using namespace mlir;
@@ -198,14 +199,39 @@ private:
     SmallVector<std::string, 4> Dims;
     SmallVector<std::string, 4> Symbols;
     for (unsigned I = 0; I < Map.getNumDims(); ++I)
-      Dims.push_back(I == 0 ? "lane0" : ("lane" + std::to_string(I)));
-    for (Value Operand : Operands)
+      Dims.push_back(I < Operands.size() ? name(Operands[I])
+                                          : ("dim" + std::to_string(I)));
+    for (Value Operand : Operands.drop_front(Map.getNumDims()))
       Symbols.push_back(name(Operand));
     while (Symbols.size() < Map.getNumSymbols())
       Symbols.push_back("sym" + std::to_string(Symbols.size()));
     if (Map.getNumResults() == 0)
       return "0";
-    return affineExpr(Map.getResult(0), Dims, Symbols);
+    SmallVector<std::string, 4> Results;
+    for (AffineExpr Result : Map.getResults())
+      Results.push_back(affineExpr(Result, Dims, Symbols));
+    return Results.size() == 1 ? Results.front()
+                               : ("max(" + llvm::join(Results, ", ") + ")");
+  }
+
+  std::string affineMapUpperBound(AffineMap Map, ValueRange Operands) {
+    if (Map.getNumResults() <= 1)
+      return affineMapResult(Map, Operands);
+
+    SmallVector<std::string, 4> Dims;
+    SmallVector<std::string, 4> Symbols;
+    for (unsigned I = 0; I < Map.getNumDims(); ++I)
+      Dims.push_back(I < Operands.size() ? name(Operands[I])
+                                          : ("dim" + std::to_string(I)));
+    for (Value Operand : Operands.drop_front(Map.getNumDims()))
+      Symbols.push_back(name(Operand));
+    while (Symbols.size() < Map.getNumSymbols())
+      Symbols.push_back("sym" + std::to_string(Symbols.size()));
+
+    SmallVector<std::string, 4> Results;
+    for (AffineExpr Result : Map.getResults())
+      Results.push_back(affineExpr(Result, Dims, Symbols));
+    return "min(" + llvm::join(Results, ", ") + ")";
   }
 
   std::string integerSetPredicate(StringRef Predicate, ValueRange Operands) {
@@ -269,6 +295,11 @@ private:
       std::string Result;
       llvm::raw_string_ostream OS(Result);
       APF.print(OS);
+      OS.flush();
+      while (!Result.empty() && isspace(static_cast<unsigned char>(Result.back())))
+        Result.pop_back();
+      if (Result.find_first_of(".eE") == std::string::npos)
+        Result += ".0";
       return Result;
     }
     return attrToString(Value);
@@ -769,8 +800,6 @@ private:
     std::string Result = resultName(ResultValue);
     if (Host)
       OS << Indent << Result << " = int(" << Operand << ")\n";
-    else if (!isa<ShapedType>(ResultValue.getType()))
-      OS << Indent << Result << " = " << Operand << "\n";
     else
       OS << Indent << Result << " = " << Operand << ".to(" << Type << ")\n";
     return true;
@@ -1277,14 +1306,10 @@ private:
     std::string IV = freshValue();
     bind(For.getInductionVar(), IV);
 
-    std::string Lower = "0";
-    if (For.hasConstantLowerBound())
-      Lower = std::to_string(For.getConstantLowerBound());
-    std::string Upper = "0";
-    if (For.hasConstantUpperBound())
-      Upper = std::to_string(For.getConstantUpperBound());
-    else if (For.getUpperBoundOperands().size() == 1)
-      Upper = name(For.getUpperBoundOperands().front());
+    std::string Lower =
+        affineMapResult(For.getLowerBoundMap(), For.getLowerBoundOperands());
+    std::string Upper = affineMapUpperBound(For.getUpperBoundMap(),
+                                            For.getUpperBoundOperands());
 
     SmallVector<std::string, 4> IterNames;
     for (BlockArgument Arg : For.getRegionIterArgs()) {

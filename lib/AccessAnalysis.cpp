@@ -273,6 +273,7 @@ static bool hasNonNegativeLowerBound(AffineExpr Expr, ArrayRef<int64_t> Shape) {
 }
 
 static FailureOr<TileExprImage> parseTileExpr(Value Input);
+static FailureOr<PointerExprImage> parsePointerExpr(Value Ptr);
 
 static FailureOr<TileExprImage> parseTileBinary(Value Input,
                                                 AffineExprKind Kind) {
@@ -433,9 +434,9 @@ static FailureOr<TileExprImage> parseTileExpr(Value Input) {
     return parseTileSub(Input);
   if (isa_and_nonnull<arith::MulIOp>(Def))
     return parseTileBinary(Input, AffineExprKind::Mul);
-  if (isa_and_nonnull<arith::DivSIOp, arith::FloorDivSIOp>(Def))
+  if (isa_and_nonnull<arith::DivSIOp, arith::DivUIOp, arith::FloorDivSIOp>(Def))
     return parseTileBinary(Input, AffineExprKind::FloorDiv);
-  if (isa_and_nonnull<arith::RemSIOp>(Def))
+  if (isa_and_nonnull<arith::RemSIOp, arith::RemUIOp>(Def))
     return parseTileBinary(Input, AffineExprKind::Mod);
 
   if (auto Select = Input.getDefiningOp<arith::SelectOp>()) {
@@ -483,6 +484,52 @@ static Value tileAccessPtr(Operation &Op) {
   if (auto Store = dyn_cast<tile::StoreOp>(Op))
     return Store.getPtr();
   return {};
+}
+
+static FailureOr<PointerExprImage> mergePointerOffset(PointerExprImage Base,
+                                                      TileExprImage Offset) {
+  FailureOr<SmallVector<int64_t, 4>> Shape =
+      mergeShapes(Base.Shape, Offset.Shape);
+  if (failed(Shape))
+    return failure();
+
+  SmallVector<Value, 4> Symbols;
+  appendUniqueSymbols(Symbols, Base.Symbols);
+  appendUniqueSymbols(Symbols, Offset.Symbols);
+  AffineExpr BaseExpr = remapSymbols(Base.Expr, Base.Symbols, Symbols);
+  AffineExpr OffsetExpr = remapSymbols(Offset.Expr, Offset.Symbols, Symbols);
+  AffineExpr Expr = simplifyAffineExpr(BaseExpr + OffsetExpr, Shape->size(),
+                                       Symbols.size());
+  return PointerExprImage{Base.Base, Expr, std::move(*Shape),
+                          std::move(Symbols)};
+}
+
+static FailureOr<PointerExprImage> parsePointerExpr(Value Ptr) {
+  MLIRContext *Context = Ptr.getContext();
+  if (auto Base = Ptr.getDefiningOp<tile::MakePtrOp>())
+    return PointerExprImage{Base.getResult(), getAffineConstantExpr(0, Context),
+                            {}, {}};
+
+  if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>())
+    return parsePointerExpr(Splat.getSrc());
+
+  if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
+    FailureOr<PointerExprImage> Base = parsePointerExpr(AddPtr.getPtr());
+    FailureOr<TileExprImage> Offset = parseTileExpr(AddPtr.getOffset());
+    if (failed(Base) || failed(Offset))
+      return failure();
+    return mergePointerOffset(std::move(*Base), std::move(*Offset));
+  }
+
+  if (isa<tile::PointerType>(Ptr.getType()))
+    return PointerExprImage{Ptr, getAffineConstantExpr(0, Context), {}, {}};
+  if (auto TensorTy = dyn_cast<RankedTensorType>(Ptr.getType())) {
+    if (isa<tile::PointerType>(TensorTy.getElementType()))
+      return PointerExprImage{Ptr, getAffineConstantExpr(0, Context),
+                              rankedShape(Ptr.getType()), {}};
+  }
+
+  return failure();
 }
 
 static FailureOr<PresburgerAccessImage>
@@ -578,11 +625,7 @@ static FailureOr<AccessImage> analyzeTilePointerImage(Operation &Op,
     return Image;
   }
 
-  auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>();
-  if (!AddPtr)
-    return failure();
-
-  FailureOr<TileExprImage> Offset = parseTileExpr(AddPtr.getOffset());
+  FailureOr<PointerExprImage> Offset = parsePointerExpr(Ptr);
   if (failed(Offset))
     return failure();
 
@@ -598,7 +641,7 @@ static FailureOr<AccessImage> analyzeTilePointerImage(Operation &Op,
   if (failed(Proof))
     return failure();
 
-  return AccessImage{&Op, AddPtr.getPtr(), std::move(Offset->Shape),
+  return AccessImage{&Op, Offset->Base, std::move(Offset->Shape),
                      std::move(AccessMap), std::move(*Proof)};
 }
 
@@ -637,10 +680,10 @@ FailureOr<TileAccess> TileAccessAnalysis::getAccess(Value Ptr) const {
     return getAccess(Splat.getSrc());
 
   if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
-    auto Base = AddPtr.getPtr().getDefiningOp<tile::MakePtrOp>();
-    if (!Base)
+    FailureOr<TileAccess> BaseAccess = getAccess(AddPtr.getPtr());
+    if (failed(BaseAccess))
       return failure();
-    return TileAccess{Base, AddPtr.getOffset()};
+    return TileAccess{BaseAccess->Base, AddPtr.getOffset()};
   }
 
   if (auto Base = Ptr.getDefiningOp<tile::MakePtrOp>())
@@ -666,6 +709,16 @@ bool TileAccessAnalysis::sameAddress(TileAccess Lhs, TileAccess Rhs) const {
 
 FailureOr<TileExprImage> analyzeTileExpr(Value Value) {
   FailureOr<TileExprImage> Parsed = parseTileExpr(Value);
+  if (failed(Parsed))
+    return failure();
+  Parsed->Expr =
+      simplifyAffineExpr(Parsed->Expr, Parsed->Shape.size(),
+                         Parsed->Symbols.size());
+  return Parsed;
+}
+
+FailureOr<PointerExprImage> analyzePointerExpr(Value Ptr) {
+  FailureOr<PointerExprImage> Parsed = parsePointerExpr(Ptr);
   if (failed(Parsed))
     return failure();
   Parsed->Expr =

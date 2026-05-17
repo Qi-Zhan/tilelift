@@ -26,6 +26,13 @@ struct TileExprImage {
   mlir::SmallVector<mlir::Value, 4> Symbols;
 };
 
+struct PointerExprImage {
+  mlir::Value Base;
+  mlir::AffineExpr Expr;
+  mlir::SmallVector<int64_t, 4> Shape;
+  mlir::SmallVector<mlir::Value, 4> Symbols;
+};
+
 struct AccessImage {
   mlir::Operation *Op;
   mlir::Value Base;
@@ -52,6 +59,7 @@ public:
 };
 
 mlir::FailureOr<TileExprImage> analyzeTileExpr(mlir::Value Value);
+mlir::FailureOr<PointerExprImage> analyzePointerExpr(mlir::Value Ptr);
 bool sameAccessImage(const AccessImage &A, const AccessImage &B);
 std::optional<mlir::SmallVector<int32_t, 4>>
 matchingTransposeOrder(const AccessImage &StoreImage,

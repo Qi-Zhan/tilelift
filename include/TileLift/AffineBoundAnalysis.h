@@ -6,6 +6,7 @@
 #include "mlir/IR/ValueRange.h"
 #include "mlir/Support/LogicalResult.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallVector.h"
 
 #include <cstdint>
 #include <optional>
@@ -20,13 +21,15 @@ struct IntegerValueBounds {
 using IntegerValueBoundLookup =
     llvm::function_ref<std::optional<IntegerValueBounds>(mlir::Value)>;
 
-mlir::FailureOr<mlir::SmallVector<int64_t, 4>>
-proveUniformAffineBound(mlir::AffineMap Map, mlir::ValueRange Operands,
-                        IntegerValueBoundLookup LookupValueBounds);
+struct AffineBoundResult {
+  mlir::AffineMap Map;
+  llvm::SmallVector<mlir::Value, 4> Operands;
+  bool RequiresRuntimeMask = false;
+};
 
-mlir::FailureOr<mlir::SmallVector<int64_t, 4>>
-computeMaxAffineBound(mlir::AffineMap Map, mlir::ValueRange Operands,
-                      IntegerValueBoundLookup LookupValueBounds);
+mlir::FailureOr<AffineBoundResult>
+analyzeAffineBound(mlir::AffineMap Map, mlir::ValueRange Operands,
+                   IntegerValueBoundLookup LookupValueBounds);
 
 } // namespace tile_lift
 

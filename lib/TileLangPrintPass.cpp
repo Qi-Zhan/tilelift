@@ -439,6 +439,40 @@ private:
     return "<affine-expr>";
   }
 
+  SmallVector<std::string, 4> affineMapResults(AffineMap Map,
+                                               ValueRange Operands) {
+    SmallVector<std::string, 4> Dims;
+    SmallVector<std::string, 4> Symbols;
+    for (unsigned I = 0; I < Map.getNumDims(); ++I)
+      Dims.push_back(I < Operands.size() ? name(Operands[I])
+                                          : ("dim" + std::to_string(I)));
+    for (Value Operand : Operands.drop_front(Map.getNumDims()))
+      Symbols.push_back(name(Operand));
+    while (Symbols.size() < Map.getNumSymbols())
+      Symbols.push_back("sym" + std::to_string(Symbols.size()));
+
+    SmallVector<std::string, 4> Results;
+    for (AffineExpr Result : Map.getResults())
+      Results.push_back(affineExpr(Result, Dims, Symbols));
+    return Results;
+  }
+
+  std::string affineMapLowerBound(AffineMap Map, ValueRange Operands) {
+    SmallVector<std::string, 4> Results = affineMapResults(Map, Operands);
+    if (Results.empty())
+      return "0";
+    return Results.size() == 1 ? Results.front()
+                               : ("max(" + llvm::join(Results, ", ") + ")");
+  }
+
+  std::string affineMapUpperBound(AffineMap Map, ValueRange Operands) {
+    SmallVector<std::string, 4> Results = affineMapResults(Map, Operands);
+    if (Results.empty())
+      return "0";
+    return Results.size() == 1 ? Results.front()
+                               : ("min(" + llvm::join(Results, ", ") + ")");
+  }
+
   std::string constantLiteral(Attribute Value) {
     if (auto Int = dyn_cast<IntegerAttr>(Value))
       return std::to_string(Int.getInt());
@@ -1185,6 +1219,8 @@ private:
       return printBroadcast(Broadcast, Indent);
     if (auto Reshape = dyn_cast<tile::ReshapeOp>(Op))
       return printReshape(Reshape, Indent);
+    if (auto Split = dyn_cast<tile::SplitOp>(Op))
+      return printSplit(Split);
     if (auto Trans = dyn_cast<tile::TransOp>(Op))
       return printTrans(Trans, Indent);
     if (auto Load = dyn_cast<tile::LoadOp>(Op))
@@ -1493,12 +1529,14 @@ private:
 
   bool printAddPtr(tile::AddPtrOp Op, StringRef Indent) {
     resultName(Op.getResult());
+    Value Ptr = Op.getPtr();
+    Value Offset = Op.getOffset();
     std::string Base = pointerBaseExpr(Op.getPtr());
     Pointers[Op.getResult()] =
-        PointerInfo{Base, Op.getOffset(),
-                    [this, Offset = Op.getOffset()](
-                        ArrayRef<std::string> Indices) {
-                      return exprAt(Offset, Indices);
+        PointerInfo{Base, Offset,
+                    [this, Ptr, Offset](ArrayRef<std::string> Indices) {
+                      return addExpr(pointerOffsetExpr(Ptr, Indices),
+                                     exprAt(Offset, Indices));
                     }};
     OS << Indent << "# " << name(Op.getResult()) << " = ptr("
        << Base << ", " << name(Op.getOffset()) << ")\n";
@@ -1652,6 +1690,21 @@ private:
     return true;
   }
 
+  bool printSplit(tile::SplitOp Op) {
+    Value Src = Op.getSrc();
+    TensorExprs[Op.getOutLhs()] = [=](ArrayRef<std::string> Indices) {
+      SmallVector<std::string, 4> SrcIndices(Indices.begin(), Indices.end());
+      SrcIndices.push_back("0");
+      return exprAt(Src, SrcIndices);
+    };
+    TensorExprs[Op.getOutRhs()] = [=](ArrayRef<std::string> Indices) {
+      SmallVector<std::string, 4> SrcIndices(Indices.begin(), Indices.end());
+      SrcIndices.push_back("1");
+      return exprAt(Src, SrcIndices);
+    };
+    return true;
+  }
+
   bool printTrans(tile::TransOp Op, StringRef Indent) {
     Value Src = Op.getSrc();
     SmallVector<int32_t, 4> Order(Op.getOrder().begin(), Op.getOrder().end());
@@ -1722,11 +1775,12 @@ private:
                       << ":\n";
                    OS << BodyIndent << "    " << exprAt(Op.getResult(), Indices)
                       << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
-                   if (Op.getOther())
-                     OS << BodyIndent << "else:\n"
-                        << BodyIndent << "    "
-                        << exprAt(Op.getResult(), Indices) << " = "
-                        << exprAt(Op.getOther(), Indices) << "\n";
+                   OS << BodyIndent << "else:\n"
+                      << BodyIndent << "    "
+                      << exprAt(Op.getResult(), Indices) << " = "
+                      << (Op.getOther() ? exprAt(Op.getOther(), Indices)
+                                        : std::string("0"))
+                      << "\n";
                  });
     return true;
   }
@@ -1825,12 +1879,13 @@ private:
           {Src,
            {"reduce1_src_" + std::to_string(SrcShape[0]),
             SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
-                "], forward_fn=lambda q: (q % 4, q // 4))"}});
+                "], forward_fn=lambda q: (q, 0))"}});
       Layouts.push_back(
           {Dst,
            {"reduce1_dst", DstName.str() +
                                ": TL.Fragment([1], forward_fn=lambda p, rep: "
-                               "(rep, 0), replicate=4)"}});
+                               "(rep, 0), replicate=" +
+                               std::to_string(SrcShape[0]) + ")"}});
     } else if (SrcShape.size() == 2 && Axis == 1 && DstShape.size() == 1 &&
                DstShape[0] == SrcShape[0]) {
       Layouts.push_back(
@@ -2034,12 +2089,10 @@ private:
   bool printAffineFor(affine::AffineForOp For, StringRef Indent) {
     std::string IV = freshValue();
     bind(For.getInductionVar(), IV);
-    std::string Lower = For.hasConstantLowerBound()
-                            ? std::to_string(For.getConstantLowerBound())
-                            : "0";
-    std::string Upper = For.hasConstantUpperBound()
-                            ? std::to_string(For.getConstantUpperBound())
-                            : name(For.getUpperBoundOperands().front());
+    std::string Lower =
+        affineMapLowerBound(For.getLowerBoundMap(), For.getLowerBoundOperands());
+    std::string Upper =
+        affineMapUpperBound(For.getUpperBoundMap(), For.getUpperBoundOperands());
     SmallVector<std::string, 4> IterNames;
     for (auto It : llvm::enumerate(For.getRegionIterArgs())) {
       std::string Iter = initLoopCarriedValue(For.getInits()[It.index()],

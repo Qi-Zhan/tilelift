@@ -8,6 +8,8 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
 
+#include <functional>
+
 using namespace mlir;
 
 namespace tile_lift {
@@ -82,7 +84,8 @@ static void addProgramIdFacts(FlatLinearConstraints &Domain,
   }
 
   if (GridUpper) {
-    SmallVector<int64_t, 8> LessThanUpper = emptyConstraint(Domain.getNumVars());
+    SmallVector<int64_t, 8> LessThanUpper =
+        emptyConstraint(Domain.getNumVars());
     LessThanUpper[Pos] = -1;
     LessThanUpper[*GridUpper] = 1;
     LessThanUpper.back() = -1;
@@ -91,8 +94,7 @@ static void addProgramIdFacts(FlatLinearConstraints &Domain,
 }
 
 static unsigned ensureValueVar(FlatLinearConstraints &Domain,
-                               DenseMap<Value, unsigned> &ValueToVar,
-                               Value V) {
+                               DenseMap<Value, unsigned> &ValueToVar, Value V) {
   auto Existing = ValueToVar.find(V);
   if (Existing != ValueToVar.end())
     return Existing->second;
@@ -131,8 +133,7 @@ static void addValueFacts(FlatLinearConstraints &Domain,
     Value Src = Def->getOperand(0);
     unsigned SrcPos = ensureValueVar(Domain, ValueToVar, Src);
     addVarEquality(Domain, Pos, SrcPos);
-    addValueFacts(Domain, ValueToVar, Visited, Src, SrcPos,
-                  LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Src, SrcPos, LookupValueBounds);
     return;
   }
 
@@ -141,10 +142,8 @@ static void addValueFacts(FlatLinearConstraints &Domain,
     Value Rhs = Add.getRhs();
     unsigned LhsPos = ensureValueVar(Domain, ValueToVar, Lhs);
     unsigned RhsPos = ensureValueVar(Domain, ValueToVar, Rhs);
-    addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos,
-                  LookupValueBounds);
-    addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos,
-                  LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos, LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos, LookupValueBounds);
     SmallVector<int64_t, 8> Eq = emptyConstraint(Domain.getNumVars());
     Eq[Pos] = -1;
     Eq[LhsPos] = 1;
@@ -158,10 +157,8 @@ static void addValueFacts(FlatLinearConstraints &Domain,
     Value Rhs = Sub.getRhs();
     unsigned LhsPos = ensureValueVar(Domain, ValueToVar, Lhs);
     unsigned RhsPos = ensureValueVar(Domain, ValueToVar, Rhs);
-    addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos,
-                  LookupValueBounds);
-    addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos,
-                  LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos, LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos, LookupValueBounds);
     SmallVector<int64_t, 8> Eq = emptyConstraint(Domain.getNumVars());
     Eq[Pos] = -1;
     Eq[LhsPos] = 1;
@@ -246,16 +243,16 @@ buildAffineBoundDomain(AffineMap Map, ValueRange Operands,
       addVarEquality(Domain, Pos, Existing->second);
     else
       ValueToVar[Operand] = Pos;
-    addValueFacts(Domain, ValueToVar, Visited, Operand, Pos,
-                  LookupValueBounds);
+    addValueFacts(Domain, ValueToVar, Visited, Operand, Pos, LookupValueBounds);
   }
 
   padFlattenedExprs(FlattenedExprs, Domain.getNumVars());
   return AffineBoundDomain{std::move(Domain), std::move(FlattenedExprs)};
 }
 
-static FailureOr<int64_t> proveUniformFlatExpr(
-    const FlatLinearConstraints &Domain, ArrayRef<int64_t> Expr) {
+static FailureOr<int64_t>
+proveUniformFlatExpr(const FlatLinearConstraints &Domain,
+                     ArrayRef<int64_t> Expr) {
   std::optional<SmallVector<presburger::MPInt, 8>> Sample =
       Domain.findIntegerSample();
   if (!Sample)
@@ -287,9 +284,50 @@ static FailureOr<int64_t> proveUniformFlatExpr(
   return Value;
 }
 
+static AffineExpr inputExpr(unsigned Input, unsigned NumDims,
+                            MLIRContext *Context) {
+  if (Input < NumDims)
+    return getAffineDimExpr(Input, Context);
+  return getAffineSymbolExpr(Input - NumDims, Context);
+}
+
+static bool proveCandidateUpper(AffineMap Map, AffineMap Candidate,
+                                ValueRange Operands,
+                                IntegerValueBoundLookup LookupValueBounds) {
+  if (Map.getNumResults() != Candidate.getNumResults() ||
+      Map.getNumDims() != Candidate.getNumDims() ||
+      Map.getNumSymbols() != Candidate.getNumSymbols())
+    return false;
+
+  MLIRContext *Context = Map.getContext();
+  for (auto It : llvm::zip_equal(Map.getResults(), Candidate.getResults())) {
+    AffineMap CompareMap =
+        AffineMap::get(Map.getNumDims(), Map.getNumSymbols(),
+                       {std::get<0>(It), std::get<1>(It)}, Context);
+    FailureOr<AffineBoundDomain> Domain =
+        buildAffineBoundDomain(CompareMap, Operands, LookupValueBounds);
+    if (failed(Domain) || Domain->FlattenedExprs.size() != 2)
+      return false;
+
+    ArrayRef<int64_t> Original = Domain->FlattenedExprs[0];
+    ArrayRef<int64_t> Upper = Domain->FlattenedExprs[1];
+    SmallVector<int64_t, 8> OriginalGreater;
+    OriginalGreater.reserve(Original.size());
+    for (auto Coeffs : llvm::zip_equal(Original, Upper))
+      OriginalGreater.push_back(std::get<0>(Coeffs) - std::get<1>(Coeffs));
+    OriginalGreater.back() -= 1;
+
+    FlatLinearConstraints HasOriginalGreater = Domain->Domain;
+    HasOriginalGreater.addInequality(OriginalGreater);
+    if (!HasOriginalGreater.isIntegerEmpty())
+      return false;
+  }
+  return true;
+}
+
 } // namespace
 
-FailureOr<SmallVector<int64_t, 4>>
+static FailureOr<SmallVector<int64_t, 4>>
 proveUniformAffineBound(AffineMap Map, ValueRange Operands,
                         IntegerValueBoundLookup LookupValueBounds) {
   FailureOr<AffineBoundDomain> BoundDomain =
@@ -308,15 +346,29 @@ proveUniformAffineBound(AffineMap Map, ValueRange Operands,
   return Constants;
 }
 
-FailureOr<SmallVector<int64_t, 4>>
-computeMaxAffineBound(AffineMap Map, ValueRange Operands,
-                      IntegerValueBoundLookup LookupValueBounds) {
+static AffineBoundResult constantBoundResult(AffineMap SourceMap,
+                                             ArrayRef<int64_t> Constants,
+                                             bool RequiresRuntimeMask) {
+  SmallVector<AffineExpr, 4> Exprs;
+  MLIRContext *Context = SourceMap.getContext();
+  for (int64_t Constant : Constants)
+    Exprs.push_back(getAffineConstantExpr(Constant, Context));
+  return AffineBoundResult{
+      AffineMap::get(/*dimCount=*/0, /*symbolCount=*/0, Exprs, Context), {},
+      RequiresRuntimeMask};
+}
+
+static FailureOr<AffineBoundResult>
+computeMaxAffineBoundExpr(AffineMap Map, ValueRange Operands,
+                          IntegerValueBoundLookup LookupValueBounds) {
   FailureOr<AffineBoundDomain> BoundDomain =
       buildAffineBoundDomain(Map, Operands, LookupValueBounds);
-  if (failed(BoundDomain))
+  if (failed(BoundDomain) || Map.getNumInputs() != Operands.size())
     return failure();
 
-  SmallVector<int64_t, 4> MaxBounds;
+  MLIRContext *Context = Map.getContext();
+  SmallVector<int64_t, 4> Constants;
+  bool HasConstantMax = true;
   for (ArrayRef<int64_t> Expr : BoundDomain->FlattenedExprs) {
     FlatLinearConstraints Bounded = BoundDomain->Domain;
     unsigned ExprVar = Bounded.appendVar(presburger::VarKind::Local);
@@ -330,12 +382,105 @@ computeMaxAffineBound(AffineMap Map, ValueRange Operands,
 
     std::optional<int64_t> Max =
         Bounded.getConstantBound64(presburger::BoundType::UB, ExprVar);
-    if (!Max)
-      return failure();
-    MaxBounds.push_back(*Max);
+    if (!Max) {
+      HasConstantMax = false;
+      break;
+    }
+    Constants.push_back(*Max);
+  }
+  if (HasConstantMax)
+    return constantBoundResult(Map, Constants, /*RequiresRuntimeMask=*/true);
+
+  SmallVector<bool, 8> ProjectedInputs(Operands.size(), false);
+  SmallVector<unsigned, 4> ProjectedPositions;
+  for (auto It : llvm::enumerate(Operands)) {
+    std::optional<IntegerValueBounds> Bounds = LookupValueBounds(It.value());
+    if (!Bounds || !Bounds->Lower || !Bounds->Upper)
+      continue;
+    ProjectedInputs[It.index()] = true;
+    // computeMaxAffineBoundExpr inserts the optimized result as leading
+    // dim 0, so original map inputs shift right by one column.
+    ProjectedPositions.push_back(static_cast<unsigned>(It.index()) + 1);
+  }
+  if (ProjectedPositions.empty())
+    return failure();
+
+  SmallVector<unsigned, 4> KeptDimInputs;
+  SmallVector<unsigned, 4> KeptSymbolInputs;
+  SmallVector<Value, 4> NewOperands;
+  for (unsigned Input = 0; Input < Operands.size(); ++Input) {
+    if (ProjectedInputs[Input])
+      continue;
+    if (Input < Map.getNumDims())
+      KeptDimInputs.push_back(Input);
+    else
+      KeptSymbolInputs.push_back(Input);
+    NewOperands.push_back(Operands[Input]);
   }
 
-  return MaxBounds;
+  SmallVector<AffineExpr, 4> ResultExprs;
+  SmallVector<AffineExpr, 4> SameArityExprs;
+  llvm::sort(ProjectedPositions, std::greater<unsigned>());
+  for (ArrayRef<int64_t> Expr : BoundDomain->FlattenedExprs) {
+    FlatLinearConstraints Projected = BoundDomain->Domain;
+    unsigned ExprPos = Projected.insertDimVar(/*pos=*/0);
+    SmallVector<int64_t, 8> Eq(Projected.getNumVars() + 1, 0);
+    Eq[ExprPos] = 1;
+    for (unsigned I = 0, E = Expr.size() - 1; I < E; ++I)
+      Eq[I + 1] = -Expr[I];
+    Eq.back() = -Expr.back();
+    Projected.addEquality(Eq);
+
+    for (unsigned Pos : ProjectedPositions)
+      Projected.projectOut(Pos);
+    if (Projected.getNumLocalVars() != 0)
+      Projected.projectOut(
+          Projected.getVarKindOffset(presburger::VarKind::Local),
+          Projected.getNumLocalVars());
+
+    SmallVector<AffineMap, 1> LowerBounds(1);
+    SmallVector<AffineMap, 1> UpperBounds(1);
+    Projected.getSliceBounds(/*offset=*/0, /*num=*/1, Context, &LowerBounds,
+                             &UpperBounds, /*closedUB=*/true);
+    AffineMap Upper = UpperBounds.front();
+    if (!Upper || Upper.getNumResults() != 1)
+      return failure();
+
+    AffineExpr UpperExpr = Upper.getResult(0);
+    ResultExprs.push_back(UpperExpr);
+
+    DenseMap<AffineExpr, AffineExpr> SameArityReplacements;
+    for (auto It : llvm::enumerate(KeptDimInputs)) {
+      SameArityReplacements[getAffineDimExpr(It.index(), Context)] =
+          inputExpr(It.value(), Map.getNumDims(), Context);
+    }
+    for (auto It : llvm::enumerate(KeptSymbolInputs)) {
+      SameArityReplacements[getAffineSymbolExpr(It.index(), Context)] =
+          inputExpr(It.value(), Map.getNumDims(), Context);
+    }
+    SameArityExprs.push_back(UpperExpr.replace(SameArityReplacements));
+  }
+
+  AffineMap SameArity = AffineMap::get(Map.getNumDims(), Map.getNumSymbols(),
+                                       SameArityExprs, Context);
+  if (!proveCandidateUpper(Map, SameArity, Operands, LookupValueBounds))
+    return failure();
+
+  AffineMap Result = AffineMap::get(
+      KeptDimInputs.size(), KeptSymbolInputs.size(), ResultExprs, Context);
+  return AffineBoundResult{Result, std::move(NewOperands),
+                           /*RequiresRuntimeMask=*/true};
+}
+
+FailureOr<AffineBoundResult>
+analyzeAffineBound(AffineMap Map, ValueRange Operands,
+                   IntegerValueBoundLookup LookupValueBounds) {
+  FailureOr<SmallVector<int64_t, 4>> Uniform =
+      proveUniformAffineBound(Map, Operands, LookupValueBounds);
+  if (succeeded(Uniform))
+    return constantBoundResult(Map, *Uniform, /*RequiresRuntimeMask=*/false);
+
+  return computeMaxAffineBoundExpr(Map, Operands, LookupValueBounds);
 }
 
 } // namespace tile_lift

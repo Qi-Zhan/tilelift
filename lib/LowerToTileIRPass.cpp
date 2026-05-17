@@ -63,6 +63,12 @@ static std::optional<ArrayRef<int64_t>> rankedShape(Type Ty) {
   return std::nullopt;
 }
 
+static Type elementTypeOrSelf(Type Ty) {
+  if (auto Shaped = dyn_cast<ShapedType>(Ty))
+    return Shaped.getElementType();
+  return Ty;
+}
+
 static FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>>
 constantParallelBounds(affine::AffineParallelOp Parallel) {
   AffineMap LowerMap = Parallel.getLowerBoundsMap();
@@ -88,36 +94,6 @@ static std::string integerSetText(IntegerSet Set) {
   llvm::raw_string_ostream OS(Text);
   Set.print(OS);
   return Text;
-}
-
-static std::string affineExprText(AffineExpr Expr) {
-  std::string Text;
-  llvm::raw_string_ostream OS(Text);
-  Expr.print(OS);
-  return Text;
-}
-
-static std::optional<int64_t> matchGridStrideUpperBound(AffineMap Map) {
-  if (Map.getNumResults() != 1 || Map.getNumDims() != 1 ||
-      Map.getNumSymbols() != 3)
-    return std::nullopt;
-
-  std::string Text = affineExprText(Map.getResult(0));
-  if (!StringRef(Text).contains("floordiv"))
-    return std::nullopt;
-  if (!StringRef(Text).contains("-d0") ||
-      !StringRef(Text).contains("s0 * ") ||
-      !StringRef(Text).contains("s1") ||
-      !StringRef(Text).contains("- s2 * ") ||
-      !StringRef(Text).contains("- 1"))
-    return std::nullopt;
-
-  // Polygeist emits the CUDA grid-stride trip count as:
-  //   ((-thread + grid * block + nthreads - pid * block - 1)
-  //      floordiv (grid * block))
-  // Given grid = ceil(nthreads / block), pid < grid, and thread >= 0, the
-  // maximum trip count is one for the extracted single-block program.
-  return 1;
 }
 
 class TileLowerer {
@@ -648,28 +624,24 @@ private:
       return {Map, std::move(Materialized)};
 
     auto LookupValueBounds = [&](Value V) { return integerBoundsForValue(V); };
-    FailureOr<SmallVector<int64_t, 4>> Constants =
-        proveUniformAffineBound(Map, Operands, LookupValueBounds);
-    bool RequiresRuntimeMask = failed(Constants);
-    if (RequiresRuntimeMask && !AllowRuntimeMask)
+    FailureOr<AffineBoundResult> Bound =
+        analyzeAffineBound(Map, Operands, LookupValueBounds);
+    if (failed(Bound))
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
-    if (RequiresRuntimeMask)
-      Constants = computeMaxAffineBound(Map, Operands, LookupValueBounds);
-    if (failed(Constants)) {
-      if (std::optional<int64_t> GridStrideMax =
-              matchGridStrideUpperBound(Map))
-        Constants = SmallVector<int64_t, 4>{*GridStrideMax};
-    }
-    if (failed(Constants))
+    if (Bound->RequiresRuntimeMask && !AllowRuntimeMask)
       fail(ErrorOp, "tilelift lower requires scalar loop bounds");
 
-    SmallVector<AffineExpr, 4> Exprs;
-    MLIRContext *Context = Func.getContext();
-    for (int64_t Constant : *Constants)
-      Exprs.push_back(getAffineConstantExpr(Constant, Context));
-    LoweredAffineBound Result{
-        AffineMap::get(/*dimCount=*/0, /*symbolCount=*/0, Exprs, Context), {}};
-    if (RequiresRuntimeMask) {
+    SmallVector<Value, 4> BoundOperands;
+    BoundOperands.reserve(Bound->Operands.size());
+    for (Value Operand : Bound->Operands) {
+      Value Materialized = materializeOperand(Operand, ErrorOp);
+      if (isa<ShapedType>(Materialized.getType()))
+        fail(ErrorOp,
+             "tilelift lower symbolic loop bound still depends on thread");
+      BoundOperands.push_back(Materialized);
+    }
+    LoweredAffineBound Result{Bound->Map, std::move(BoundOperands)};
+    if (Bound->RequiresRuntimeMask) {
       if (Map.getNumResults() != 1)
         fail(ErrorOp, "tilelift lower only supports one masked loop bound");
       Result.RuntimeMap = Map;
@@ -1129,8 +1101,13 @@ private:
 
   LogicalResult executeMemRefAlloca(memref::AllocaOp Alloca) {
     auto MemRefTy = cast<MemRefType>(Alloca.getMemref().getType());
+    Type ElementTy = MemRefTy.getElementType();
+    if (isa<ShapedType, tile::PointerType>(ElementTy))
+      return Alloca.emitError("tilelift lower only supports local alloca with "
+                              "scalar element type, got ")
+             << ElementTy;
     Type PtrTy =
-        tile::PointerType::get(Func.getContext(), MemRefTy.getElementType());
+        tile::PointerType::get(Func.getContext(), ElementTy);
     auto Ptr = Builder.create<tile::MakePtrOp>(Alloca.getLoc(), PtrTy);
     markLocalAllocaPointer(Ptr, MemRefTy);
     bindValue(Alloca.getMemref(), Ptr.getResult());
@@ -1144,10 +1121,11 @@ private:
       return executeUnsupported(&Op);
 
     Value Base = materializeOperand(Op.getOperand(0), Op);
-    if (!isa<tile::PointerType>(Base.getType()))
+    if (!tilePointerPointeeType(Base.getType()))
       return Op.emitError("tilelift lower requires memref2pointer base to map "
                           "to tt.ptr");
 
+    Base = emitLocalContextBasePointer(Op.getLoc(), Base, Op);
     bindValue(Op.getResult(0), Base);
     EraseRoots.push_back(&Op);
     EraseRootSet.insert(&Op);
@@ -1164,10 +1142,29 @@ private:
                           "map to tt.ptr");
 
     Value Offset = materializeOperand(Op.getOperand(1), Op);
+    auto SourceMemRefTy = dyn_cast<MemRefType>(Op.getOperand(0).getType());
+    if (!SourceMemRefTy)
+      return Op.emitError("tilelift lower requires polygeist.subindex source "
+                          "to be a memref");
     auto ResultMemRefTy = dyn_cast<MemRefType>(Op.getResult(0).getType());
     if (!ResultMemRefTy)
       return Op.emitError("tilelift lower requires polygeist.subindex result "
                           "to be a memref");
+
+    int64_t Stride = 1;
+    for (int64_t Extent : SourceMemRefTy.getShape().drop_front()) {
+      if (ShapedType::isDynamic(Extent))
+        return Op.emitError("tilelift lower requires static polygeist.subindex "
+                            "trailing source dimensions");
+      Stride *= Extent;
+    }
+    if (Stride != 1) {
+      Value Scale =
+          Builder.create<arith::ConstantIndexOp>(Op.getLoc(), Stride);
+      coerceBinaryOperands(Op.getLoc(), Offset, Scale, Op);
+      Offset = Builder.create<arith::MulIOp>(Op.getLoc(), Offset, Scale)
+                   .getResult();
+    }
 
     Type ElementTy = ResultMemRefTy.getElementType();
     Type PtrTy =
@@ -1213,9 +1210,13 @@ private:
                              "llvm.getelementptr for this pointee type");
       Offset = divideOffset(GEP.getLoc(), Offset, *Bytes, *GEP);
     } else if (SourceElementTy != ElementTy) {
-      return GEP.emitError("tilelift lower only supports llvm.getelementptr "
-                           "with matching source/base element types or i8 "
-                           "byte offsets");
+      std::optional<uint64_t> SourceBytes = scalarByteWidth(SourceElementTy);
+      std::optional<uint64_t> BaseBytes = scalarByteWidth(ElementTy);
+      if (!SourceBytes || !BaseBytes || *SourceBytes != *BaseBytes)
+        return GEP.emitError("tilelift lower only supports llvm.getelementptr "
+                             "with matching source/base element types, "
+                             "same-width source/base element types, or i8 "
+                             "byte offsets");
     }
 
     Type PtrTy =
@@ -1228,6 +1229,25 @@ private:
     EraseRoots.push_back(GEP.getOperation());
     EraseRootSet.insert(GEP.getOperation());
     return success();
+  }
+
+  Value bitcastSameWidth(Location Loc, Value Input, Type TargetTy,
+                         Operation &ErrorOp) {
+    if (Input.getType() == TargetTy)
+      return Input;
+    std::optional<ArrayRef<int64_t>> SourceShape = rankedShape(Input.getType());
+    std::optional<ArrayRef<int64_t>> TargetShape = rankedShape(TargetTy);
+    if (SourceShape.has_value() != TargetShape.has_value() ||
+        (SourceShape && !llvm::equal(*SourceShape, *TargetShape)))
+      fail(ErrorOp, "tilelift lower cannot bitcast values with different shapes");
+    Type SourceElementTy = elementTypeOrSelf(Input.getType());
+    Type TargetElementTy = elementTypeOrSelf(TargetTy);
+    std::optional<uint64_t> SourceBytes = scalarByteWidth(SourceElementTy);
+    std::optional<uint64_t> TargetBytes = scalarByteWidth(TargetElementTy);
+    if (!SourceBytes || !TargetBytes || *SourceBytes != *TargetBytes)
+      fail(ErrorOp, "tilelift lower only supports same-width LLVM load/store "
+                    "bitcasts");
+    return Builder.create<arith::BitcastOp>(Loc, TargetTy, Input).getResult();
   }
 
   LogicalResult executeLLVMICmp(LLVM::ICmpOp ICmp) {
@@ -1271,12 +1291,15 @@ private:
     Value Mask = CurrentMask.value_or(Value());
     coerceLoadOperands(Load.getLoc(), Ptr, Mask, *Load);
 
-    Type ResultTy =
-        tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
+    Type PointeeTy = tilePointerPointeeType(Ptr.getType());
+    Type ResultTy = tileValueTypeForPointer(Ptr.getType(), PointeeTy, *Load);
     auto TileLoad = Builder.create<tile::LoadOp>(
         Load.getLoc(), ResultTy, Ptr, Mask, Value(), tile::CacheModifier::NONE,
         tile::EvictionPolicy::NORMAL, false);
-    bindValue(Load.getResult(), TileLoad.getResult());
+    Type LoadTy = tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
+    bindValue(Load.getResult(),
+              bitcastSameWidth(Load.getLoc(), TileLoad.getResult(), LoadTy,
+                               *Load));
     EraseRoots.push_back(Load.getOperation());
     EraseRootSet.insert(Load.getOperation());
     return success();
@@ -1290,8 +1313,10 @@ private:
     Value Ptr = materializeOperand(Store.getAddr(), *Store);
     Value Stored = materializeOperand(Store.getValue(), *Store);
     Value Mask = CurrentMask.value_or(Value());
-    coerceStoreOperands(Store.getLoc(), Ptr, Stored, Mask,
-                        Store.getValue().getType(), *Store);
+    Type PointeeTy = tilePointerPointeeType(Ptr.getType());
+    Type StoredTy = tileValueTypeForPointer(Ptr.getType(), PointeeTy, *Store);
+    Stored = bitcastSameWidth(Store.getLoc(), Stored, StoredTy, *Store);
+    coerceStoreOperands(Store.getLoc(), Ptr, Stored, Mask, PointeeTy, *Store);
 
     Builder.create<tile::StoreOp>(Store.getLoc(), Ptr, Stored, Mask,
                                   tile::CacheModifier::NONE,
@@ -1738,6 +1763,45 @@ private:
     return Indices;
   }
 
+  Value emitLinearElementOffset(Location Loc, ArrayRef<int64_t> OffsetShape,
+                                ArrayRef<Value> FullIndices,
+                                Operation &ErrorOp) {
+    if (FullIndices.empty())
+      return Builder.create<arith::ConstantIndexOp>(Loc, 0).getResult();
+
+    int64_t Stride = 1;
+    Value Offset;
+    for (int64_t Dim = OffsetShape.size() - 1; Dim >= 0; --Dim) {
+      Value Term = FullIndices[Dim];
+      if (Stride != 1) {
+        Value StrideValue =
+            Builder.create<arith::ConstantIndexOp>(Loc, Stride).getResult();
+        coerceBinaryOperands(Loc, Term, StrideValue, ErrorOp);
+        Term = Builder.create<arith::MulIOp>(Loc, Term, StrideValue).getResult();
+      }
+
+      if (!Offset) {
+        Offset = Term;
+      } else {
+        coerceBinaryOperands(Loc, Term, Offset, ErrorOp);
+        Offset = Builder.create<arith::AddIOp>(Loc, Term, Offset).getResult();
+      }
+
+      if (Dim == 0)
+        continue;
+      int64_t DimSizeConst = OffsetShape[Dim];
+      if (!ShapedType::isDynamic(DimSizeConst) && DimSizeConst == 1)
+        continue;
+      if (ShapedType::isDynamic(DimSizeConst) && Dim != 0)
+        fail(ErrorOp,
+             "tilelift lower only supports static trailing memref dimensions "
+             "for offsets");
+      if (!ShapedType::isDynamic(DimSizeConst))
+        Stride *= DimSizeConst;
+    }
+    return Offset;
+  }
+
   Value emitElementOffset(Location Loc, Value MemRef, ArrayRef<Value> Indices,
                           Operation &ErrorOp) {
     auto MemRefTy = dyn_cast<MemRefType>(MemRef.getType());
@@ -1789,40 +1853,47 @@ private:
         static_cast<int64_t>(FullIndices.size()))
       fail(ErrorOp, "tilelift lower memory access rank mismatch");
 
-    if (FullIndices.empty())
-      return Builder.create<arith::ConstantIndexOp>(Loc, 0).getResult();
+    return emitLinearElementOffset(Loc, OffsetShape, FullIndices, ErrorOp);
+  }
 
-    int64_t Stride = 1;
-    Value Offset;
-    for (int64_t Dim = OffsetShape.size() - 1; Dim >= 0; --Dim) {
-      Value Term = FullIndices[Dim];
-      if (Stride != 1) {
-        Value StrideValue =
-            Builder.create<arith::ConstantIndexOp>(Loc, Stride).getResult();
-        coerceBinaryOperands(Loc, Term, StrideValue, ErrorOp);
-        Term = Builder.create<arith::MulIOp>(Loc, Term, StrideValue).getResult();
-      }
+  Value emitLocalContextBasePointer(Location Loc, Value Base,
+                                    Operation &ErrorOp) {
+    auto LocalBase = Base.getDefiningOp<tile::MakePtrOp>();
+    if (!LocalBase)
+      return Base;
 
-      if (!Offset) {
-        Offset = Term;
-      } else {
-        coerceBinaryOperands(Loc, Term, Offset, ErrorOp);
-        Offset = Builder.create<arith::AddIOp>(Loc, Term, Offset).getResult();
-      }
+    auto ContextRankAttr =
+        LocalBase->getAttrOfType<IntegerAttr>("tile.alloc_context_rank");
+    if (!ContextRankAttr)
+      return Base;
 
-      if (Dim == 0)
-        continue;
-      int64_t DimSizeConst = OffsetShape[Dim];
-      if (!ShapedType::isDynamic(DimSizeConst) && DimSizeConst == 1)
-        continue;
-      if (ShapedType::isDynamic(DimSizeConst) && Dim != 0)
-        fail(ErrorOp,
-             "tilelift lower only supports static trailing memref dimensions "
-             "for offsets");
-      if (!ShapedType::isDynamic(DimSizeConst))
-        Stride *= DimSizeConst;
-    }
-    return Offset;
+    unsigned LocalContextRank = ContextRankAttr.getInt();
+    auto ShapeAttr =
+        LocalBase->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape");
+    if (!ShapeAttr)
+      fail(ErrorOp, "tilelift lower local alloca missing logical shape");
+    if (ContextStack.empty() ||
+        ContextStack.back().Coordinates.size() < LocalContextRank)
+      fail(ErrorOp,
+           "tilelift lower local alloca pointer escaped its thread context");
+
+    SmallVector<int64_t, 4> OffsetShape(ShapeAttr.asArrayRef().begin(),
+                                        ShapeAttr.asArrayRef().end());
+    SmallVector<Value, 4> FullIndices;
+    FullIndices.reserve(OffsetShape.size());
+    for (unsigned I = 0; I < LocalContextRank; ++I)
+      FullIndices.push_back(ContextStack.back().Coordinates[I]);
+    while (FullIndices.size() < OffsetShape.size())
+      FullIndices.push_back(Builder.create<arith::ConstantIndexOp>(Loc, 0));
+
+    Value Offset = emitLinearElementOffset(Loc, OffsetShape, FullIndices,
+                                           ErrorOp);
+    Type ElementTy = tilePointerPointeeType(Base.getType());
+    Type PtrTy =
+        tilePointerTypeForAddPtr(Base.getType(), Offset.getType(), ElementTy,
+                                 ErrorOp);
+    return Builder.create<tile::AddPtrOp>(Loc, PtrTy, Base, Offset)
+        .getResult();
   }
 
   Value emitTilePointer(Location Loc, Value MemRef, AffineMap Map,
