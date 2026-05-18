@@ -18,13 +18,13 @@ __global__ void hgemm_naive_f16_kernel(half *a, half *b, half *c, int M, int N,
   int m = blockIdx.y * blockDim.y + threadIdx.y;
 
   if (m < M && n < N) {
-    half psum = 0.0;
+    float psum = 0.0f;
 #pragma unroll
     for (int k = 0; k < K; k++) {
       // m row in a matrix, n col in b matrix
-      psum += a[m * K + k] * b[k * N + n];
+      psum += __half2float(a[m * K + k]) * __half2float(b[k * N + n]);
     }
-    c[m * N + n] = psum; // c[m,n]
+    c[m * N + n] = __float2half(psum); // c[m,n]
   }
 }
 
