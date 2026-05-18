@@ -110,6 +110,248 @@ struct Schedule {
   int64_t K = 0;
 };
 
+struct ScalarTerm {
+  int64_t Scale = 1;
+  Value Factor;
+};
+
+struct ScalarForm {
+  int64_t Constant = 0;
+  SmallVector<ScalarTerm, 2> Terms;
+};
+
+struct DimLinearForm {
+  SmallVector<ScalarForm, 4> DimCoeffs;
+  ScalarForm Constant;
+};
+
+static std::optional<int64_t> constantIndexOrInteger(Value V) {
+  APInt Int;
+  if (matchPattern(V, m_ConstantInt(&Int)))
+    return Int.getSExtValue();
+  return std::nullopt;
+}
+
+static bool dependsOnProgramId(Value V, unsigned Depth = 0) {
+  Operation *Def = V.getDefiningOp();
+  if (!Def || Depth > 16)
+    return false;
+  if (isa<tile::GetProgramIdOp>(Def))
+    return true;
+  return llvm::any_of(Def->getOperands(), [&](Value Operand) {
+    return dependsOnProgramId(Operand, Depth + 1);
+  });
+}
+
+static ScalarForm scalarConstant(int64_t Value) {
+  ScalarForm Form;
+  Form.Constant = Value;
+  return Form;
+}
+
+static ScalarForm scalarValue(Value Value) {
+  ScalarForm Form;
+  Form.Terms.push_back(ScalarTerm{1, Value});
+  return Form;
+}
+
+static bool isZero(const ScalarForm &Form) {
+  return Form.Constant == 0 && Form.Terms.empty();
+}
+
+static bool isConstant(const ScalarForm &Form, int64_t Value) {
+  return Form.Constant == Value && Form.Terms.empty();
+}
+
+static void dropProgramIdTerms(ScalarForm &Form) {
+  llvm::erase_if(Form.Terms, [](const ScalarTerm &Term) {
+    return dependsOnProgramId(Term.Factor);
+  });
+}
+
+static ScalarForm addScalarForms(const ScalarForm &Lhs,
+                                 const ScalarForm &Rhs) {
+  ScalarForm Result;
+  Result.Constant = Lhs.Constant + Rhs.Constant;
+  Result.Terms.append(Lhs.Terms.begin(), Lhs.Terms.end());
+  Result.Terms.append(Rhs.Terms.begin(), Rhs.Terms.end());
+  return Result;
+}
+
+static ScalarForm scaleScalarForm(const ScalarForm &Form, int64_t Scale) {
+  ScalarForm Result;
+  Result.Constant = Form.Constant * Scale;
+  for (ScalarTerm Term : Form.Terms) {
+    Term.Scale *= Scale;
+    if (Term.Scale != 0)
+      Result.Terms.push_back(Term);
+  }
+  return Result;
+}
+
+static std::optional<ScalarForm> multiplyScalarForms(const ScalarForm &Lhs,
+                                                     const ScalarForm &Rhs) {
+  if (Lhs.Terms.empty())
+    return scaleScalarForm(Rhs, Lhs.Constant);
+  if (Rhs.Terms.empty())
+    return scaleScalarForm(Lhs, Rhs.Constant);
+  return std::nullopt;
+}
+
+static std::optional<ScalarForm> splatScalarForm(Value V) {
+  auto Splat = V.getDefiningOp<tile::SplatOp>();
+  if (!Splat)
+    return std::nullopt;
+  if (auto Constant = constantIndexOrInteger(Splat.getSrc()))
+    return scalarConstant(*Constant);
+  return scalarValue(Splat.getSrc());
+}
+
+static std::optional<DimLinearForm> dimLinearForm(Value V, unsigned Rank) {
+  if (auto Range = V.getDefiningOp<tile::MakeRangeOp>()) {
+    auto Ty = rankedTensor(Range.getType());
+    if (!Ty || Ty.getRank() != 1 || Rank != 1)
+      return std::nullopt;
+    DimLinearForm Form;
+    Form.DimCoeffs.assign(1, scalarConstant(1));
+    Form.Constant =
+        scalarConstant(Range.getStartAttr().getValue().getSExtValue());
+    return Form;
+  }
+
+  if (auto Splat = V.getDefiningOp<tile::SplatOp>()) {
+    auto Ty = rankedTensor(Splat.getType());
+    if (!Ty || static_cast<unsigned>(Ty.getRank()) != Rank)
+      return std::nullopt;
+    DimLinearForm Form;
+    Form.DimCoeffs.assign(Rank, scalarConstant(0));
+    if (auto Constant = constantIndexOrInteger(Splat.getSrc()))
+      Form.Constant = scalarConstant(*Constant);
+    else
+      Form.Constant = scalarValue(Splat.getSrc());
+    dropProgramIdTerms(Form.Constant);
+    return Form;
+  }
+
+  if (auto Expand = V.getDefiningOp<tile::ExpandDimsOp>()) {
+    auto SrcTy = rankedTensor(Expand.getSrc().getType());
+    auto ResultTy = rankedTensor(Expand.getType());
+    if (!SrcTy || !ResultTy || static_cast<unsigned>(ResultTy.getRank()) != Rank)
+      return std::nullopt;
+    auto SrcForm = dimLinearForm(Expand.getSrc(), SrcTy.getRank());
+    if (!SrcForm)
+      return std::nullopt;
+    DimLinearForm Form;
+    Form.DimCoeffs.assign(SrcForm->DimCoeffs.begin(),
+                          SrcForm->DimCoeffs.end());
+    unsigned Axis = Expand.getAxis();
+    if (Axis > Form.DimCoeffs.size())
+      return std::nullopt;
+    Form.DimCoeffs.insert(Form.DimCoeffs.begin() + Axis, scalarConstant(0));
+    Form.Constant = SrcForm->Constant;
+    dropProgramIdTerms(Form.Constant);
+    return Form;
+  }
+
+  if (auto Broadcast = V.getDefiningOp<tile::BroadcastOp>()) {
+    auto SrcTy = rankedTensor(Broadcast.getSrc().getType());
+    auto ResultTy = rankedTensor(Broadcast.getType());
+    if (!SrcTy || !ResultTy || static_cast<unsigned>(ResultTy.getRank()) != Rank ||
+        SrcTy.getRank() != ResultTy.getRank())
+      return std::nullopt;
+    return dimLinearForm(Broadcast.getSrc(), Rank);
+  }
+
+  if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+    return dimLinearForm(Cast.getIn(), Rank);
+
+  if (auto Add = V.getDefiningOp<arith::AddIOp>()) {
+    auto Lhs = dimLinearForm(Add.getLhs(), Rank);
+    auto Rhs = dimLinearForm(Add.getRhs(), Rank);
+    if (!Lhs || !Rhs)
+      return std::nullopt;
+    DimLinearForm Form;
+    Form.DimCoeffs.reserve(Rank);
+    for (unsigned I = 0; I < Rank; ++I)
+      Form.DimCoeffs.push_back(
+          addScalarForms(Lhs->DimCoeffs[I], Rhs->DimCoeffs[I]));
+    Form.Constant = addScalarForms(Lhs->Constant, Rhs->Constant);
+    dropProgramIdTerms(Form.Constant);
+    return Form;
+  }
+
+  if (auto Mul = V.getDefiningOp<arith::MulIOp>()) {
+    Value LinearValue;
+    std::optional<ScalarForm> Scale = splatScalarForm(Mul.getLhs());
+    if (Scale) {
+      LinearValue = Mul.getRhs();
+    } else {
+      Scale = splatScalarForm(Mul.getRhs());
+      if (!Scale)
+        return std::nullopt;
+      LinearValue = Mul.getLhs();
+    }
+
+    auto Linear = dimLinearForm(LinearValue, Rank);
+    if (!Linear)
+      return std::nullopt;
+    for (ScalarForm &Coeff : Linear->DimCoeffs) {
+      auto Product = multiplyScalarForms(Coeff, *Scale);
+      if (!Product)
+        return std::nullopt;
+      Coeff = *Product;
+    }
+    auto Product = multiplyScalarForms(Linear->Constant, *Scale);
+    if (!Product)
+      return std::nullopt;
+    Linear->Constant = *Product;
+    dropProgramIdTerms(Linear->Constant);
+    return Linear;
+  }
+
+  return std::nullopt;
+}
+
+static std::optional<DimLinearForm> linearOffsetForm(Value Offset) {
+  auto Form = dimLinearForm(Offset, /*Rank=*/2);
+  if (!Form || Form->DimCoeffs.size() != 2)
+    return std::nullopt;
+  if (llvm::all_of(Form->DimCoeffs,
+                   [](const ScalarForm &Coeff) { return isZero(Coeff); }))
+    return std::nullopt;
+  return Form;
+}
+
+static Value materializeScalarForm(OpBuilder &Builder, Location Loc,
+                                   const ScalarForm &Form) {
+  Value Result;
+  if (Form.Constant != 0 || Form.Terms.empty())
+    Result = Builder.create<arith::ConstantIndexOp>(Loc, Form.Constant);
+  for (const ScalarTerm &Term : Form.Terms) {
+    Value TermValue = Term.Factor;
+    if (Term.Scale != 1) {
+      Value Scale = Builder.create<arith::ConstantIndexOp>(Loc, Term.Scale);
+      TermValue = Builder.create<arith::MulIOp>(Loc, TermValue, Scale);
+    }
+    if (!Result) {
+      Result = TermValue;
+      continue;
+    }
+    Result = Builder.create<arith::AddIOp>(Loc, Result, TermValue);
+  }
+  if (!Result)
+    Result = Builder.create<arith::ConstantIndexOp>(Loc, 0);
+  assert(Result.getType() == Builder.getIndexType() &&
+         "offset coefficients must be index");
+  return Result;
+}
+
+static Value materializeScalarFormSplat(OpBuilder &Builder, Location Loc,
+                                        const ScalarForm &Form,
+                                        ArrayRef<int64_t> Shape) {
+  return splat(Builder, Loc, materializeScalarForm(Builder, Loc, Form), Shape);
+}
+
 static std::optional<int64_t> chooseG(int64_t OldG) {
   for (int64_t Candidate : {64, 32, 16, 8}) {
     if (OldG >= Candidate && OldG % Candidate == 0)
@@ -182,6 +424,10 @@ private:
     std::optional<Schedule> Schedule = chooseSchedule(OldG, K);
     if (!Schedule)
       return false;
+    std::optional<DimLinearForm> OffsetForm =
+        linearOffsetForm(InputPtr.getOffset());
+    if (!OffsetForm)
+      return false;
 
     tile::StoreOp Store;
     for (Operation *User : Reduce.getResult().front().getUsers()) {
@@ -203,8 +449,8 @@ private:
     if (!updateHostLaunch(BlockFunc, OldG, Schedule->G))
       return false;
 
-    rewriteBlock(BlockFunc, Reduce, Load, InputPtr, Store, Schedule->G,
-                 Schedule->K, K);
+    rewriteBlock(BlockFunc, Reduce, Load, InputPtr, Store, *OffsetForm,
+                 Schedule->G, Schedule->K, K);
     return true;
   }
 
@@ -231,8 +477,8 @@ private:
 
   void rewriteBlock(func::FuncOp BlockFunc, tile::ReduceOp Reduce,
                     tile::LoadOp Load, tile::AddPtrOp InputPtr,
-                    tile::StoreOp Store, int64_t NewG, int64_t ChunkK,
-                    int64_t K) {
+                    tile::StoreOp Store, const DimLinearForm &OffsetForm,
+                    int64_t NewG, int64_t ChunkK, int64_t K) {
     Block &Body = BlockFunc.getBody().front();
     SmallVector<Operation *, 32> OldOps;
     for (Operation &Op : Body.without_terminator())
@@ -243,10 +489,6 @@ private:
     Type IndexTy = Builder.getIndexType();
     Type I32Ty = Builder.getI32Type();
 
-    Value C0 = Builder.create<arith::ConstantIndexOp>(Loc, 0);
-    Value C1 = Builder.create<arith::ConstantIndexOp>(Loc, 1);
-    Value CK = Builder.create<arith::ConstantIndexOp>(Loc, K);
-    Value CChunk = Builder.create<arith::ConstantIndexOp>(Loc, ChunkK);
     Value CNewG = Builder.create<arith::ConstantIndexOp>(Loc, NewG);
     Value CZeroI32 = Builder.create<arith::ConstantIntOp>(Loc, 0, 32);
 
@@ -287,12 +529,33 @@ private:
       Value GExpanded = expand(Builder, Loc, Gids, {1, NewG}, 0);
       Value GBroadcast = broadcast(Builder, Loc, GExpanded, {ChunkK, NewG});
 
-      Value TreeNumIndex =
-          Builder.create<arith::IndexCastOp>(Loc, IndexTy,
-                                             BlockFunc.getArgument(2));
-      Value TreeNum = splat(Builder, Loc, TreeNumIndex, {ChunkK, NewG});
-      Value RowBase = Builder.create<arith::MulIOp>(Loc, KBroadcast, TreeNum);
-      Value Offset = Builder.create<arith::AddIOp>(Loc, RowBase, GBroadcast);
+      SmallVector<int64_t, 2> OffsetShape{ChunkK, NewG};
+      Value Offset;
+      auto AddOffsetTerm = [&](Value Term) {
+        if (!Offset) {
+          Offset = Term;
+          return;
+        }
+        Offset = Builder.create<arith::AddIOp>(Loc, Offset, Term);
+      };
+      auto ScaleOffsetDim = [&](Value Dim, const ScalarForm &Coeff) -> Value {
+        if (isConstant(Coeff, 1))
+          return Dim;
+        Value CoeffValue =
+            materializeScalarFormSplat(Builder, Loc, Coeff, OffsetShape);
+        return Builder.create<arith::MulIOp>(Loc, Dim, CoeffValue);
+      };
+      if (!isZero(OffsetForm.Constant))
+        AddOffsetTerm(materializeScalarFormSplat(Builder, Loc,
+                                                 OffsetForm.Constant,
+                                                 OffsetShape));
+      if (!isZero(OffsetForm.DimCoeffs[0]))
+        AddOffsetTerm(ScaleOffsetDim(GBroadcast, OffsetForm.DimCoeffs[0]));
+      if (!isZero(OffsetForm.DimCoeffs[1]))
+        AddOffsetTerm(ScaleOffsetDim(KBroadcast, OffsetForm.DimCoeffs[1]));
+      if (!Offset)
+        Offset = materializeScalarFormSplat(Builder, Loc, scalarConstant(0),
+                                            OffsetShape);
 
       auto PtrTy = RankedTensorType::get(
           {ChunkK, NewG},
@@ -333,8 +596,10 @@ private:
                                   Store.getCacheAttr(), Store.getEvictAttr(),
                                   Store.getIgnoreCtaAttr());
 
-    for (Operation *Op : llvm::reverse(OldOps))
-      Op->erase();
+    for (Operation *Op : llvm::reverse(OldOps)) {
+      if (Op->use_empty())
+        Op->erase();
+    }
   }
 };
 

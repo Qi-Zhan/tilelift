@@ -468,9 +468,6 @@ private:
         continue;
       }
       bind(It.value(), name(Operand));
-      if (!isa<ShapedType>(It.value().getType()) &&
-          !isa<tile::PointerType>(It.value().getType()))
-        markHostScalar(It.value());
     }
   }
 
