@@ -79,7 +79,7 @@ def main() -> None:
             "from files checked into the bench directory."
         )
     )
-    parser.add_argument("path", type=Path, nargs="?", default=Path("bench/hecbench-new"))
+    parser.add_argument("path", type=Path, nargs="?", default=Path("bench"))
     parser.add_argument("--impl", help="only check one implementation name")
     parser.add_argument(
         "--backend",

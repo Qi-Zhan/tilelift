@@ -1,0 +1,27 @@
+{
+  "case": {
+    "name": "hecbench_new_f16atomic",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nelems": 262144
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "f16_atomic_f16",
+      "kernel": "f16AtomicOnGlobalMem",
+      "diagnosis": "Skipped as frontend unsupported: the upstream half2 atomicAdd path does not produce usable frontend MLIR, so this case is not counted in the current migration."
+    }
+  ]
+}

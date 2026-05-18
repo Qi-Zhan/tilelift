@@ -1,0 +1,87 @@
+{
+  "case": {
+    "name": "hecbench_new_moe_sum",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "num_tokens": 16384,
+      "hidden_size": 12288,
+      "topk": 2
+    }
+  ],
+  "implementations": [
+    {
+      "name": "sum_topk2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "sum_topk2.cu",
+      "launch_symbol": "launch_hecbench_master_moe_sum_topk2_f32",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "num_tokens * hidden_size"
+          ]
+        },
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_tokens * topk * hidden_size"
+          ]
+        },
+        {
+          "name": "hidden_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_tokens",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "sum_topk3",
+      "kernel": "moe_sum_kernel<TOPK=3>",
+      "diagnosis": "The upstream scalar TOPK=3 path is copied for tracking in kernels.h/main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    },
+    {
+      "name": "sum_topk4",
+      "kernel": "moe_sum_kernel<TOPK=4>",
+      "diagnosis": "The upstream scalar TOPK=4 path is copied for tracking in kernels.h/main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    },
+    {
+      "name": "sum_vec4_topk2",
+      "kernel": "moe_sum_kernel_vec4<TOPK=2>",
+      "diagnosis": "The upstream vectorized TOPK=2 path is copied for tracking in kernels.h/main.cu, but it uses a float4 reinterpret layout and has not been extracted or validated yet."
+    },
+    {
+      "name": "sum_vec4_topk3",
+      "kernel": "moe_sum_kernel_vec4<TOPK=3>",
+      "diagnosis": "The upstream vectorized TOPK=3 path is copied for tracking in kernels.h/main.cu, but it uses a float4 reinterpret layout and has not been extracted or validated yet."
+    },
+    {
+      "name": "sum_vec4_topk4",
+      "kernel": "moe_sum_kernel_vec4<TOPK=4>",
+      "diagnosis": "The upstream vectorized TOPK=4 path is copied for tracking in kernels.h/main.cu, but it uses a float4 reinterpret layout and has not been extracted or validated yet."
+    }
+  ]
+}

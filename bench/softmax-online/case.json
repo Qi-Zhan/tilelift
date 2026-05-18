@@ -1,0 +1,76 @@
+{
+  "case": {
+    "name": "hecbench_new_softmax_online",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "N": 8192,
+      "C": 50257
+    }
+  ],
+  "implementations": [
+    {
+      "name": "online2_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "online2_f32.cu",
+      "launch_symbol": "launch_hecbench_master_softmax_online2_f32",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "inp",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "online1_f32",
+      "kernel": "softmax_forward_online_kernel",
+      "diagnosis": "The upstream online softmax kernel1 path is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper. The active online2 path is already blocked in lower on thread-dependent scf.for normalization."
+    },
+    {
+      "name": "online3_f32",
+      "kernel": "softmax_forward_online_kernel3",
+      "diagnosis": "The upstream online softmax kernel3 path is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper. It should wait for the same general thread-dependent loop lowering support as online2."
+    },
+    {
+      "name": "baseline_f32",
+      "kernel": "softmax_forward_baseline_kernel",
+      "diagnosis": "The upstream baseline softmax path is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    }
+  ]
+}

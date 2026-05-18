@@ -162,7 +162,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate lifted MLIR and backend Python artifacts in each bench case directory."
     )
-    parser.add_argument("path", type=Path, nargs="?", default=Path("bench/cases"))
+    parser.add_argument("path", type=Path, nargs="?", default=Path("bench"))
     parser.add_argument("--impl", help="only generate one implementation name")
     parser.add_argument(
         "--backend",

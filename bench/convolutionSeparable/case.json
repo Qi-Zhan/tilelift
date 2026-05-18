@@ -1,0 +1,125 @@
+{
+  "case": {
+    "name": "hecbench_new_convolution_separable",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "imageW": 8192,
+      "imageH": 8192,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "conv-rows",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv-rows.cu",
+      "launch_symbol": "launch_hecbench_master_convolution_separable_rows_f32",
+      "cuda_signature": [
+        {
+          "name": "buffer",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "imageW * imageH"
+          ]
+        },
+        {
+          "name": "src",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "imageW * imageH"
+          ]
+        },
+        {
+          "name": "kernel",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "17"
+          ]
+        },
+        {
+          "name": "imageW",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "imageH",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "repeat",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    },
+    {
+      "name": "conv-cols",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv-cols.cu",
+      "launch_symbol": "launch_hecbench_master_convolution_separable_cols_f32",
+      "cuda_signature": [
+        {
+          "name": "dst",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "imageW * imageH"
+          ]
+        },
+        {
+          "name": "buffer",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "imageW * imageH"
+          ]
+        },
+        {
+          "name": "kernel",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "17"
+          ]
+        },
+        {
+          "name": "imageW",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "imageH",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "repeat",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ]
+}

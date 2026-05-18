@@ -1,0 +1,86 @@
+{
+  "case": {
+    "name": "hecbench_new_convolution1d",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "input_width": 134217728,
+      "mask_width": 9,
+      "block_size": 1024
+    }
+  ],
+  "implementations": [
+    {
+      "name": "conv1d_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv1d_f32.cu",
+      "launch_symbol": "launch_hecbench_master_convolution1d_conv1d_f32",
+      "cuda_signature": [
+        {
+          "name": "in",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "input_width"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "input_width"
+          ]
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "mask_width"
+          ]
+        },
+        {
+          "name": "input_width",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "mask_width",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "block_size",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "conv1d_tiled",
+      "kernel": "conv1d_tiled",
+      "diagnosis": "The upstream tiled shared-memory convolution path is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    },
+    {
+      "name": "conv1d_tiled_caching",
+      "kernel": "conv1d_tiled_caching",
+      "diagnosis": "The upstream tiled shared-memory convolution path with mask caching is copied for tracking in main.cu, but it has not been extracted or validated yet."
+    }
+  ]
+}

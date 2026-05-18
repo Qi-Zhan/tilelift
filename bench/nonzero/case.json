@@ -1,0 +1,65 @@
+{
+  "case": {
+    "name": "hecbench_new_nonzero",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0,
+    "rtol": 0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nrows": 2048,
+      "ncols": 2048,
+      "nzero": 4194304,
+      "repeat": 100
+    }
+  ],
+  "implementations": [
+    {
+      "name": "write_indices_i64_scalar_dims",
+      "dtype": "int64",
+      "output_dtype": "int64",
+      "cuda": "write_indices_i64_scalar_dims.cu",
+      "launch_symbol": "launch_hecbench_master_nonzero_write_indices_i64_scalar_dims",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "indices",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "int64_t*",
+          "shape": [
+            "2 * nzero"
+          ]
+        },
+        {
+          "name": "nzero",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        },
+        {
+          "name": "nrows",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        },
+        {
+          "name": "ncols",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "write_indices_i64",
+      "kernel": "write_indices",
+      "diagnosis": "The original upstream TensorDims-by-value wrapper is copied for tracking in write_indices_i64.cu, but the active path uses a scalar-dims repair. The by-value aggregate ABI has not been activated in the metadata runner or validated yet."
+    }
+  ]
+}

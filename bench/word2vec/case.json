@@ -1,0 +1,33 @@
+{
+  "case": {
+    "name": "hecbench_new_word2vec",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "sentence_num": 6,
+      "layer1_size": 200,
+      "layer1_size_aligned": 224,
+      "window": 5,
+      "negative": 5,
+      "vocab_size": 10000,
+      "table_size": 1000000
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "device_cbow",
+      "kernel": "device_cbow",
+      "diagnosis": "The extracted wrapper preserves the upstream CBOW training kernel, including the constant exp table, dynamic shared memory, warp reduction, negative-sampling loops, and in-place syn0/syn1neg updates. Preserving this structure currently produces frontend/lower artifacts with constant globals, dynamic shared memory, barriers, and affine.for iter_args that TileLift cannot lower reliably."
+    }
+  ]
+}

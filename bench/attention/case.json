@@ -1,0 +1,192 @@
+{
+  "case": {
+    "name": "hecbench_new_attention",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "n": 65536
+    }
+  ],
+  "implementations": [
+    {
+      "name": "kernel1_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "kernel1_f32.cu",
+      "launch_symbol": "launch_hecbench_master_attention_kernel1_f32",
+      "sizes": [
+        {
+          "n": 65536,
+          "d": 2048
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "key",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n * d"
+          ]
+        },
+        {
+          "name": "query",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "d"
+          ]
+        },
+        {
+          "name": "dot_product",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "exp_sum",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "1"
+          ]
+        },
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "d",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    },
+    {
+      "name": "kernel2_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "kernel2_f32.cu",
+      "launch_symbol": "launch_hecbench_master_attention_kernel2_f32",
+      "cuda_signature": [
+        {
+          "name": "exp_sum",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "1"
+          ]
+        },
+        {
+          "name": "dot_product",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "score",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    },
+    {
+      "name": "kernel3_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "kernel3_f32.cu",
+      "launch_symbol": "launch_hecbench_master_attention_kernel3_f32",
+      "sizes": [
+        {
+          "n": 65536,
+          "d": 2048
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "score",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "value",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n * d"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "d"
+          ]
+        },
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "d",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "fused_block_reduce",
+      "kernel": "attention_kernel1_blockReduce + attention_kernel2_blockReduce",
+      "diagnosis": "The upstream fused block-reduce attention mode is copied for tracking in kernels.h/main.cu, but it is a two-kernel pipeline and has not been represented in the metadata runner or validated yet."
+    },
+    {
+      "name": "fused_warp_reduce",
+      "kernel": "attention_kernel1_warpReduce + attention_kernel2_warpReduce",
+      "diagnosis": "The upstream fused warp-reduce attention mode is copied for tracking in kernels.h/main.cu, but it is a two-kernel pipeline using cooperative_groups reductions and has not been represented or validated yet."
+    },
+    {
+      "name": "fused_mixed_reduce",
+      "kernel": "attention_kernel1_warpReduce + attention_kernel2_blockReduce",
+      "diagnosis": "The upstream fused mixed-reduce attention mode is copied for tracking in kernels.h/main.cu, but it is a two-kernel pipeline and has not been represented in the metadata runner or validated yet."
+    }
+  ]
+}

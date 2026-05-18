@@ -1,0 +1,28 @@
+{
+  "case": {
+    "name": "hecbench_new_scan2",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "length": 33554432,
+      "block_size": 256
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "scan_large_arrays_pipeline",
+      "kernel": "ScanLargeArrays / prefixSum / blockAddition",
+      "diagnosis": "The timed benchmark is a custom multi-kernel scan pipeline: block-wise shared-memory scan, recursive sum-buffer scans, and block-addition kernels. It is not library-only, but activating it needs a metadata representation for the whole multi-kernel pipeline and lowering support for the shared-memory scan tree."
+    }
+  ]
+}

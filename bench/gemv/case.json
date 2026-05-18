@@ -1,0 +1,45 @@
+{
+  "case": {
+    "name": "hecbench_new_gemv",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "size": 16384,
+      "block_dim_x": 512,
+      "block_dim_y": 2,
+      "scale": 0.0625,
+      "zero_point": 0.01
+    },
+    {
+      "size": 16384,
+      "block_dim_x": 128,
+      "block_dim_y": 8,
+      "scale": 0.0625,
+      "zero_point": 0.01
+    },
+    {
+      "size": 16384,
+      "block_dim_x": 32,
+      "block_dim_y": 32,
+      "scale": 0.0625,
+      "zero_point": 0.01
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "gemv_int8_quantized",
+      "kernel": "gemv_quantized_int8",
+      "diagnosis": "The copied wrapper preserves the existing extracted int8 quantized GEMV kernel body, but it hardcodes a 32x4 launch while upstream runs size=16384 with 512x2, 128x8, and 32x32 launch configurations. Activating this case needs a provenance-preserving wrapper for the upstream configs, and lowering still needs support for the vectorized __half4/int8_2 reinterpret path that becomes LLVM struct GEPs."
+    }
+  ]
+}

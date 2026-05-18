@@ -1,0 +1,27 @@
+{
+  "case": {
+    "name": "hecbench_new_f16max",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "size": 268435456
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "hmax_half2",
+      "kernel": "hmax<half2>",
+      "diagnosis": "The extracted wrapper preserves the upstream half2 max kernel, including __hsub2, sign-bit extraction through reinterpret_cast, __byte_perm selection, and half2 stores. The current metadata runner cannot express half2 tensor pointers directly, and lowering this path still needs byte-level reinterpret-cast / GEP support."
+    }
+  ]
+}

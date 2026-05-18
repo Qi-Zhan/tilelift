@@ -1,0 +1,168 @@
+{
+  "case": {
+    "name": "hecbench_new_relu",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "count": 10000000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "relu_i8x4",
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "relu_i8x4.cu",
+      "launch_symbol": "launch_hecbench_master_relu_i8x4",
+      "cuda_signature": [
+        {
+          "name": "count",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "count"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "relu_vmaxs4",
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "relu_vmaxs4.cu",
+      "launch_symbol": "launch_hecbench_master_relu_vmaxs4",
+      "cuda_signature": [
+        {
+          "name": "count",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "count"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "relu_grad_impl1",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "relu_grad_impl1.cu",
+      "launch_symbol": "launch_hecbench_master_relu_grad_impl1",
+      "cuda_signature": [
+        {
+          "name": "gradient",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "feature",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "backprop",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "count",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    },
+    {
+      "name": "relu_grad_impl2",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "relu_grad_impl2.cu",
+      "launch_symbol": "launch_hecbench_master_relu_grad_impl2",
+      "cuda_signature": [
+        {
+          "name": "gradient",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "feature",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "backprop",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "count"
+          ]
+        },
+        {
+          "name": "count",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": []
+}

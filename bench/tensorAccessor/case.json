@@ -1,0 +1,69 @@
+{
+  "case": {
+    "name": "hecbench_new_tensor_accessor",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nrow": 8192,
+      "ncol": 8192,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "raw",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "raw.cu",
+      "launch_symbol": "launch_hecbench_master_tensor_accessor_raw",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "r",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": ["nrow"]
+        },
+        {
+          "name": "m",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": ["nrow * ncol"]
+        },
+        {
+          "name": "v",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": ["ncol"]
+        },
+        {
+          "name": "nrow",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        },
+        {
+          "name": "ncol",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        },
+        {
+          "name": "repeat",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ]
+}

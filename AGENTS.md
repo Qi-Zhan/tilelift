@@ -22,5 +22,5 @@ The user wants complete control over this rewrite.
   `--mlir-print-ir-module-scope`. Do not enable full IR printing for routine
   commands because it produces very large output.
 - Whenever a case is newly fixed, newly passes, or has updated correctness or
-  speed results, check whether `bench/hecbench-new/README.md` needs its status
+  speed results, check whether `bench/README.md` needs its status
   or benchmark data updated in the same scoped change.

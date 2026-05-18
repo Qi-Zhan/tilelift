@@ -1,0 +1,81 @@
+{
+  "case": {
+    "name": "hecbench_new_topk",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 16,
+      "hidden_size": 131072,
+      "topk": 2048
+    }
+  ],
+  "implementations": [
+    {
+      "name": "topk_radix_f32",
+      "dtype": "float32",
+      "output_dtype": "int32",
+      "cuda": "topk_radix_f32.cu",
+      "launch_symbol": "launch_hecbench_master_topk_radix_f32",
+      "cuda_signature": [
+        {
+          "name": "values",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * hidden_size"
+          ]
+        },
+        {
+          "name": "topk_ids",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int32_t*",
+          "shape": [
+            "batch_size * topk"
+          ]
+        },
+        {
+          "name": "topk_out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "batch_size * topk"
+          ]
+        },
+        {
+          "name": "topk",
+          "kind": "scalar",
+          "c_type": "int32_t"
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int32_t"
+        },
+        {
+          "name": "hidden_size",
+          "kind": "scalar",
+          "c_type": "int32_t"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "topk_radix_sweep",
+      "kernel": "topk_radix",
+      "diagnosis": "The upstream benchmark sweep driver is copied for tracking in main.cu. The active metadata entry records one representative topk_radix shape; the full topk sweep and independent topk_out comparison are not activated yet."
+    }
+  ]
+}

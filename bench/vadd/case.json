@@ -1,0 +1,155 @@
+{
+  "case": {
+    "name": "hecbench_new_vadd",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "M": 16384,
+      "N": 8192
+    }
+  ],
+  "implementations": [
+    {
+      "name": "base_f16_type_repaired",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "base.cu",
+      "launch_symbol": "launch_hecbench_master_vadd_base_f16",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "total",
+          "kind": "numel",
+          "tensor": "a",
+          "c_type": "size_t"
+        }
+      ]
+    },
+    {
+      "name": "base_direct_half_frontend",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "base.cu",
+      "launch_symbol": "launch_hecbench_master_vadd_base_f16",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "total",
+          "kind": "numel",
+          "tensor": "a",
+          "c_type": "size_t"
+        }
+      ]
+    },
+    {
+      "name": "vectorized_elementwise_add",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "vectorized.cu",
+      "launch_symbol": "launch_hecbench_master_vadd_vectorized_f16",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "total",
+          "kind": "numel",
+          "tensor": "a",
+          "c_type": "size_t"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "tv_elementwise_add",
+      "kernel": "tv_elementwise_add_kernel",
+      "diagnosis": "The upstream TV-layout half add path is present in main.cu, but it uses a different 2-D tiled launch shape and has not been extracted or validated yet."
+    }
+  ]
+}

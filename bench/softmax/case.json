@@ -1,0 +1,66 @@
+{
+  "case": {
+    "name": "hecbench_new_softmax",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "numSlice": 100000,
+      "sliceSize": 784
+    }
+  ],
+  "implementations": [
+    {
+      "name": "naive_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "naive_f32.cu",
+      "launch_symbol": "launch_hecbench_master_softmax_naive_f32",
+      "cuda_signature": [
+        {
+          "name": "numSlice",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "sliceSize",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "src",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "numSlice * sliceSize"
+          ]
+        },
+        {
+          "name": "dest",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "numSlice * sliceSize"
+          ]
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "optimized_softmax2",
+      "kernel": "softMax2",
+      "diagnosis": "The upstream optimized cooperative-groups warp softmax path is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    }
+  ]
+}

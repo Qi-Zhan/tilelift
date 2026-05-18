@@ -1,0 +1,121 @@
+{
+  "case": {
+    "name": "hecbench_new_reshapeKVCache",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0,
+    "rtol": 0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "num_tokens": 1024,
+      "num_heads": 32,
+      "head_size": 128,
+      "block_size": 32,
+      "x": 8,
+      "k_scale": 1,
+      "v_scale": 1
+    }
+  ],
+  "implementations": [
+    {
+      "name": "reshape_f32_fp8",
+      "dtype": "float32",
+      "output_dtype": "uint8",
+      "cuda": "reshape_f32_fp8.cu",
+      "launch_symbol": "launch_hecbench_master_reshape_kv_cache_f32_fp8",
+      "cuda_signature": [
+        {
+          "name": "key",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_tokens * num_heads * head_size"
+          ]
+        },
+        {
+          "name": "value",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_tokens * num_heads * head_size"
+          ]
+        },
+        {
+          "name": "key_cache",
+          "kind": "tensor",
+          "dtype": "uint8",
+          "c_type": "uint8_t*",
+          "shape": [
+            "(num_tokens / block_size) * num_heads * (head_size / x) * block_size * x"
+          ]
+        },
+        {
+          "name": "value_cache",
+          "kind": "tensor",
+          "dtype": "uint8",
+          "c_type": "uint8_t*",
+          "shape": [
+            "(num_tokens / block_size) * num_heads * head_size * block_size"
+          ]
+        },
+        {
+          "name": "slot_mapping",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            "num_tokens"
+          ],
+          "init": {
+            "type": "permutation_prefix",
+            "limit": "num_tokens"
+          }
+        },
+        {
+          "name": "num_tokens",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_heads",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "head_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "block_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "x",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "k_scale",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "v_scale",
+          "kind": "scalar",
+          "c_type": "float"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": []
+}

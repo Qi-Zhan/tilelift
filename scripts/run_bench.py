@@ -874,7 +874,7 @@ def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run correctness and timing for generated bench artifacts.")
-    parser.add_argument("path", type=Path, nargs="?", default=Path("bench/cases"))
+    parser.add_argument("path", type=Path, nargs="?", default=Path("bench"))
     parser.add_argument("--impl", help="only run one implementation name")
     parser.add_argument("--backend", choices=(*BACKENDS, "all"), default="triton")
     parser.add_argument("--repeat", type=int, default=3, help="interleaved timing repeats; use 1 for a faster run")

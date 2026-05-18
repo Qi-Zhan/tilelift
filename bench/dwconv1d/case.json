@@ -1,0 +1,80 @@
+{
+  "case": {
+    "name": "hecbench_new_dwconv1d",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "B": 32,
+      "C": 768,
+      "T": 768,
+      "eps": 1e-06
+    }
+  ],
+  "implementations": [
+    {
+      "name": "forward_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward_f32.cu",
+      "launch_symbol": "launch_hecbench_master_dwconv1d_forward_f32",
+      "cuda_signature": [
+        {
+          "name": "w",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "C * T"
+          ]
+        },
+        {
+          "name": "k",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * T"
+          ]
+        },
+        {
+          "name": "x",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * T"
+          ]
+        },
+        {
+          "name": "eps",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "T",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ]
+}

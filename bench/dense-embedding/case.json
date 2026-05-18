@@ -1,0 +1,91 @@
+{
+  "case": {
+    "name": "hecbench_new_dense_embedding",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nrows": 100000,
+      "batch_size": 256,
+      "embedding_dim": 12288,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "dense_esuhm2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "dense_esuhm2.cu",
+      "launch_symbol": "launch_hecbench_master_dense_embedding_esuhm2_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "dense",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * embedding_dim"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "embedding_dim",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "offset",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "batch_size + 1"
+          ]
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "dense_esuhm",
+      "kernel": "dense_esuhm",
+      "diagnosis": "The upstream dense_esuhm path is copied for tracking in main.cu, but the active dense_esuhm2 path is already blocked in lower on thread-dependent loop bounds and needs monotonic prefix-offset input generation support."
+    },
+    {
+      "name": "dense_esuhm3",
+      "kernel": "dense_esuhm3",
+      "diagnosis": "The upstream dense_esuhm3 path is copied for tracking in main.cu, but it should wait for the same general lower and runner input support as dense_esuhm2."
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "case": {
+    "name": "hecbench_new_quant3MatMul",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "height": 4608,
+      "width": 12288
+    }
+  ],
+  "implementations": [
+    {
+      "name": "vecquant3_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "vecquant3_f32.cu",
+      "launch_symbol": "launch_hecbench_master_quant3_matmul_f32",
+      "cuda_signature": [
+        {
+          "name": "vec",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "((height + 23) // 24) * 256"
+          ]
+        },
+        {
+          "name": "mat",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "height * width"
+          ]
+        },
+        {
+          "name": "mul",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "width"
+          ]
+        },
+        {
+          "name": "scales",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "width"
+          ]
+        },
+        {
+          "name": "zeros",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "width"
+          ]
+        },
+        {
+          "name": "height",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "width",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ]
+}

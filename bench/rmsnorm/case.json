@@ -1,0 +1,68 @@
+{
+  "case": {
+    "name": "hecbench_new_rmsnorm",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "outer_len": 1024,
+      "inner_len": 12288,
+      "epsilon": 0.00001
+    }
+  ],
+  "implementations": [
+    {
+      "name": "two_scan_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "two_scan_f32.cu",
+      "launch_symbol": "launch_hecbench_master_rmsnorm_two_scan_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": ["outer_len * inner_len"]
+        },
+        {
+          "name": "gamma",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": ["inner_len"]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": ["outer_len * inner_len"]
+        },
+        {
+          "name": "inner_len",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        },
+        {
+          "name": "outer_len",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        },
+        {
+          "name": "epsilon",
+          "kind": "scalar",
+          "c_type": "float"
+        }
+      ]
+    }
+  ]
+}

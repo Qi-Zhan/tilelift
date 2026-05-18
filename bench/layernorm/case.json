@@ -1,0 +1,107 @@
+{
+  "case": {
+    "name": "hecbench_new_layernorm",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "N": 8192,
+      "C": 12288
+    }
+  ],
+  "implementations": [
+    {
+      "name": "forward0_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward0_f32.cu",
+      "launch_symbol": "launch_hecbench_master_layernorm_forward0_f32",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "mean",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "rstd",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "inp",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "weight",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "C"
+          ]
+        },
+        {
+          "name": "bias",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "C"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "forward1_f32",
+      "kernel": "layernorm_forward_kernel1",
+      "diagnosis": "The upstream benchmark driver is copied for tracking in main.cu. This cooperative-groups warp-reduce variant is recorded but not activated while frontend artifacts and helper-header support are missing."
+    },
+    {
+      "name": "forward2_f32",
+      "kernel": "layernorm_forward_kernel2",
+      "diagnosis": "The upstream benchmark driver is copied for tracking in main.cu. This cooperative-groups warp-reduce variant computes variance as mean(x**2)-mean(x)**2 and is not activated while frontend artifacts and helper-header support are missing."
+    }
+  ]
+}

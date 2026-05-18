@@ -1,0 +1,80 @@
+import tilelang
+import tilelang.language as T
+
+import torch
+
+import tilelang.layout as TL
+
+D0_0 = T.dynamic("D0_0")
+D1_0 = T.dynamic("D1_0")
+D2_0 = T.dynamic("D2_0")
+D3_0 = T.dynamic("D3_0")
+
+@T.prim_func
+def launch_hecbench_master_adam_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.Tensor((D2_0,), T.float32), arg3: T.Tensor((D3_0,), T.float32), arg4: T.int32, arg5: T.int32):
+    v0 = 256
+    v1 = 255
+    v2 = arg4 + v1
+    v3 = v2 // v0
+    v4 = T.cast(v3, T.int32)
+    with T.Kernel(v4, threads=128) as block_x:
+        v5 = 256
+        v6 = 0.100000024
+        v7 = 9.99987125E-4
+        v8 = 1.0
+        v9 = 0.5
+        v10 = 0.00100000005
+        v11 = 256.0
+        v12 = 9.99999993E-9
+        v13 = 0.999000012
+        v14 = 0.899999976
+        v15 = block_x
+        v16 = T.cast(v15, T.int32)
+        v17 = T.cast(arg4, T.int32)
+        v18 = T.cast(arg5, T.int32)
+        for v19 in T.serial(1, (v18 + 1)):
+            v20 = T.cast(v19, T.int32)
+            v21 = v16 * v5
+            # v22 = ptr(arg3, _11)
+            v24 = T.alloc_fragment((256,), T.float32)
+            for i0 in T.Parallel(256):
+                v24[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg3[((0 + i0) + (v21))], 0)) / (256.0)
+            # v25 = ptr(arg1, _11)
+            v28 = T.alloc_fragment((256,), T.float32)
+            for i0 in T.Parallel(256):
+                v28[i0] = ((T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg1[((0 + i0) + (v21))], 0)) * (0.899999976)) + (v24[i0] * (0.100000024))
+            for i0 in T.Parallel(256):
+                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                    arg1[((0 + i0) + (v21))] = v28[i0]
+            # v29 = ptr(arg2, _11)
+            v32 = T.alloc_fragment((256,), T.float32)
+            for i0 in T.Parallel(256):
+                v32[i0] = ((T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg2[((0 + i0) + (v21))], 0)) * (0.999000012)) + ((v24[i0] * (9.99987125E-4)) * v24[i0])
+            for i0 in T.Parallel(256):
+                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                    arg2[((0 + i0) + (v21))] = v32[i0]
+            v33 = T.cast(v20, T.float32)
+            v34 = T.exp(v33 * T.log(v14))
+            v35 = v8 - v34
+            v36 = T.exp(v33 * T.log(v13))
+            v37 = v8 - v36
+            # v39 = ptr(arg0, _11)
+            v40 = T.alloc_fragment((256,), T.float32)
+            for i0 in T.Parallel(256):
+                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                    v40[i0] = arg0[((0 + i0) + (v21))]
+                else:
+                    v40[i0] = 0
+            for i0 in T.Parallel(256):
+                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                    arg0[((0 + i0) + (v21))] = (v40[i0] - ((((v28[i0] / (v35)) / (T.sqrt(((v32[i0] / (v37)) + (9.99999993E-9))))) + (v40[i0] * (0.5))) * (0.00100000005)))
+
+_compiled_launch_hecbench_master_adam_f32 = None
+def run(*args):
+    global _compiled_launch_hecbench_master_adam_f32
+    if _compiled_launch_hecbench_master_adam_f32 is None:
+        _compiled_launch_hecbench_master_adam_f32 = tilelang.compile(launch_hecbench_master_adam_f32, execution_backend="auto", pass_configs={"tl.disable_data_race_check": True})
+    args = tuple(arg.reshape(-1) if hasattr(arg, "dim") and arg.dim() > 1 else arg for arg in args)
+    args = tuple(arg.view(torch.int64) if hasattr(arg, "dtype") and arg.dtype == torch.uint64 else arg for arg in args)
+    return _compiled_launch_hecbench_master_adam_f32(*args)
+

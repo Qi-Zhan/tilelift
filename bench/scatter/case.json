@@ -1,0 +1,78 @@
+{
+  "case": {
+    "name": "hecbench_new_scatter",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "numel": 10000000,
+      "E": 10000000,
+      "K": 1,
+      "N": 5000000,
+      "repeat": 100
+    }
+  ],
+  "implementations": [
+    {
+      "name": "scatter_sum_f32_flat",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "scatter_sum_f32_flat.cu",
+      "launch_symbol": "launch_hecbench_master_scatter_sum_f32_flat",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "src_data",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": ["numel"]
+        },
+        {
+          "name": "index_data",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": ["numel"],
+          "random_min": 0,
+          "random_max": "N - 1"
+        },
+        {
+          "name": "out_data",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": ["N * K"]
+        },
+        {
+          "name": "E",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "numel",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ]
+}

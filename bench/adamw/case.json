@@ -1,0 +1,28 @@
+{
+  "case": {
+    "name": "hecbench_new_adamw",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "vector_size": 1000000,
+      "time_step": 100
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "fused_4bit",
+      "kernel": "fused_4bit_kernel",
+      "diagnosis": "The extracted wrapper preserves the upstream fused 4-bit AdamW kernel, including constant quantization tables, packed int8 optimizer state, float2 parameter/gradient loads, and CUB BlockReduce for per-block scale updates. This case is intentionally skipped: cgeist crashes in PolygeistMem2Reg while lowering the CUB BlockReduce temporary path, with assertion `replacement->val.getType() == elType` in PolygeistMem2Reg.cpp:1420, both with and without `-raise-scf-to-affine`."
+    }
+  ]
+}

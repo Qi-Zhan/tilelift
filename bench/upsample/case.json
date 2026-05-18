@@ -1,0 +1,133 @@
+{
+  "case": {
+    "name": "hecbench_new_upsample",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "B": 32,
+      "C": 64,
+      "H": 64,
+      "W": 64,
+      "repeat": 100
+    }
+  ],
+  "implementations": [
+    {
+      "name": "forward1",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward1.cu",
+      "launch_symbol": "launch_hecbench_master_upsample_forward1",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * H * W * 4"
+          ]
+        },
+        {
+          "name": "x",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * H * W"
+          ]
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    },
+    {
+      "name": "backward1",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "backward1.cu",
+      "launch_symbol": "launch_hecbench_master_upsample_backward1",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "dx",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * H * W"
+          ]
+        },
+        {
+          "name": "dout",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * H * W * 4"
+          ]
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "forward2",
+      "kernel": "upsample_forward_kernel2",
+      "diagnosis": "The upstream vectorized forward kernel is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    },
+    {
+      "name": "backward2",
+      "kernel": "upsample_backward_kernel2",
+      "diagnosis": "The upstream vectorized backward kernel is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+    }
+  ]
+}

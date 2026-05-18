@@ -1,0 +1,28 @@
+{
+  "case": {
+    "name": "hecbench_new_hadamard",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 32,
+      "dim": 32768
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "fast_hadamard_transform",
+      "kernel": "fast_hadamard_transform_kernel",
+      "diagnosis": "Skipped as frontend unsupported: the upstream fast Hadamard transform uses templated shared-memory exchange, warp-level shuffles, and float/half/bfloat16 variants. A representative FP32 wrapper still hits cgeist frontend failures in helper array initialization and NVVM shuffle emission before usable frontend MLIR is emitted."
+    }
+  ]
+}

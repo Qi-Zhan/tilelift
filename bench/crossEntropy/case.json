@@ -1,0 +1,195 @@
+{
+  "case": {
+    "name": "hecbench_new_cross_entropy",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0.004,
+    "rtol": 0.004
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "bs": 128,
+      "W": 81,
+      "H": 8732,
+      "repeat": 100
+    }
+  ],
+  "implementations": [
+    {
+      "name": "loss_bwd_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "loss_bwd_f32.cu",
+      "launch_symbol": "launch_hecbench_master_cross_entropy_loss_bwd_f32",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "log_softmax",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "bs * W * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "grad_output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "grad_output_neg",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "target",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": "W - 2"
+        },
+        {
+          "name": "weight",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 0
+        },
+        {
+          "name": "grad_predict",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "bs * W * H"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "loss_bwd_f16",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "loss_bwd_f16.cu",
+      "launch_symbol": "launch_hecbench_master_cross_entropy_loss_bwd_f16",
+      "allow_mismatched_tensor_shapes": true,
+      "cuda_signature": [
+        {
+          "name": "log_softmax",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "bs * W * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "grad_output",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "grad_output_neg",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "target",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": "W - 2"
+        },
+        {
+          "name": "weight",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            "bs * H"
+          ],
+          "random_min": 0,
+          "random_max": 0
+        },
+        {
+          "name": "grad_predict",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "bs * W * H"
+          ]
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": []
+}

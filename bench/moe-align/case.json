@@ -1,0 +1,85 @@
+{
+  "case": {
+    "name": "hecbench_new_moe_align",
+    "category": "hecbench-new"
+  },
+  "correctness": {
+    "atol": 0,
+    "rtol": 0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "tokens": 8192,
+      "topk": 4,
+      "topk_num": 4,
+      "numel": 32768,
+      "num_experts": 128,
+      "block_size": 32,
+      "max_num_tokens_padded": 36736
+    }
+  ],
+  "implementations": [
+    {
+      "name": "count_sort",
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "count_sort.cu",
+      "launch_symbol": "launch_hecbench_master_moe_align_count_sort",
+      "cuda_signature": [
+        {
+          "name": "topk_ids",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "numel"
+          ],
+          "random_min": 0,
+          "random_max": "num_experts - 1"
+        },
+        {
+          "name": "sorted_token_ids",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "max_num_tokens_padded"
+          ]
+        },
+        {
+          "name": "cumsum_buffer",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "num_experts + 1"
+          ]
+        },
+        {
+          "name": "numel",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_experts",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "max_num_tokens_padded",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "topk_num",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ]
+}
