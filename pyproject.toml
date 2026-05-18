@@ -13,3 +13,10 @@ dependencies = [
 override-dependencies = [
     "triton==3.7.0; platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
+
+[dependency-groups]
+dev = [
+    "cmake>=4.3.2",
+    "lit>=18.1.8",
+    "ninja>=1.13.0",
+]
