@@ -1,8 +1,10 @@
 // RUN: %tilelift-opt %s --pass-pipeline='builtin.module(tilelift-mem2reg)' | %FileCheck %s --implicit-check-not=tt.make_ptr
 
 // CHECK-LABEL: func.func @local_forward
+// CHECK: %[[TILE:.*]] = tt.load
 // CHECK: affine.for
-// CHECK: tt.load
+// CHECK: tt.extract %[[TILE]]
+// CHECK: tt.broadcast
 // CHECK: tt.store
 // CHECK: return
 

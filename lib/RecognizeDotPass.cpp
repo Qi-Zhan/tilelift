@@ -152,40 +152,148 @@ static Value loadValue(Value Value) {
   return Value;
 }
 
+static FailureOr<TileExprImage> transposeTileExpr(TileExprImage Image,
+                                                  ArrayRef<int32_t> Order) {
+  if (Order.empty())
+    return Image;
+  if (Order.size() != Image.Shape.size())
+    return failure();
+
+  SmallVector<int64_t, 4> Shape;
+  Shape.reserve(Order.size());
+  for (int32_t Axis : Order) {
+    if (Axis < 0 || static_cast<unsigned>(Axis) >= Image.Shape.size())
+      return failure();
+    Shape.push_back(Image.Shape[Axis]);
+  }
+
+  SmallVector<AffineExpr, 4> DimReplacements(Order.size());
+  for (auto It : llvm::enumerate(Order))
+    DimReplacements[It.value()] =
+        getAffineDimExpr(It.index(), Image.Expr.getContext());
+  Image.Expr = simplifyAffineExpr(Image.Expr.replaceDims(DimReplacements),
+                                  Shape.size(), Image.Symbols.size());
+  Image.Shape = std::move(Shape);
+  return Image;
+}
+
+static FailureOr<TileExprImage> loadOffset(Value Input, tile::LoadOp &Load) {
+  Value Source = loadValue(Input);
+  SmallVector<int32_t, 4> Order;
+  if (auto Trans = Source.getDefiningOp<tile::TransOp>()) {
+    llvm::append_range(Order, Trans.getOrder());
+    Source = Trans.getSrc();
+  }
+
+  Load = Source.getDefiningOp<tile::LoadOp>();
+  if (!Load || Load.getMask() || Load.getOther())
+    return failure();
+
+  tile::AddPtrOp Ptr = addPtr(Load.getPtr());
+  if (!Ptr)
+    return failure();
+
+  FailureOr<TileExprImage> Offset = analyzeTileExpr(Ptr.getOffset());
+  if (failed(Offset))
+    return failure();
+  if (!Order.empty())
+    return transposeTileExpr(std::move(*Offset), Order);
+  return Offset;
+}
+
 struct DotLoad {
   tile::LoadOp Load;
   TileExprImage Offset;
   unsigned ResultAxis;
 };
 
-static std::optional<DotLoad> matchDotLoad(Value Input, Value LoopIV,
-                                           ArrayRef<int64_t> ResultShape) {
-  auto Load = loadValue(Input).getDefiningOp<tile::LoadOp>();
-  if (!Load || Load.getMask() || Load.getOther())
+static std::optional<DotLoad> matchDotOffset(tile::LoadOp Load,
+                                             TileExprImage Offset, Value LoopIV,
+                                             ArrayRef<int64_t> ResultShape) {
+  if (Offset.Shape != ResultShape)
     return std::nullopt;
 
-  tile::AddPtrOp Ptr = addPtr(Load.getPtr());
-  if (!Ptr)
+  auto It = llvm::find(Offset.Symbols, LoopIV);
+  if (It == Offset.Symbols.end())
     return std::nullopt;
-
-  FailureOr<TileExprImage> Offset = analyzeTileExpr(Ptr.getOffset());
-  if (failed(Offset) || Offset->Shape != ResultShape)
-    return std::nullopt;
-
-  auto It = llvm::find(Offset->Symbols, LoopIV);
-  if (It == Offset->Symbols.end())
-    return std::nullopt;
-  unsigned LoopSymbol = std::distance(Offset->Symbols.begin(), It);
-  if (!usesSymbol(Offset->Expr, LoopSymbol))
+  unsigned LoopSymbol = std::distance(Offset.Symbols.begin(), It);
+  if (!usesSymbol(Offset.Expr, LoopSymbol))
     return std::nullopt;
 
   llvm::SmallBitVector Dims(ResultShape.size());
-  collectDims(Offset->Expr, Dims);
+  collectDims(Offset.Expr, Dims);
   if (Dims.count() != 1)
     return std::nullopt;
 
-  return DotLoad{Load, std::move(*Offset),
-                 static_cast<unsigned>(Dims.find_first())};
+  return DotLoad{Load, std::move(Offset), static_cast<unsigned>(Dims.find_first())};
+}
+
+static std::optional<DotLoad> matchDotLoad(Value Input, Value LoopIV,
+                                           ArrayRef<int64_t> ResultShape) {
+  tile::LoadOp Load;
+  FailureOr<TileExprImage> Offset = loadOffset(Input, Load);
+  if (failed(Offset))
+    return std::nullopt;
+  return matchDotOffset(Load, std::move(*Offset), LoopIV, ResultShape);
+}
+
+static std::optional<DotLoad>
+matchProjectedDotLoad(Value Input, Value LoopIV, ArrayRef<int64_t> ResultShape) {
+  Input = loadValue(Input);
+  auto Broadcast = Input.getDefiningOp<tile::BroadcastOp>();
+  if (!Broadcast)
+    return std::nullopt;
+  auto Expand = Broadcast.getSrc().getDefiningOp<tile::ExpandDimsOp>();
+  if (!Expand)
+    return std::nullopt;
+  auto Extract = Expand.getSrc().getDefiningOp<tile::ExtractOp>();
+  if (!Extract || Extract.getIndices().size() != 1 ||
+      Extract.getIndices().front() != LoopIV)
+    return std::nullopt;
+
+  unsigned ExpandedAxis = Expand.getAxis();
+  if (ExpandedAxis >= ResultShape.size())
+    return std::nullopt;
+
+  tile::LoadOp Load;
+  FailureOr<TileExprImage> SourceOffset = loadOffset(Extract.getSrc(), Load);
+  if (failed(SourceOffset) || SourceOffset->Shape.size() != ResultShape.size())
+    return std::nullopt;
+
+  SmallVector<Value, 4> Symbols(SourceOffset->Symbols.begin(),
+                                SourceOffset->Symbols.end());
+  if (!llvm::is_contained(Symbols, LoopIV))
+    Symbols.push_back(LoopIV);
+
+  SmallVector<AffineExpr, 4> DimReplacements;
+  unsigned SourceDim = 0;
+  MLIRContext *Context = Input.getContext();
+  for (unsigned Dim = 0; Dim < SourceOffset->Shape.size(); ++Dim) {
+    if (Dim + 1 == SourceOffset->Shape.size()) {
+      auto It = llvm::find(Symbols, LoopIV);
+      DimReplacements.push_back(
+          getAffineSymbolExpr(std::distance(Symbols.begin(), It), Context));
+      continue;
+    }
+    while (SourceDim == ExpandedAxis)
+      ++SourceDim;
+    DimReplacements.push_back(getAffineDimExpr(SourceDim++, Context));
+  }
+
+  SmallVector<AffineExpr, 4> SymbolReplacements;
+  for (Value Symbol : SourceOffset->Symbols) {
+    auto It = llvm::find(Symbols, Symbol);
+    SymbolReplacements.push_back(
+        getAffineSymbolExpr(std::distance(Symbols.begin(), It), Context));
+  }
+
+  AffineExpr Expr = SourceOffset->Expr.replaceDimsAndSymbols(
+      DimReplacements, SymbolReplacements);
+  Expr = simplifyAffineExpr(Expr, ResultShape.size(), Symbols.size());
+
+  TileExprImage Offset{Expr, SmallVector<int64_t, 4>(ResultShape),
+                       std::move(Symbols)};
+  return matchDotOffset(Load, std::move(Offset), LoopIV, ResultShape);
 }
 
 static Value buildDotOperand(OpBuilder &Builder, Location Loc, DotLoad Operand,
@@ -296,8 +404,14 @@ private:
 
     std::optional<DotLoad> Lhs =
         matchDotLoad(Mul.getLhs(), For.getInductionVar(), ResultShape);
+    if (!Lhs)
+      Lhs = matchProjectedDotLoad(Mul.getLhs(), For.getInductionVar(),
+                                  ResultShape);
     std::optional<DotLoad> Rhs =
         matchDotLoad(Mul.getRhs(), For.getInductionVar(), ResultShape);
+    if (!Rhs)
+      Rhs = matchProjectedDotLoad(Mul.getRhs(), For.getInductionVar(),
+                                  ResultShape);
     if (!Lhs || !Rhs || Lhs->ResultAxis == Rhs->ResultAxis)
       return false;
 
