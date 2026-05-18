@@ -11,6 +11,7 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -103,12 +104,14 @@ private:
   ModuleOp Module;
   raw_ostream &OS;
   DenseMap<Value, std::string> Names;
+  DenseSet<Value> HostScalarValues;
   unsigned NextValueName;
   unsigned NextMaskName;
   bool Failed = false;
 
   void resetNames() {
     Names.clear();
+    HostScalarValues.clear();
     NextValueName = 0;
     NextMaskName = 0;
   }
@@ -123,6 +126,10 @@ private:
   }
 
   void bind(Value V, StringRef Name) { Names[V] = Name.str(); }
+
+  void markHostScalar(Value V) { HostScalarValues.insert(V); }
+
+  bool isHostScalar(Value V) const { return HostScalarValues.contains(V); }
 
   std::string freshValue() { return "v" + std::to_string(NextValueName++); }
 
@@ -461,6 +468,9 @@ private:
         continue;
       }
       bind(It.value(), name(Operand));
+      if (!isa<ShapedType>(It.value().getType()) &&
+          !isa<tile::PointerType>(It.value().getType()))
+        markHostScalar(It.value());
     }
   }
 
@@ -480,6 +490,8 @@ private:
     if (auto Constant = dyn_cast<arith::ConstantOp>(Op)) {
       std::string Result = freshValue();
       bind(Constant.getResult(), Result);
+      if (!isa<ShapedType>(Constant.getType()))
+        markHostScalar(Constant.getResult());
       OS << Indent << Result << " = " << constantLiteral(Constant.getValue())
          << "\n";
       return true;
@@ -497,34 +509,36 @@ private:
         OS << Indent << Result << " = int(" << name(Cast.getIn()) << ")\n";
       else
         OS << Indent << Result << " = " << name(Cast.getIn()) << "\n";
+      if (Host || isHostScalar(Cast.getIn()))
+        markHostScalar(Cast.getResult());
       return true;
     }
     if (auto Cast = dyn_cast<arith::ExtSIOp>(Op)) {
-      return printCast(Cast.getOut(), name(Cast.getIn()),
+      return printCast(Cast.getOut(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     }
     if (auto Cast = dyn_cast<arith::ExtUIOp>(Op)) {
-      return printCast(Cast.getOut(), name(Cast.getIn()),
+      return printCast(Cast.getOut(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     }
     if (auto Cast = dyn_cast<arith::TruncIOp>(Op)) {
-      return printCast(Cast.getOut(), name(Cast.getIn()),
+      return printCast(Cast.getOut(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     }
     if (auto Cast = dyn_cast<arith::ExtFOp>(Op))
-      return printCast(Cast.getResult(), name(Cast.getIn()),
+      return printCast(Cast.getResult(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     if (auto Cast = dyn_cast<arith::TruncFOp>(Op))
-      return printCast(Cast.getResult(), name(Cast.getIn()),
+      return printCast(Cast.getResult(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     if (auto Cast = dyn_cast<arith::SIToFPOp>(Op))
-      return printCast(Cast.getOut(), name(Cast.getIn()),
+      return printCast(Cast.getOut(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     if (auto Cast = dyn_cast<arith::FPToSIOp>(Op))
-      return printCast(Cast.getOut(), name(Cast.getIn()),
+      return printCast(Cast.getOut(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     if (auto Cast = dyn_cast<arith::FPToUIOp>(Op))
-      return printCast(Cast.getOut(), name(Cast.getIn()),
+      return printCast(Cast.getOut(), Cast.getIn(), name(Cast.getIn()),
                        tritonType(Cast.getType()), Indent, Host);
     if (auto Cast = dyn_cast<arith::BitcastOp>(Op))
       return printBitcast(Cast.getResult(), name(Cast.getIn()),
@@ -795,13 +809,22 @@ private:
     return false;
   }
 
-  bool printCast(Value ResultValue, StringRef Operand, StringRef Type,
-                 StringRef Indent, bool Host) {
+  bool printCast(Value ResultValue, Value OperandValue, StringRef Operand,
+                 StringRef TritonType, StringRef Indent, bool Host) {
     std::string Result = resultName(ResultValue);
-    if (Host)
-      OS << Indent << Result << " = int(" << Operand << ")\n";
-    else
-      OS << Indent << Result << " = " << Operand << ".to(" << Type << ")\n";
+    Type ResultTy = ResultValue.getType();
+    bool HostScalarCast = isHostScalar(OperandValue);
+    if (Host || HostScalarCast) {
+      Type ElementTy = getElementTypeOrSelf(ResultTy);
+      if (isa<FloatType>(ElementTy))
+        OS << Indent << Result << " = float(" << Operand << ")\n";
+      else
+        OS << Indent << Result << " = int(" << Operand << ")\n";
+      markHostScalar(ResultValue);
+    } else {
+      OS << Indent << Result << " = " << Operand << ".to(" << TritonType
+         << ")\n";
+    }
     return true;
   }
 
