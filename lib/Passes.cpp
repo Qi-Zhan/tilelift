@@ -83,6 +83,7 @@ void registerTileLiftPasses() {
   registerPass([] { return createTileLiftRecognizeLoopReductionsPass(); });
   registerPass([] { return createTileLiftSLPVectorizePass(); });
   registerPass([] { return createTileLiftAssignLayoutPass(); });
+  registerPass([] { return createTileLiftScheduleReductionsPass(); });
   registerPass([] { return createTileLiftOptimizeTileIRPass(); });
   PassPipelineRegistration<> Pipeline(
       "tilelift-pipeline", "Run the TileLift pipeline",
@@ -100,6 +101,7 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createCSEPass());
   PM.addPass(createTileLiftOptimizeTileIRPass());
   PM.addPass(createTileLiftAssignLayoutPass());
+  PM.addPass(createTileLiftScheduleReductionsPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
   PM.addPass(createSymbolDCEPass());

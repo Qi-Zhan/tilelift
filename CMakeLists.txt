@@ -78,6 +78,7 @@ add_mlir_library(TileLiftIR
   lib/RecognizeLoopReductionsPass.cpp
   lib/SLPVectorizePass.cpp
   lib/AssignLayoutPass.cpp
+  lib/ScheduleReductionsPass.cpp
   lib/TileLangPrintPass.cpp
   lib/TritonPrintPass.cpp
   lib/Passes.cpp
