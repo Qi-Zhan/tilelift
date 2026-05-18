@@ -1403,10 +1403,13 @@ private:
   bool printBinary(Value Result, Value Lhs, StringRef Op, Value Rhs,
                    StringRef Indent) {
     std::string OpText = Op.str();
+    bool IsBoolResult = elementType(Result.getType()).isInteger(1);
+    if (Op == "^" && IsBoolResult)
+      OpText = "!=";
     if (!isa<ShapedType>(Result.getType())) {
       resultName(Result);
-      OS << Indent << name(Result) << " = " << name(Lhs) << " " << Op << " "
-         << name(Rhs) << "\n";
+      OS << Indent << name(Result) << " = " << name(Lhs) << " " << OpText
+         << " " << name(Rhs) << "\n";
       return true;
     }
     tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
@@ -1638,7 +1641,13 @@ private:
     }
     if (auto Constant = Src.getDefiningOp<arith::ConstantOp>()) {
       resultName(Op.getResult());
-      std::string Literal = constantLiteral(Constant.getValue());
+      std::string Literal;
+      if (elementType(Op.getResult().getType()).isInteger(1)) {
+        auto Int = cast<IntegerAttr>(Constant.getValue());
+        Literal = Int.getValue().isZero() ? "False" : "True";
+      } else {
+        Literal = constantLiteral(Constant.getValue());
+      }
       TensorExprs[Op.getResult()] =
           [Literal](ArrayRef<std::string>) { return Literal; };
       return true;

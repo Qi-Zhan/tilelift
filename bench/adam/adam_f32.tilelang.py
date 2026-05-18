@@ -32,42 +32,51 @@ def launch_hecbench_master_adam_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.
         v16 = T.cast(v15, T.int32)
         v17 = T.cast(arg4, T.int32)
         v18 = T.cast(arg5, T.int32)
-        for v19 in T.serial(1, (v18 + 1)):
-            v20 = T.cast(v19, T.int32)
-            v21 = v16 * v5
-            # v22 = ptr(arg3, _11)
-            v24 = T.alloc_fragment((256,), T.float32)
+        v19 = v16 * v5
+        # v20 = ptr(arg3, _10)
+        # v21 = ptr(arg1, _10)
+        # v22 = ptr(arg2, _10)
+        # v23 = ptr(arg0, _10)
+        v25 = T.alloc_fragment((256,), T.float32)
+        for i0 in T.Parallel(256):
+            v25[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg1[((0 + i0) + (v19))], 0))
+        v26 = T.alloc_fragment((256,), T.float32)
+        for i0 in T.Parallel(256):
+            v26[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg2[((0 + i0) + (v19))], 0))
+        v27 = T.alloc_fragment((256,), T.float32)
+        for i0 in T.Parallel(256):
+            v27[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg0[((0 + i0) + (v19))], 0))
+        for v24 in T.serial(1, (v18 + 1)):
+            v28 = T.cast(v24, T.int32)
+            v30 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                v24[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg3[((0 + i0) + (v21))], 0)) / (256.0)
-            # v25 = ptr(arg1, _11)
-            v28 = T.alloc_fragment((256,), T.float32)
+                v30[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg3[((0 + i0) + (v19))], 0)) / (256.0)
+            v33 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                v28[i0] = ((T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg1[((0 + i0) + (v21))], 0)) * (0.899999976)) + (v24[i0] * (0.100000024))
+                v33[i0] = T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), ((v25[i0] * (0.899999976)) + (v30[i0] * (0.100000024))), v25[i0])
+            v36 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
-                    arg1[((0 + i0) + (v21))] = v28[i0]
-            # v29 = ptr(arg2, _11)
-            v32 = T.alloc_fragment((256,), T.float32)
+                v36[i0] = (v26[i0] * (0.999000012)) + ((v30[i0] * (9.99987125E-4)) * v30[i0])
+            v37 = T.cast(v28, T.float32)
+            v38 = T.exp(v37 * T.log(v14))
+            v39 = v8 - v38
+            v40 = T.exp(v37 * T.log(v13))
+            v41 = v8 - v40
             for i0 in T.Parallel(256):
-                v32[i0] = ((T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), arg2[((0 + i0) + (v21))], 0)) * (0.999000012)) + ((v24[i0] * (9.99987125E-4)) * v24[i0])
+                v25[i0] = v33[i0]
             for i0 in T.Parallel(256):
-                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
-                    arg2[((0 + i0) + (v21))] = v32[i0]
-            v33 = T.cast(v20, T.float32)
-            v34 = T.exp(v33 * T.log(v14))
-            v35 = v8 - v34
-            v36 = T.exp(v33 * T.log(v13))
-            v37 = v8 - v36
-            # v39 = ptr(arg0, _11)
-            v40 = T.alloc_fragment((256,), T.float32)
+                v26[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), v36[i0], v26[i0]))
             for i0 in T.Parallel(256):
-                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
-                    v40[i0] = arg0[((0 + i0) + (v21))]
-                else:
-                    v40[i0] = 0
-            for i0 in T.Parallel(256):
-                if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
-                    arg0[((0 + i0) + (v21))] = (v40[i0] - ((((v28[i0] / (v35)) / (T.sqrt(((v32[i0] / (v37)) + (9.99999993E-9))))) + (v40[i0] * (0.5))) * (0.00100000005)))
+                v27[i0] = (T.if_then_else((-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0), (v27[i0] - ((((v33[i0] / (v39)) / (T.sqrt(((v36[i0] / (v41)) + (9.99999993E-9))))) + (v27[i0] * (0.5))) * (0.00100000005))), v27[i0]))
+        for i0 in T.Parallel(256):
+            if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                arg1[((0 + i0) + (v19))] = v25[i0]
+        for i0 in T.Parallel(256):
+            if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                arg2[((0 + i0) + (v19))] = v26[i0]
+        for i0 in T.Parallel(256):
+            if (-(0 + i0) - (v16) * 256 + (v17) - 1 >= 0):
+                arg0[((0 + i0) + (v19))] = v27[i0]
 
 _compiled_launch_hecbench_master_adam_f32 = None
 def run(*args):

@@ -22,10 +22,14 @@ def launch_hecbench_master_attention_kernel2_f32_kernel(arg0, arg1, arg2, arg3, 
     v13 = libdevice.fast_expf(v12)
     v14 = arg0 + v0
     v15 = v14 + tl.full((256,), 0, tl.int32)
-    v16 = tl.load(v15, mask=mask0)
-    v17 = libdevice.fast_dividef(v13, v16)
-    v18 = arg2 + v10
-    tl.store(v18, v17, mask=mask0)
+    v18 = tl.max(mask0.to(tl.int32), axis=0)
+    v19 = v18 != 0
+    v17 = tl.load(v14, mask=v19, other=0)
+    v20 = tl.full((256,), v17, tl.float32)
+    v16 = tl.where(mask0, v20, tl.full((256,), 0, tl.float32))
+    v21 = libdevice.fast_dividef(v13, v16)
+    v22 = arg2 + v10
+    tl.store(v22, v21, mask=mask0)
 
 def launch_hecbench_master_attention_kernel2_f32(arg0, arg1, arg2, arg3):
     v0 = 256

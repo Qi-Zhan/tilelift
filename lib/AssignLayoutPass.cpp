@@ -3,17 +3,20 @@
 #include "TileLift/TileIR.h"
 
 #include "mlir/AsmParser/AsmParser.h"
+#include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/IntegerSet.h"
+#include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/Support/MathExtras.h"
 
 #include <algorithm>
 #include <limits>
@@ -99,6 +102,13 @@ static std::optional<int64_t> constantInteger(Value V) {
   return std::nullopt;
 }
 
+static SmallVector<unsigned, 4> identityAxes(unsigned Rank) {
+  SmallVector<unsigned, 4> Axes;
+  for (unsigned I = 0; I < Rank; ++I)
+    Axes.push_back(I);
+  return Axes;
+}
+
 struct LinearForm {
   SmallVector<int64_t, 4> Coeffs;
 };
@@ -140,9 +150,17 @@ static std::optional<LinearForm> scaleForm(const LinearForm &Form,
 class LinearAnalyzer {
 public:
   SmallVector<int64_t, 4> rowMajorCoeffs(ArrayRef<int64_t> Shape) {
-    SmallVector<int64_t, 4> Expected(Shape.size(), 1);
-    for (int64_t I = static_cast<int64_t>(Shape.size()) - 2; I >= 0; --I)
-      Expected[I] = Expected[I + 1] * Shape[I + 1];
+    return flattenCoeffsForAxes(Shape, identityAxes(Shape.size()));
+  }
+
+  SmallVector<int64_t, 4>
+  flattenCoeffsForAxes(ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
+    SmallVector<int64_t, 4> Expected(Shape.size(), 0);
+    int64_t Stride = 1;
+    for (unsigned Axis : llvm::reverse(Axes)) {
+      Expected[Axis] = Stride;
+      Stride *= Shape[Axis];
+    }
     return Expected;
   }
 
@@ -199,33 +217,30 @@ public:
     if (auto Add = V.getDefiningOp<arith::AddIOp>()) {
       auto Lhs = form(Add.getLhs(), Rank);
       auto Rhs = form(Add.getRhs(), Rank);
-      if (!Lhs || !Rhs)
-        return std::nullopt;
-      return addForms(*Lhs, *Rhs);
+      if (Lhs && Rhs)
+        return addForms(*Lhs, *Rhs);
     }
 
     if (auto Sub = V.getDefiningOp<arith::SubIOp>()) {
       auto Lhs = form(Sub.getLhs(), Rank);
       auto Rhs = form(Sub.getRhs(), Rank);
-      if (!Lhs || !Rhs)
-        return std::nullopt;
-      return subForms(*Lhs, *Rhs);
+      if (Lhs && Rhs)
+        return subForms(*Lhs, *Rhs);
     }
 
     if (auto Mul = V.getDefiningOp<arith::MulIOp>()) {
       auto Lhs = form(Mul.getLhs(), Rank);
       auto Rhs = form(Mul.getRhs(), Rank);
-      if (!Lhs || !Rhs)
-        return std::nullopt;
-      if (isZero(Lhs->Coeffs)) {
-        if (std::optional<int64_t> Scale = splatConstant(Mul.getLhs()))
-          return scaleForm(*Rhs, *Scale);
+      if (Lhs && Rhs) {
+        if (isZero(Lhs->Coeffs)) {
+          if (std::optional<int64_t> Scale = splatConstant(Mul.getLhs()))
+            return scaleForm(*Rhs, *Scale);
+        }
+        if (isZero(Rhs->Coeffs)) {
+          if (std::optional<int64_t> Scale = splatConstant(Mul.getRhs()))
+            return scaleForm(*Lhs, *Scale);
+        }
       }
-      if (isZero(Rhs->Coeffs)) {
-        if (std::optional<int64_t> Scale = splatConstant(Mul.getRhs()))
-          return scaleForm(*Lhs, *Scale);
-      }
-      return std::nullopt;
     }
 
     if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
@@ -240,12 +255,18 @@ public:
 
   bool isRowMajorContiguous(Value Offset) {
     auto Tensor = rankedTensor(Offset.getType());
+    return Tensor &&
+           isContiguousForAxes(Offset, identityAxes(Tensor.getRank()));
+  }
+
+  bool isContiguousForAxes(Value Offset, ArrayRef<unsigned> Axes) {
+    auto Tensor = rankedTensor(Offset.getType());
     if (!Tensor || Tensor.getRank() < 2)
       return false;
     auto Form = form(Offset, Tensor.getRank());
     if (!Form)
       return false;
-    return Form->Coeffs == rowMajorCoeffs(Tensor.getShape());
+    return Form->Coeffs == flattenCoeffsForAxes(Tensor.getShape(), Axes);
   }
 
   Value splatScalar(Value V) {
@@ -265,8 +286,14 @@ public:
   }
 
   std::optional<Value> rowMajorBase(Value Offset, ArrayRef<int64_t> Shape) {
+    return baseForAxes(Offset, Shape, identityAxes(Shape.size()));
+  }
+
+  std::optional<Value> baseForAxes(Value Offset, ArrayRef<int64_t> Shape,
+                                   ArrayRef<unsigned> Axes) {
     auto Form = form(Offset, Shape.size());
-    if (!Form || !sameCoeffs(Form->Coeffs, rowMajorCoeffs(Shape)))
+    SmallVector<int64_t, 4> Expected = flattenCoeffsForAxes(Shape, Axes);
+    if (!Form || !sameCoeffs(Form->Coeffs, Expected))
       return std::nullopt;
 
     auto Add = Offset.getDefiningOp<arith::AddIOp>();
@@ -278,9 +305,9 @@ public:
     if (!Lhs || !Rhs)
       return std::nullopt;
 
-    SmallVector<int64_t, 4> Expected = rowMajorCoeffs(Shape);
     if (sameCoeffs(Lhs->Coeffs, Expected) && isZero(Rhs->Coeffs)) {
-      std::optional<Value> LhsBase = rowMajorBase(Add.getLhs(), Shape);
+      std::optional<Value> LhsBase =
+          baseForAxes(Add.getLhs(), Shape, Axes);
       if (!LhsBase || *LhsBase)
         return std::nullopt;
       if (!isUniformExpr(Add.getRhs()))
@@ -288,7 +315,8 @@ public:
       return Add.getRhs();
     }
     if (sameCoeffs(Rhs->Coeffs, Expected) && isZero(Lhs->Coeffs)) {
-      std::optional<Value> RhsBase = rowMajorBase(Add.getRhs(), Shape);
+      std::optional<Value> RhsBase =
+          baseForAxes(Add.getRhs(), Shape, Axes);
       if (!RhsBase || *RhsBase)
         return std::nullopt;
       if (!isUniformExpr(Add.getLhs()))
@@ -423,19 +451,30 @@ struct FunctionLayoutPlan {
   }
 };
 
-static SmallVector<unsigned, 4> identityAxes(unsigned Rank) {
-  SmallVector<unsigned, 4> Axes;
-  for (unsigned I = 0; I < Rank; ++I)
-    Axes.push_back(I);
-  return Axes;
-}
-
 static bool sameLayout(const TileLayout &Lhs, const TileLayout &Rhs) {
   return Lhs.Kind == Rhs.Kind && llvm::equal(Lhs.Axes, Rhs.Axes);
 }
 
 static bool isFlattenLayout(const TileLayout &Layout) {
   return Layout.Kind == TileLayoutKind::Flatten;
+}
+
+static SmallVector<SmallVector<unsigned, 4>, 8>
+flattenAxisOrders(unsigned Rank) {
+  SmallVector<SmallVector<unsigned, 4>, 8> Orders;
+  SmallVector<unsigned, 4> Axes = identityAxes(Rank);
+
+  // Keep the first version conservative: small tiles get all coordinate
+  // systems, larger-rank tensors keep the existing row-major choice.
+  if (Rank > 3) {
+    Orders.push_back(Axes);
+    return Orders;
+  }
+
+  do {
+    Orders.push_back(Axes);
+  } while (std::next_permutation(Axes.begin(), Axes.end()));
+  return Orders;
 }
 
 static bool sameOwnerKey(const LayoutOwnerKey &Lhs,
@@ -489,8 +528,11 @@ private:
   DenseMap<Value, Value> Projected;
   DenseMap<Value, Value> MaskOffsets;
   llvm::SmallPtrSet<Value, 32> DryVisited;
+  llvm::SmallPtrSet<Value, 32> DryFlatValues;
   llvm::SmallPtrSet<Value, 32> ProjectDryVisited;
   llvm::SmallPtrSet<Operation *, 32> DeadCandidates;
+  llvm::SmallPtrSet<Operation *, 8> DeadRegionCandidates;
+  Operation *CurrentScalarCloneRegion = nullptr;
   LinearAnalyzer Linear;
 
   LayoutGraph buildLayoutGraph() {
@@ -695,16 +737,17 @@ private:
           Plan.lookupMemoryAddress(Store.getOperation());
       std::optional<TileLayout> ValueLayout =
           Plan.lookupOperand(Store.getOperation(), 1);
-      if (!AddressLayout || !ValueLayout || !isFlattenLayout(*AddressLayout) ||
-          !isFlattenLayout(*ValueLayout))
+      if (!AddressLayout || !ValueLayout ||
+          !sameLayout(*AddressLayout, *ValueLayout) ||
+          !isFlattenLayout(*AddressLayout))
         continue;
 
-      Changed |= rewriteFlattenedStore(Store);
+      Changed |= rewriteFlattenedStore(Store, AddressLayout->Axes);
     }
     return Changed;
   }
 
-  bool rewriteFlattenedStore(tile::StoreOp Store) {
+  bool rewriteFlattenedStore(tile::StoreOp Store, ArrayRef<unsigned> Axes) {
     auto PtrTy = rankedTensor(Store.getPtr().getType());
     auto ValueTy = rankedTensor(Store.getValue().getType());
     if (!PtrTy || !ValueTy || PtrTy.getRank() < 2 ||
@@ -715,7 +758,7 @@ private:
       return false;
 
     auto StorePtr = Store.getPtr().getDefiningOp<tile::AddPtrOp>();
-    if (!StorePtr || !Linear.isRowMajorContiguous(StorePtr.getOffset()))
+    if (!StorePtr)
       return false;
 
     SmallVector<int64_t, 4> Shape(PtrTy.getShape().begin(),
@@ -725,20 +768,22 @@ private:
     Projected.clear();
     MaskOffsets.clear();
     DryVisited.clear();
+    DryFlatValues.clear();
     ProjectDryVisited.clear();
     DeadCandidates.clear();
+    DeadRegionCandidates.clear();
     if (Store.getMask())
       MaskOffsets[Store.getMask()] = StorePtr.getOffset();
-    if (!canFlattenValue(Store.getPtr(), Shape) ||
-        !canFlattenValue(Store.getValue(), Shape) ||
-        (Store.getMask() && !canFlattenValue(Store.getMask(), Shape)))
+    if (!canFlattenValue(Store.getPtr(), Shape, Axes) ||
+        !canFlattenValue(Store.getValue(), Shape, Axes) ||
+        (Store.getMask() && !canFlattenValue(Store.getMask(), Shape, Axes)))
       return false;
 
     OpBuilder Builder(Store);
-    Value FlatPtr = flattenValue(Builder, Store.getPtr(), Shape);
-    Value FlatValue = flattenValue(Builder, Store.getValue(), Shape);
+    Value FlatPtr = flattenValue(Builder, Store.getPtr(), Shape, Axes);
+    Value FlatValue = flattenValue(Builder, Store.getValue(), Shape, Axes);
     Value FlatMask = Store.getMask()
-                         ? flattenValue(Builder, Store.getMask(), Shape)
+                         ? flattenValue(Builder, Store.getMask(), Shape, Axes)
                          : Value();
     if (!FlatPtr || !FlatValue || (Store.getMask() && !FlatMask))
       return false;
@@ -748,6 +793,7 @@ private:
                                   Store.getIgnoreCtaAttr());
     Store.erase();
     eraseDeadCandidates();
+    eraseDeadRegionCandidates();
     return true;
   }
 
@@ -759,11 +805,12 @@ private:
                       TileLayout{TileLayoutKind::Context,
                                  identityAxes(Tensor.getRank())},
                       /*Cost=*/0);
-    if (canHaveFlattenCandidate(Tensor))
-      addOwnerCandidate(Graph, V,
-                        TileLayout{TileLayoutKind::Flatten,
-                                   identityAxes(Tensor.getRank())},
-                        /*Cost=*/1);
+    if (canHaveFlattenCandidate(Tensor)) {
+      for (const SmallVector<unsigned, 4> &Axes :
+           flattenAxisOrders(Tensor.getRank()))
+        addOwnerCandidate(Graph, V, TileLayout{TileLayoutKind::Flatten, Axes},
+                          /*Cost=*/1);
+    }
   }
 
   void addOperandUseOwner(LayoutGraph &Graph, Operation *Op, unsigned Operand,
@@ -776,11 +823,13 @@ private:
                       TileLayout{TileLayoutKind::Context,
                                  identityAxes(Tensor.getRank())},
                       /*Cost=*/0);
-    if (canHaveFlattenCandidate(Tensor))
-      addOwnerCandidate(Graph, Key,
-                        TileLayout{TileLayoutKind::Flatten,
-                                   identityAxes(Tensor.getRank())},
-                        /*Cost=*/1);
+    if (canHaveFlattenCandidate(Tensor)) {
+      for (const SmallVector<unsigned, 4> &Axes :
+           flattenAxisOrders(Tensor.getRank()))
+        addOwnerCandidate(Graph, Key,
+                          TileLayout{TileLayoutKind::Flatten, Axes},
+                          /*Cost=*/1);
+    }
   }
 
   void addMemoryAccessOwner(LayoutGraph &Graph, LayoutOwnerKey Key, Value Ptr,
@@ -795,16 +844,63 @@ private:
     if (!canHaveFlattenCandidate(Tensor))
       return;
     auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>();
-    if (!NeedsRowMajor || (AddPtr && Linear.isRowMajorContiguous(AddPtr.getOffset())))
-      addOwnerCandidate(Graph, Key,
-                        TileLayout{TileLayoutKind::Flatten,
-                                   identityAxes(Tensor.getRank())},
-                        NeedsRowMajor ? -16 : 0);
+    for (const SmallVector<unsigned, 4> &Axes :
+         flattenAxisOrders(Tensor.getRank())) {
+      if (!NeedsRowMajor) {
+        addOwnerCandidate(Graph, Key,
+                          TileLayout{TileLayoutKind::Flatten, Axes},
+                          /*Cost=*/0);
+        continue;
+      }
+      if (!AddPtr)
+        continue;
+
+      if (Linear.isContiguousForAxes(AddPtr.getOffset(), Axes)) {
+        addOwnerCandidate(Graph, Key,
+                          TileLayout{TileLayoutKind::Flatten, Axes},
+                          /*Cost=*/-16);
+        continue;
+      }
+
+      int64_t Cost = 8;
+      if (std::optional<unsigned> UnitAxis =
+              unitStrideAxis(AddPtr.getOffset(), Tensor.getRank())) {
+        if (Axes.back() == *UnitAxis)
+          Cost = -32;
+      }
+      addOwnerCandidate(Graph, Key, TileLayout{TileLayoutKind::Flatten, Axes},
+                        Cost);
+    }
   }
 
   bool canHaveFlattenCandidate(RankedTensorType Tensor) {
     std::optional<int64_t> Elements = numElements(Tensor.getShape());
     return Tensor.getRank() >= 2 && Elements && *Elements > 0;
+  }
+
+  std::optional<unsigned> unitStrideAxis(Value V, unsigned Rank) {
+    if (auto Form = Linear.form(V, Rank)) {
+      for (auto It : llvm::enumerate(Form->Coeffs)) {
+        if (It.value() == 1)
+          return static_cast<unsigned>(It.index());
+      }
+      return std::nullopt;
+    }
+
+    if (auto Add = V.getDefiningOp<arith::AddIOp>()) {
+      if (std::optional<unsigned> Axis = unitStrideAxis(Add.getLhs(), Rank))
+        return Axis;
+      return unitStrideAxis(Add.getRhs(), Rank);
+    }
+    if (auto Sub = V.getDefiningOp<arith::SubIOp>())
+      return unitStrideAxis(Sub.getLhs(), Rank);
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+      return unitStrideAxis(Cast.getIn(), Rank);
+    if (auto Cast = V.getDefiningOp<arith::ExtSIOp>())
+      return unitStrideAxis(Cast.getIn(), Rank);
+    if (auto Cast = V.getDefiningOp<arith::TruncIOp>())
+      return unitStrideAxis(Cast.getIn(), Rank);
+    return std::nullopt;
   }
 
   void addOwnerCandidate(LayoutGraph &Graph, LayoutOwnerKey Key,
@@ -853,8 +949,11 @@ private:
     Graph.Conversions.push_back({*FromOwner, *ToOwner});
   }
 
-  bool canFlattenValue(Value V, ArrayRef<int64_t> Shape) {
+  bool canFlattenValue(Value V, ArrayRef<int64_t> Shape,
+                       ArrayRef<unsigned> Axes) {
     if (!V)
+      return true;
+    if (DryFlatValues.contains(V))
       return true;
     if (!DryVisited.insert(V).second)
       return true;
@@ -867,8 +966,8 @@ private:
 
     if (auto AddPtr = V.getDefiningOp<tile::AddPtrOp>()) {
       return (!rankedTensor(AddPtr.getPtr().getType()) ||
-              canFlattenValue(AddPtr.getPtr(), Shape)) &&
-             canBuildFlatOffset(AddPtr.getOffset(), Shape);
+              canFlattenValue(AddPtr.getPtr(), Shape, Axes)) &&
+             canFlattenOffset(AddPtr.getOffset(), Shape, Axes);
     }
 
     if (auto Load = V.getDefiningOp<tile::LoadOp>()) {
@@ -880,28 +979,34 @@ private:
           return false;
         MaskOffsets[Load.getMask()] = LoadPtr.getOffset();
       }
-      return canFlattenValue(Load.getPtr(), Shape) &&
-             (!Load.getMask() || canFlattenValue(Load.getMask(), Shape));
+      return canFlattenValue(Load.getPtr(), Shape, Axes) &&
+             (!Load.getMask() || canFlattenValue(Load.getMask(), Shape, Axes));
     }
 
     if (auto Mask = V.getDefiningOp<tile::MaskOp>())
-      return canBuildFlatMask(Mask, Shape);
+      return canBuildFlatMask(Mask, Shape, Axes) ||
+             canCloneFlatMask(Mask, Shape, Axes);
 
     if (auto Broadcast = V.getDefiningOp<tile::BroadcastOp>())
-      return canFlattenBroadcast(Broadcast, Shape);
+      return canFlattenBroadcast(Broadcast, Shape, Axes);
 
-    if (V.getDefiningOp<tile::SplatOp>())
-      return true;
+    if (auto Splat = V.getDefiningOp<tile::SplatOp>())
+      return canMaterializeScalar(Splat.getSrc());
 
-    if (Linear.isRowMajorContiguous(V))
-      return canBuildFlatOffset(V, Shape);
+    if (Linear.isContiguousForAxes(V, Axes))
+      return canBuildFlatOffset(V, Shape, Axes);
 
     Operation *Def = V.getDefiningOp();
+    if (auto For = dyn_cast_or_null<affine::AffineForOp>(Def))
+      return canFlattenAffineFor(For, V, Shape, Axes);
+    if (Def && Def->getNumRegions() != 0)
+      return false;
     if (!Def || !isElementwiseCloneable(Def))
       return false;
 
     for (Value Operand : Def->getOperands()) {
-      if (rankedTensor(Operand.getType()) && !canFlattenValue(Operand, Shape))
+      if (rankedTensor(Operand.getType()) &&
+          !canFlattenValue(Operand, Shape, Axes))
         return false;
     }
     for (Type Ty : Def->getResultTypes()) {
@@ -911,7 +1016,8 @@ private:
     return true;
   }
 
-  Value flattenValue(OpBuilder &Builder, Value V, ArrayRef<int64_t> Shape) {
+  Value flattenValue(OpBuilder &Builder, Value V, ArrayRef<int64_t> Shape,
+                     ArrayRef<unsigned> Axes) {
     if (!V)
       return {};
     auto It = Flattened.find(V);
@@ -926,8 +1032,8 @@ private:
 
     Value Result;
     if (auto AddPtr = V.getDefiningOp<tile::AddPtrOp>()) {
-      Value Ptr = flattenPointerLike(Builder, AddPtr.getPtr(), Shape);
-      Value Offset = buildFlatOffset(Builder, AddPtr.getOffset(), Shape);
+      Value Ptr = flattenPointerLike(Builder, AddPtr.getPtr(), Shape, Axes);
+      Value Offset = flattenOffset(Builder, AddPtr.getOffset(), Shape, Axes);
       if (!Ptr || !Offset)
         return {};
       Type ResultTy = flattenedType(AddPtr.getResult().getType());
@@ -941,9 +1047,10 @@ private:
         if (auto LoadPtr = Load.getPtr().getDefiningOp<tile::AddPtrOp>())
           MaskOffsets[Load.getMask()] = LoadPtr.getOffset();
       }
-      Value Ptr = flattenValue(Builder, Load.getPtr(), Shape);
-      Value Mask = Load.getMask() ? flattenValue(Builder, Load.getMask(), Shape)
-                                  : Value();
+      Value Ptr = flattenValue(Builder, Load.getPtr(), Shape, Axes);
+      Value Mask = Load.getMask()
+                       ? flattenValue(Builder, Load.getMask(), Shape, Axes)
+                       : Value();
       if (!Ptr || (Load.getMask() && !Mask))
         return {};
       Type ResultTy = flattenedType(Load.getResult().getType());
@@ -955,24 +1062,30 @@ private:
               .getResult();
       DeadCandidates.insert(Load.getOperation());
     } else if (auto Broadcast = V.getDefiningOp<tile::BroadcastOp>()) {
-      Result = flattenBroadcast(Builder, Broadcast, Shape);
+      Result = flattenBroadcast(Builder, Broadcast, Shape, Axes);
       if (!Result)
         return {};
       DeadCandidates.insert(Broadcast.getOperation());
     } else if (Operation *Def = V.getDefiningOp();
                Def && isElementwiseCloneable(Def)) {
-      Result = cloneElementwise(Builder, Def, V, Shape);
+      Result = cloneElementwise(Builder, Def, V, Shape, Axes);
       if (!Result)
         return {};
       DeadCandidates.insert(Def);
+    } else if (auto For = V.getDefiningOp<affine::AffineForOp>()) {
+      Result = flattenAffineFor(Builder, For, V, Shape, Axes);
+      if (!Result)
+        return {};
     } else if (auto Mask = V.getDefiningOp<tile::MaskOp>()) {
-      Result = buildFlatMask(Builder, Mask, Shape);
+      Result = canBuildFlatMask(Mask, Shape, Axes)
+                   ? buildFlatMask(Builder, Mask, Shape, Axes)
+                   : cloneFlatMask(Builder, Mask, Shape, Axes);
       if (!Result)
         return {};
     } else if (auto Splat = V.getDefiningOp<tile::SplatOp>()) {
       Result = buildFlatSplat(Builder, Splat, Shape);
-    } else if (Linear.isRowMajorContiguous(V)) {
-      Result = buildFlatOffset(Builder, V, Shape);
+    } else if (Linear.isContiguousForAxes(V, Axes)) {
+      Result = buildFlatOffset(Builder, V, Shape, Axes);
     } else {
       return {};
     }
@@ -981,38 +1094,200 @@ private:
     return Result;
   }
 
-  bool canFlattenBroadcast(tile::BroadcastOp Broadcast,
-                           ArrayRef<int64_t> Shape) {
-    auto SrcExpand = Broadcast.getSrc().getDefiningOp<tile::ExpandDimsOp>();
-    if (!SrcExpand)
+  bool loopBodyHasOnlyCloneableEffects(affine::AffineForOp For) {
+    bool Ok = true;
+    For.walk([&](Operation *Op) {
+      if (Op == For.getOperation() || isa<affine::AffineYieldOp>(Op))
+        return;
+      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
+        if (Load.getIsVolatile())
+          Ok = false;
+        return;
+      }
+      if (isa<affine::AffineForOp>(Op))
+        return;
+      if (auto Effects = dyn_cast<MemoryEffectOpInterface>(Op)) {
+        if (!Effects.hasNoEffect())
+          Ok = false;
+        return;
+      }
+      if (Op->getNumRegions() != 0)
+        Ok = false;
+    });
+    return Ok;
+  }
+
+  bool canFlattenAffineFor(affine::AffineForOp For, Value ResultValue,
+                           ArrayRef<int64_t> Shape,
+                           ArrayRef<unsigned> Axes) {
+    if (!loopBodyHasOnlyCloneableEffects(For))
       return false;
-    unsigned Axis = static_cast<unsigned>(SrcExpand.getAxis());
-    if (Axis >= Shape.size())
-      return false;
-    SmallVector<int64_t, 4> ExpectedSrcShape = removeAxis(Shape, Axis);
-    if (!sameShape(SrcExpand.getSrc().getType(), ExpectedSrcShape))
+    if (For.getNumResults() != For.getInits().size() ||
+        For.getRegionIterArgs().size() != For.getInits().size())
       return false;
 
-    ProjectDryVisited.clear();
-    return canProjectValue(SrcExpand.getSrc(), Shape, Axis);
+    auto Result = dyn_cast<OpResult>(ResultValue);
+    if (!Result || Result.getOwner() != For.getOperation())
+      return false;
+
+    for (Value Init : For.getInits()) {
+      auto Tensor = rankedTensor(Init.getType());
+      if (!Tensor || !llvm::equal(Tensor.getShape(), Shape))
+        return false;
+      if (!canFlattenValue(Init, Shape, Axes))
+        return false;
+    }
+
+    auto Yield = dyn_cast<affine::AffineYieldOp>(For.getBody()->getTerminator());
+    if (!Yield || Yield.getNumOperands() != For.getNumResults())
+      return false;
+
+    SmallVector<Value, 4> Added;
+    for (BlockArgument Arg : For.getRegionIterArgs()) {
+      DryFlatValues.insert(Arg);
+      Added.push_back(Arg);
+    }
+
+    Operation *SavedScalarCloneRegion = CurrentScalarCloneRegion;
+    CurrentScalarCloneRegion = For.getOperation();
+    bool Ok = true;
+    for (Value Yielded : Yield.getOperands()) {
+      auto Tensor = rankedTensor(Yielded.getType());
+      if (!Tensor || !llvm::equal(Tensor.getShape(), Shape) ||
+          !canFlattenValue(Yielded, Shape, Axes)) {
+        Ok = false;
+        break;
+      }
+    }
+    CurrentScalarCloneRegion = SavedScalarCloneRegion;
+
+    for (Value Arg : Added)
+      DryFlatValues.erase(Arg);
+    return Ok;
+  }
+
+  Value flattenAffineFor(OpBuilder &Builder, affine::AffineForOp For,
+                         Value ResultValue, ArrayRef<int64_t> Shape,
+                         ArrayRef<unsigned> Axes) {
+    SmallVector<Value, 4> Inits;
+    for (Value Init : For.getInits()) {
+      Value FlatInit = flattenValue(Builder, Init, Shape, Axes);
+      if (!FlatInit)
+        return {};
+      Inits.push_back(FlatInit);
+    }
+
+    SmallVector<Value, 4> LowerOperands;
+    for (Value Operand : For.getLowerBoundOperands())
+      LowerOperands.push_back(remapScalar(Operand));
+    SmallVector<Value, 4> UpperOperands;
+    for (Value Operand : For.getUpperBoundOperands())
+      UpperOperands.push_back(remapScalar(Operand));
+
+    auto NewFor = Builder.create<affine::AffineForOp>(
+        For.getLoc(), LowerOperands, For.getLowerBoundMap(), UpperOperands,
+        For.getUpperBoundMap(), For.getStep(), Inits);
+
+    DenseMap<Value, Value> SavedFlattened = Flattened;
+    Flattened[For.getInductionVar()] = NewFor.getInductionVar();
+    for (auto It :
+         llvm::zip_equal(For.getRegionIterArgs(), NewFor.getRegionIterArgs()))
+      Flattened[std::get<0>(It)] = std::get<1>(It);
+
+    SmallVector<Value, 4> YieldValues;
+    auto Yield = cast<affine::AffineYieldOp>(For.getBody()->getTerminator());
+    {
+      OpBuilder::InsertionGuard Guard(Builder);
+      Builder.setInsertionPointToEnd(NewFor.getBody());
+      Operation *SavedScalarCloneRegion = CurrentScalarCloneRegion;
+      CurrentScalarCloneRegion = For.getOperation();
+      for (Value Yielded : Yield.getOperands()) {
+        Value FlatYield = flattenValue(Builder, Yielded, Shape, Axes);
+        if (!FlatYield) {
+          CurrentScalarCloneRegion = SavedScalarCloneRegion;
+          Flattened = std::move(SavedFlattened);
+          NewFor.erase();
+          return {};
+        }
+        YieldValues.push_back(FlatYield);
+      }
+      CurrentScalarCloneRegion = SavedScalarCloneRegion;
+      Builder.create<affine::AffineYieldOp>(Yield.getLoc(), YieldValues);
+    }
+
+    Flattened = std::move(SavedFlattened);
+    for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
+      Flattened[std::get<0>(It)] = std::get<1>(It);
+    DeadRegionCandidates.insert(For.getOperation());
+    return Flattened.lookup(ResultValue);
+  }
+
+  Value decomposeBroadcastSource(Value Source, ArrayRef<int64_t> TargetShape,
+                                 std::optional<unsigned> &Axis) {
+    auto SourceTensor = rankedTensor(Source.getType());
+    if (!SourceTensor ||
+        SourceTensor.getRank() != static_cast<int64_t>(TargetShape.size()))
+      return {};
+
+    for (auto It : llvm::enumerate(SourceTensor.getShape())) {
+      int64_t Dim = It.value();
+      int64_t TargetDim = TargetShape[It.index()];
+      if (Dim == 1)
+        continue;
+      if (Dim != TargetDim || Axis)
+        return {};
+      Axis = static_cast<unsigned>(It.index());
+    }
+    if (!Axis)
+      return {};
+
+    Value Root = Source;
+    while (auto Expand = Root.getDefiningOp<tile::ExpandDimsOp>())
+      Root = Expand.getSrc();
+    if (!Root.getDefiningOp<tile::MakeRangeOp>())
+      return {};
+    return Root;
+  }
+
+  bool canFlattenBroadcast(tile::BroadcastOp Broadcast, ArrayRef<int64_t> Shape,
+                           ArrayRef<unsigned> Axes) {
+    std::optional<unsigned> Axis;
+    Value Root = decomposeBroadcastSource(Broadcast.getSrc(), Shape, Axis);
+    return Root && Axis.has_value();
   }
 
   Value flattenBroadcast(OpBuilder &Builder, tile::BroadcastOp Broadcast,
-                         ArrayRef<int64_t> Shape) {
-    auto SrcExpand = Broadcast.getSrc().getDefiningOp<tile::ExpandDimsOp>();
-    if (!SrcExpand)
+                         ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
+    std::optional<unsigned> Axis;
+    Value Root = decomposeBroadcastSource(Broadcast.getSrc(), Shape, Axis);
+    if (!Root || !Axis)
       return {};
-    unsigned Axis = static_cast<unsigned>(SrcExpand.getAxis());
-    if (Axis >= Shape.size())
+    Location Loc = Broadcast.getLoc();
+    auto Tensor = rankedTensor(Broadcast.getResult().getType());
+    if (!Tensor)
       return {};
-    SmallVector<int64_t, 4> ExpectedSrcShape = removeAxis(Shape, Axis);
-    if (!sameShape(SrcExpand.getSrc().getType(), ExpectedSrcShape))
+    Type ResultTy = flattenedType(Broadcast.getResult().getType());
+    if (!ResultTy)
       return {};
-    return projectValue(Builder, SrcExpand.getSrc(), Shape, Axis);
+    Value Coord =
+        buildFlatCoordinate(Builder, Loc, ResultTy, Shape, Axes, *Axis);
+    if (!Coord)
+      return {};
+    if (auto Range = Root.getDefiningOp<tile::MakeRangeOp>()) {
+      if (Range.getStart() != 0) {
+        Value StartSplat =
+            buildIntegerSplat(Builder, Loc, Coord.getType(), Range.getStart());
+        if (!StartSplat)
+          return {};
+        Coord = Builder.create<arith::AddIOp>(Loc, Coord, StartSplat);
+      }
+      return Coord;
+    }
+    return Coord;
   }
 
   bool canProjectValue(Value V, ArrayRef<int64_t> TargetShape,
-                       unsigned RemovedAxis) {
+                       unsigned RemovedAxis, ArrayRef<unsigned> Axes) {
     if (!V)
       return true;
     if (!ProjectDryVisited.insert(V).second)
@@ -1029,22 +1304,24 @@ private:
 
     if (auto AddPtr = V.getDefiningOp<tile::AddPtrOp>()) {
       return (!rankedTensor(AddPtr.getPtr().getType()) ||
-              canProjectValue(AddPtr.getPtr(), TargetShape, RemovedAxis)) &&
-             canProjectValue(AddPtr.getOffset(), TargetShape, RemovedAxis);
+              canProjectValue(AddPtr.getPtr(), TargetShape, RemovedAxis,
+                              Axes)) &&
+             canProjectValue(AddPtr.getOffset(), TargetShape, RemovedAxis,
+                             Axes);
     }
 
     if (auto Load = V.getDefiningOp<tile::LoadOp>()) {
       if (Load.getOther())
         return false;
-      return canProjectValue(Load.getPtr(), TargetShape, RemovedAxis) &&
+      return canProjectValue(Load.getPtr(), TargetShape, RemovedAxis, Axes) &&
              (!Load.getMask() ||
-              canProjectValue(Load.getMask(), TargetShape, RemovedAxis));
+              canProjectValue(Load.getMask(), TargetShape, RemovedAxis, Axes));
     }
 
     if (auto Mask = V.getDefiningOp<tile::MaskOp>()) {
       for (Value Input : Mask.getInputs()) {
         if (rankedTensor(Input.getType()) &&
-            !canProjectValue(Input, TargetShape, RemovedAxis))
+            !canProjectValue(Input, TargetShape, RemovedAxis, Axes))
           return false;
       }
       return true;
@@ -1058,7 +1335,7 @@ private:
       return false;
     for (Value Operand : Def->getOperands()) {
       if (rankedTensor(Operand.getType()) &&
-          !canProjectValue(Operand, TargetShape, RemovedAxis))
+          !canProjectValue(Operand, TargetShape, RemovedAxis, Axes))
         return false;
     }
     for (Type Ty : Def->getResultTypes()) {
@@ -1070,7 +1347,7 @@ private:
   }
 
   Value projectValue(OpBuilder &Builder, Value V, ArrayRef<int64_t> TargetShape,
-                     unsigned RemovedAxis) {
+                     unsigned RemovedAxis, ArrayRef<unsigned> Axes) {
     if (!V)
       return {};
     auto It = Projected.find(V);
@@ -1086,12 +1363,14 @@ private:
 
     Value Result;
     if (auto Range = V.getDefiningOp<tile::MakeRangeOp>()) {
-      Result = buildProjectedRange(Builder, Range, TargetShape, RemovedAxis);
+      Result =
+          buildProjectedRange(Builder, Range, TargetShape, RemovedAxis, Axes);
     } else if (auto AddPtr = V.getDefiningOp<tile::AddPtrOp>()) {
       Value Ptr = projectPointerLike(Builder, AddPtr.getPtr(), TargetShape,
-                                     RemovedAxis);
+                                     RemovedAxis, Axes);
       Value Offset =
-          projectValue(Builder, AddPtr.getOffset(), TargetShape, RemovedAxis);
+          projectValue(Builder, AddPtr.getOffset(), TargetShape, RemovedAxis,
+                       Axes);
       if (!Ptr || !Offset)
         return {};
       Type ResultTy =
@@ -1103,9 +1382,10 @@ private:
       if (Load.getOther())
         return {};
       Value Ptr =
-          projectValue(Builder, Load.getPtr(), TargetShape, RemovedAxis);
+          projectValue(Builder, Load.getPtr(), TargetShape, RemovedAxis, Axes);
       Value Mask = Load.getMask() ? projectValue(Builder, Load.getMask(),
-                                                 TargetShape, RemovedAxis)
+                                                 TargetShape, RemovedAxis,
+                                                 Axes)
                                   : Value();
       if (!Ptr || (Load.getMask() && !Mask))
         return {};
@@ -1122,7 +1402,7 @@ private:
       SmallVector<Value, 4> Inputs;
       for (Value Input : Mask.getInputs()) {
         Value ProjectedInput =
-            projectValue(Builder, Input, TargetShape, RemovedAxis);
+            projectValue(Builder, Input, TargetShape, RemovedAxis, Axes);
         if (!ProjectedInput)
           return {};
         Inputs.push_back(ProjectedInput);
@@ -1143,7 +1423,8 @@ private:
     } else if (Operation *Def = V.getDefiningOp();
                Def && isElementwiseCloneable(Def)) {
       Result =
-          cloneProjectedElementwise(Builder, Def, V, TargetShape, RemovedAxis);
+          cloneProjectedElementwise(Builder, Def, V, TargetShape, RemovedAxis,
+                                    Axes);
       if (!Result)
         return {};
       DeadCandidates.insert(Def);
@@ -1157,15 +1438,15 @@ private:
 
   Value projectPointerLike(OpBuilder &Builder, Value V,
                            ArrayRef<int64_t> TargetShape,
-                           unsigned RemovedAxis) {
+                           unsigned RemovedAxis, ArrayRef<unsigned> Axes) {
     if (!rankedTensor(V.getType()))
       return V;
-    return projectValue(Builder, V, TargetShape, RemovedAxis);
+    return projectValue(Builder, V, TargetShape, RemovedAxis, Axes);
   }
 
   Value buildProjectedRange(OpBuilder &Builder, tile::MakeRangeOp Range,
-                            ArrayRef<int64_t> TargetShape,
-                            unsigned RemovedAxis) {
+                            ArrayRef<int64_t> TargetShape, unsigned RemovedAxis,
+                            ArrayRef<unsigned> Axes) {
     std::optional<int64_t> Num = numElements(TargetShape);
     if (!Num || *Num > std::numeric_limits<int32_t>::max())
       return {};
@@ -1175,32 +1456,25 @@ private:
 
     Type ResultTy = RankedTensorType::get({*Num}, Tensor.getElementType());
     Location Loc = Range.getLoc();
-    Value Flat = Builder.create<tile::MakeRangeOp>(
-        Loc, ResultTy, Builder.getI32IntegerAttr(0),
-        Builder.getI32IntegerAttr(static_cast<int32_t>(*Num)));
-
-    int64_t Stride = 1;
-    for (unsigned I = RemovedAxis + 1; I < TargetShape.size(); ++I)
-      Stride *= TargetShape[I];
-
-    Value Coord = Flat;
-    if (Stride != 1) {
-      Value StrideSplat = buildIntegerSplat(Builder, Loc, ResultTy, Stride);
-      if (!StrideSplat)
-        return {};
-      Coord = Builder.create<arith::DivSIOp>(Loc, Coord, StrideSplat);
-    }
-
     SmallVector<int64_t, 4> SourceShape = removeAxis(TargetShape, RemovedAxis);
     if (SourceShape.size() != 1)
       return {};
-    if (RemovedAxis + 1 < TargetShape.size()) {
-      Value DimSplat =
-          buildIntegerSplat(Builder, Loc, ResultTy, SourceShape[0]);
-      if (!DimSplat)
-        return {};
-      Coord = Builder.create<arith::RemSIOp>(Loc, Coord, DimSplat);
+
+    std::optional<unsigned> SourceAxis;
+    for (unsigned Axis = 0; Axis < TargetShape.size(); ++Axis) {
+      if (Axis != RemovedAxis) {
+        SourceAxis = Axis;
+        break;
+      }
     }
+    if (!SourceAxis)
+      return {};
+
+    Value Coord =
+        buildFlatCoordinate(Builder, Loc, ResultTy, TargetShape, Axes,
+                            *SourceAxis);
+    if (!Coord)
+      return {};
 
     if (Range.getStart() != 0) {
       Value StartSplat =
@@ -1208,6 +1482,58 @@ private:
       if (!StartSplat)
         return {};
       Coord = Builder.create<arith::AddIOp>(Loc, Coord, StartSplat);
+    }
+    return Coord;
+  }
+
+  Value buildFlatCoordinate(OpBuilder &Builder, Location Loc, Type ResultTy,
+                            ArrayRef<int64_t> Shape,
+                            ArrayRef<unsigned> Axes, unsigned TargetAxis) {
+    auto Num = numElements(Shape);
+    if (!Num || *Num > std::numeric_limits<int32_t>::max())
+      return {};
+
+    auto AxisIt = llvm::find(Axes, TargetAxis);
+    if (AxisIt == Axes.end())
+      return {};
+    unsigned AxisPos = static_cast<unsigned>(AxisIt - Axes.begin());
+
+    Value Coord = Builder.create<tile::MakeRangeOp>(
+        Loc, ResultTy, Builder.getI32IntegerAttr(0),
+        Builder.getI32IntegerAttr(static_cast<int32_t>(*Num)));
+
+    int64_t Stride = 1;
+    for (unsigned I = AxisPos + 1; I < Axes.size(); ++I)
+      Stride *= Shape[Axes[I]];
+    if (Stride != 1) {
+      if (llvm::isPowerOf2_64(Stride)) {
+        Value Shift =
+            buildIntegerSplat(Builder, Loc, ResultTy, llvm::Log2_64(Stride));
+        if (!Shift)
+          return {};
+        Coord = Builder.create<arith::ShRUIOp>(Loc, Coord, Shift);
+      } else {
+        Value StrideSplat = buildIntegerSplat(Builder, Loc, ResultTy, Stride);
+        if (!StrideSplat)
+          return {};
+        Coord = Builder.create<arith::DivSIOp>(Loc, Coord, StrideSplat);
+      }
+    }
+
+    if (AxisPos != 0) {
+      int64_t Dim = Shape[TargetAxis];
+      if (llvm::isPowerOf2_64(Dim)) {
+        Value MaskSplat = buildIntegerSplat(Builder, Loc, ResultTy, Dim - 1);
+        if (!MaskSplat)
+          return {};
+        Coord = Builder.create<arith::AndIOp>(Loc, Coord, MaskSplat);
+      } else {
+        Value DimSplat =
+            buildIntegerSplat(Builder, Loc, ResultTy, Shape[TargetAxis]);
+        if (!DimSplat)
+          return {};
+        Coord = Builder.create<arith::RemSIOp>(Loc, Coord, DimSplat);
+      }
     }
     return Coord;
   }
@@ -1233,12 +1559,13 @@ private:
   Value cloneProjectedElementwise(OpBuilder &Builder, Operation *Def,
                                   Value ResultValue,
                                   ArrayRef<int64_t> TargetShape,
-                                  unsigned RemovedAxis) {
+                                  unsigned RemovedAxis,
+                                  ArrayRef<unsigned> Axes) {
     SmallVector<Value, 4> Operands;
     for (Value Operand : Def->getOperands()) {
       if (rankedTensor(Operand.getType())) {
         Value ProjectedOperand =
-            projectValue(Builder, Operand, TargetShape, RemovedAxis);
+            projectValue(Builder, Operand, TargetShape, RemovedAxis, Axes);
         if (!ProjectedOperand)
           return {};
         Operands.push_back(ProjectedOperand);
@@ -1273,7 +1600,7 @@ private:
   }
 
   Value flattenPointerLike(OpBuilder &Builder, Value V,
-                           ArrayRef<int64_t> Shape) {
+                           ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
     if (!rankedTensor(V.getType()))
       return V;
     return {};
@@ -1284,16 +1611,143 @@ private:
     Type ResultTy = flattenedType(Splat.getResult().getType());
     if (!ResultTy)
       return {};
-    return Builder.create<tile::SplatOp>(Splat.getLoc(), ResultTy,
-                                         Splat.getSrc());
+    Value Scalar = materializeScalar(Builder, Splat.getSrc());
+    if (!Scalar)
+      return {};
+    return Builder.create<tile::SplatOp>(Splat.getLoc(), ResultTy, Scalar);
+  }
+
+  Value remapScalar(Value V) {
+    auto It = Flattened.find(V);
+    if (It != Flattened.end())
+      return It->second;
+    return V;
+  }
+
+  bool isInCurrentScalarCloneRegion(Operation *Op) {
+    return CurrentScalarCloneRegion && Op &&
+           CurrentScalarCloneRegion->isProperAncestor(Op);
+  }
+
+  bool canMaterializeScalar(Value V) {
+    if (rankedTensor(V.getType()))
+      return false;
+    if (Flattened.contains(V))
+      return true;
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def)
+      return true;
+    if (Def->getNumResults() != 1 || rankedTensor(Def->getResult(0).getType()))
+      return !isInCurrentScalarCloneRegion(Def);
+
+    if (auto Load = dyn_cast<tile::LoadOp>(Def)) {
+      if (Load.getIsVolatile())
+        return !isInCurrentScalarCloneRegion(Def);
+      return canMaterializeScalar(Load.getPtr()) &&
+             (!Load.getMask() || canMaterializeScalar(Load.getMask())) &&
+             (!Load.getOther() || canMaterializeScalar(Load.getOther()));
+    }
+
+    if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Def))
+      return canMaterializeScalar(AddPtr.getPtr()) &&
+             canMaterializeScalar(AddPtr.getOffset());
+
+    StringRef Dialect = Def->getName().getDialectNamespace();
+    bool Cloneable =
+        isa<arith::ConstantOp>(Def) ||
+        ((Dialect == arith::ArithDialect::getDialectNamespace() ||
+          Dialect == math::MathDialect::getDialectNamespace()) &&
+         hasNoEffects(Def));
+    if (!Cloneable)
+      return !isInCurrentScalarCloneRegion(Def);
+
+    for (Value Operand : Def->getOperands()) {
+      if (!canMaterializeScalar(Operand))
+        return false;
+    }
+    return true;
+  }
+
+  Value materializeScalar(OpBuilder &Builder, Value V) {
+    if (rankedTensor(V.getType()))
+      return {};
+    if (Value Mapped = remapScalar(V); Mapped != V)
+      return Mapped;
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def)
+      return V;
+    if (Def->getNumResults() != 1 || rankedTensor(Def->getResult(0).getType()))
+      return V;
+
+    if (auto AddPtr = dyn_cast<tile::AddPtrOp>(Def)) {
+      Value Ptr = materializeScalar(Builder, AddPtr.getPtr());
+      Value Offset = materializeScalar(Builder, AddPtr.getOffset());
+      if (!Ptr || !Offset)
+        return {};
+      if (!isInCurrentScalarCloneRegion(Def) && Ptr == AddPtr.getPtr() &&
+          Offset == AddPtr.getOffset())
+        return V;
+      auto NewAddPtr = Builder.create<tile::AddPtrOp>(
+          AddPtr.getLoc(), AddPtr.getResult().getType(), Ptr, Offset);
+      Flattened[V] = NewAddPtr.getResult();
+      return NewAddPtr.getResult();
+    }
+
+    if (auto Load = dyn_cast<tile::LoadOp>(Def)) {
+      if (Load.getIsVolatile())
+        return isInCurrentScalarCloneRegion(Def) ? Value() : V;
+      Value Ptr = materializeScalar(Builder, Load.getPtr());
+      Value Mask = Load.getMask() ? materializeScalar(Builder, Load.getMask())
+                                  : Value();
+      Value Other = Load.getOther() ? materializeScalar(Builder, Load.getOther())
+                                    : Value();
+      if (!Ptr || (Load.getMask() && !Mask) || (Load.getOther() && !Other))
+        return {};
+      if (!isInCurrentScalarCloneRegion(Def) && Ptr == Load.getPtr() &&
+          (!Load.getMask() || Mask == Load.getMask()) &&
+          (!Load.getOther() || Other == Load.getOther()))
+        return V;
+      auto NewLoad = Builder.create<tile::LoadOp>(
+          Load.getLoc(), Load.getResult().getType(), Ptr, Mask, Other,
+          Load.getCacheAttr(), Load.getEvictAttr(), Load.getIsVolatileAttr());
+      Flattened[V] = NewLoad.getResult();
+      return NewLoad.getResult();
+    }
+
+    StringRef Dialect = Def->getName().getDialectNamespace();
+    bool Cloneable =
+        isa<arith::ConstantOp>(Def) ||
+        ((Dialect == arith::ArithDialect::getDialectNamespace() ||
+          Dialect == math::MathDialect::getDialectNamespace()) &&
+         hasNoEffects(Def));
+    if (!Cloneable)
+      return isInCurrentScalarCloneRegion(Def) ? Value() : V;
+
+    SmallVector<Value, 4> Operands;
+    for (Value Operand : Def->getOperands()) {
+      Value Materialized = materializeScalar(Builder, Operand);
+      if (!Materialized)
+        return {};
+      Operands.push_back(Materialized);
+    }
+
+    OperationState State(Def->getLoc(), Def->getName());
+    State.addOperands(Operands);
+    State.addTypes(Def->getResultTypes());
+    State.addAttributes(Def->getAttrs());
+    Operation *NewOp = Builder.create(State);
+    Flattened[V] = NewOp->getResult(0);
+    return NewOp->getResult(0);
   }
 
   Value buildFlatOffset(OpBuilder &Builder, Value Offset,
-                        ArrayRef<int64_t> Shape) {
+                        ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
     auto Tensor = rankedTensor(Offset.getType());
     if (!Tensor || !llvm::equal(Tensor.getShape(), Shape))
       return {};
-    std::optional<Value> Base = Linear.rowMajorBase(Offset, Shape);
+    std::optional<Value> Base = Linear.baseForAxes(Offset, Shape, Axes);
     if (!Base)
       return {};
 
@@ -1324,13 +1778,14 @@ private:
   }
 
   Value buildFlatMask(OpBuilder &Builder, tile::MaskOp Mask,
-                      ArrayRef<int64_t> Shape) {
-    std::optional<unsigned> BoundOperand = flatMaskBoundOperand(Mask, Shape);
+                      ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
+    std::optional<unsigned> BoundOperand =
+        flatMaskBoundOperand(Mask, Shape, Axes);
     if (!BoundOperand)
       return {};
 
     Value Offset = MaskOffsets.lookup(Mask.getResult());
-    Value FlatOffset = buildFlatOffset(Builder, Offset, Shape);
+    Value FlatOffset = buildFlatOffset(Builder, Offset, Shape, Axes);
     Value Bound = Linear.splatScalar(Mask.getInputs()[*BoundOperand]);
     if (!FlatOffset || !Bound)
       return {};
@@ -1344,28 +1799,74 @@ private:
         .getResult();
   }
 
-  bool canBuildFlatOffset(Value Offset, ArrayRef<int64_t> Shape) {
+  bool canBuildFlatOffset(Value Offset, ArrayRef<int64_t> Shape,
+                          ArrayRef<unsigned> Axes) {
     auto Tensor = rankedTensor(Offset.getType());
     if (!Tensor || !llvm::equal(Tensor.getShape(), Shape))
       return false;
-    if (!Linear.rowMajorBase(Offset, Shape))
+    if (!Linear.baseForAxes(Offset, Shape, Axes))
       return false;
     std::optional<int64_t> NumElements = numElements(Shape);
     return NumElements && *NumElements <= std::numeric_limits<int32_t>::max();
   }
 
-  bool canBuildFlatMask(tile::MaskOp Mask, ArrayRef<int64_t> Shape) {
-    return flatMaskBoundOperand(Mask, Shape).has_value();
+  bool canFlattenOffset(Value Offset, ArrayRef<int64_t> Shape,
+                        ArrayRef<unsigned> Axes) {
+    return canBuildFlatOffset(Offset, Shape, Axes) ||
+           canFlattenValue(Offset, Shape, Axes);
+  }
+
+  Value flattenOffset(OpBuilder &Builder, Value Offset,
+                      ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
+    if (canBuildFlatOffset(Offset, Shape, Axes))
+      return buildFlatOffset(Builder, Offset, Shape, Axes);
+    return flattenValue(Builder, Offset, Shape, Axes);
+  }
+
+  bool canBuildFlatMask(tile::MaskOp Mask, ArrayRef<int64_t> Shape,
+                        ArrayRef<unsigned> Axes) {
+    return flatMaskBoundOperand(Mask, Shape, Axes).has_value();
+  }
+
+  bool canCloneFlatMask(tile::MaskOp Mask, ArrayRef<int64_t> Shape,
+                        ArrayRef<unsigned> Axes) {
+    for (Value Input : Mask.getInputs()) {
+      if (rankedTensor(Input.getType()) &&
+          !canFlattenValue(Input, Shape, Axes))
+        return false;
+    }
+    return true;
+  }
+
+  Value cloneFlatMask(OpBuilder &Builder, tile::MaskOp Mask,
+                      ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
+    SmallVector<Value, 4> Inputs;
+    for (Value Input : Mask.getInputs()) {
+      Value FlatInput = rankedTensor(Input.getType())
+                            ? flattenValue(Builder, Input, Shape, Axes)
+                            : materializeScalar(Builder, Input);
+      if (!FlatInput)
+        return {};
+      Inputs.push_back(FlatInput);
+    }
+    Type ResultTy = flattenedType(Mask.getResult().getType());
+    if (!ResultTy)
+      return {};
+    return Builder
+        .create<tile::MaskOp>(Mask.getLoc(), ResultTy,
+                              Mask.getPredicateAttr(), Inputs)
+        .getResult();
   }
 
   std::optional<unsigned> flatMaskBoundOperand(tile::MaskOp Mask,
-                                               ArrayRef<int64_t> Shape) {
+                                               ArrayRef<int64_t> Shape,
+                                               ArrayRef<unsigned> Axes) {
     auto OffsetIt = MaskOffsets.find(Mask.getResult());
     if (OffsetIt == MaskOffsets.end())
       return std::nullopt;
 
     Value Offset = OffsetIt->second;
-    std::optional<Value> Base = Linear.rowMajorBase(Offset, Shape);
+    std::optional<Value> Base = Linear.baseForAxes(Offset, Shape, Axes);
     if (!Base)
       return std::nullopt;
 
@@ -1413,7 +1914,7 @@ private:
       return std::nullopt;
     }
 
-    SmallVector<int64_t, 4> Expected = Linear.rowMajorCoeffs(Shape);
+    SmallVector<int64_t, 4> Expected = Linear.flattenCoeffsForAxes(Shape, Axes);
     for (int64_t &Coeff : Expected)
       Coeff = -Coeff;
     if (!sameCoeffs(TileCoeffs, Expected) || BoundOperand < 0)
@@ -1530,16 +2031,16 @@ private:
   }
 
   Value cloneElementwise(OpBuilder &Builder, Operation *Def, Value ResultValue,
-                         ArrayRef<int64_t> Shape) {
+                         ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
     SmallVector<Value, 4> Operands;
     for (Value Operand : Def->getOperands()) {
       if (rankedTensor(Operand.getType())) {
-        Value Flat = flattenValue(Builder, Operand, Shape);
+        Value Flat = flattenValue(Builder, Operand, Shape, Axes);
         if (!Flat)
           return {};
         Operands.push_back(Flat);
       } else {
-        Operands.push_back(Operand);
+        Operands.push_back(materializeScalar(Builder, Operand));
       }
     }
 
@@ -1570,6 +2071,8 @@ private:
   bool canEraseDead(Operation *Op) {
     if (!Op || !Op->use_empty())
       return false;
+    if (Op->getNumRegions() != 0)
+      return false;
     if (auto Load = dyn_cast<tile::LoadOp>(Op))
       return !Load.getIsVolatile();
     return hasNoEffects(Op);
@@ -1581,6 +2084,10 @@ private:
     llvm::sort(Ops, [](Operation *Lhs, Operation *Rhs) {
       if (Lhs == Rhs)
         return false;
+      if (Lhs->isProperAncestor(Rhs))
+        return false;
+      if (Rhs->isProperAncestor(Lhs))
+        return true;
       if (Lhs->getBlock() == Rhs->getBlock())
         return Rhs->isBeforeInBlock(Lhs);
       return Lhs < Rhs;
@@ -1591,6 +2098,45 @@ private:
       Changed = false;
       for (Operation *&Op : Ops) {
         if (Op->getBlock() && canEraseDead(Op)) {
+          Op->erase();
+          Op = nullptr;
+          Changed = true;
+        }
+      }
+      Ops.erase(std::remove(Ops.begin(), Ops.end(), nullptr), Ops.end());
+    }
+  }
+
+  bool canEraseDeadRegion(Operation *Op) {
+    if (!Op || !Op->use_empty())
+      return false;
+    if (auto For = dyn_cast<affine::AffineForOp>(Op))
+      return loopBodyHasOnlyCloneableEffects(For);
+    return false;
+  }
+
+  void eraseDeadRegionCandidates() {
+    SmallVector<Operation *, 8> Ops(DeadRegionCandidates.begin(),
+                                    DeadRegionCandidates.end());
+    llvm::sort(Ops, [](Operation *Lhs, Operation *Rhs) {
+      if (Lhs == Rhs)
+        return false;
+      if (Lhs->isProperAncestor(Rhs))
+        return false;
+      if (Rhs->isProperAncestor(Lhs))
+        return true;
+      if (Lhs->getBlock() == Rhs->getBlock())
+        return Rhs->isBeforeInBlock(Lhs);
+      return Lhs < Rhs;
+    });
+
+    bool Changed = true;
+    while (Changed) {
+      Changed = false;
+      for (Operation *&Op : Ops) {
+        if (Op->getBlock() && canEraseDeadRegion(Op)) {
+          Op->dropAllDefinedValueUses();
+          Op->dropAllReferences();
           Op->erase();
           Op = nullptr;
           Changed = true;

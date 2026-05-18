@@ -35,16 +35,20 @@ def launch_hecbench_master_convolution1d_conv1d_f32_kernel(arg0, arg1, arg2, arg
         v26 = tl.load(v25, mask=mask0)
         v27 = arg2 + v12
         v28 = v27 + tl.full((1024,), 0, tl.int32)
-        v29 = tl.load(v28, mask=mask0)
-        v30 = v26 * v29
-        v31 = tl.where(mask0, v30, v11)
-        v32 = v13 + v31
-        v13 = v32
-    v33 = v5 * v0
-    v34 = tl.full((1024,), v33, tl.int32)
-    v35 = v10 + v34
-    v36 = arg1 + v35
-    tl.store(v36, v13)
+        v31 = tl.max(mask0.to(tl.int32), axis=0)
+        v32 = v31 != 0
+        v30 = tl.load(v27, mask=v32, other=0)
+        v33 = tl.full((1024,), v30, tl.float32)
+        v29 = tl.where(mask0, v33, tl.full((1024,), 0, tl.float32))
+        v34 = v26 * v29
+        v35 = tl.where(mask0, v34, v11)
+        v36 = v13 + v35
+        v13 = v36
+    v37 = v5 * v0
+    v38 = tl.full((1024,), v37, tl.int32)
+    v39 = v10 + v38
+    v40 = arg1 + v39
+    tl.store(v40, v13)
 
 def launch_hecbench_master_convolution1d_conv1d_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 1024

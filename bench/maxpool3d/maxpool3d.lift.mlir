@@ -24,6 +24,9 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr<271>, d
     return
   }
   func.func @launch_hecbench_maxpool3d_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_maxpool3d} {
+    %c3 = arith.constant 3 : index
+    %c5 = arith.constant 5 : index
+    %c7 = arith.constant 7 : index
     %c8 = arith.constant 8 : index
     %c4 = arith.constant 4 : index
     %c16 = arith.constant 16 : index
@@ -34,95 +37,107 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr<271>, d
     %c8_i32 = arith.constant 8 : i32
     %c2_i32 = arith.constant 2 : i32
     %0 = tt.get_program_id x : i32
-    %1 = arith.index_cast %0 : i32 to index
-    %2 = tt.get_program_id y : i32
-    %3 = arith.index_cast %2 : i32 to index
-    %4 = tt.get_program_id z : i32
-    %5 = arith.index_cast %4 : i32 to index
-    %6 = arith.index_cast %arg3 : i32 to index
-    %7 = arith.divsi %arg2, %c2_i32 : i32
-    %8 = arith.index_cast %7 : i32 to index
-    %9 = arith.divsi %arg3, %c2_i32 : i32
-    %10 = arith.index_cast %9 : i32 to index
-    %11 = arith.index_cast %arg2 : i32 to index
-    %12 = arith.muli %2, %c8_i32 : i32
-    %13 = arith.muli %4, %c4_i32 : i32
-    %14 = tt.make_range 0 to 8 : tensor<8xindex>
-    %15 = tt.expand_dims %14, 1 : tensor<8xindex> -> tensor<8x1xindex>
-    %16 = tt.expand_dims %15, 2 : tensor<8x1xindex> -> tensor<8x1x1xindex>
-    %17 = tt.broadcast %16 : tensor<8x1x1xindex> -> tensor<8x8x4xindex>
-    %18 = tt.expand_dims %14, 0 : tensor<8xindex> -> tensor<1x8xindex>
-    %19 = tt.expand_dims %18, 2 : tensor<1x8xindex> -> tensor<1x8x1xindex>
-    %20 = tt.broadcast %19 : tensor<1x8x1xindex> -> tensor<8x8x4xindex>
-    %21 = tt.make_range 0 to 4 : tensor<4xindex>
-    %22 = tt.expand_dims %21, 0 : tensor<4xindex> -> tensor<1x4xindex>
-    %23 = tt.expand_dims %22, 1 : tensor<1x4xindex> -> tensor<1x1x4xindex>
-    %24 = tt.broadcast %23 : tensor<1x1x4xindex> -> tensor<8x8x4xindex>
-    %25 = arith.index_cast %20 : tensor<8x8x4xindex> to tensor<8x8x4xi32>
-    %26 = tt.splat %12 : i32 -> tensor<8x8x4xi32>
-    %27 = arith.addi %26, %25 : tensor<8x8x4xi32>
-    %28 = arith.index_cast %24 : tensor<8x8x4xindex> to tensor<8x8x4xi32>
-    %29 = tt.splat %13 : i32 -> tensor<8x8x4xi32>
-    %30 = arith.addi %29, %28 : tensor<8x8x4xi32>
-    %31 = tt.splat %8 : index -> tensor<8x8x4xindex>
-    %32 = tt.splat %1 : index -> tensor<8x8x4xindex>
-    %33 = tt.mask "(d0)[s0, s1] : (d0 + s1 * 8 - s0 >= 0)"(%17, %31, %32) : (tensor<8x8x4xindex>, tensor<8x8x4xindex>, tensor<8x8x4xindex>) -> tensor<8x8x4xi1>
-    %34 = tt.splat %9 : i32 -> tensor<8x8x4xi32>
-    %35 = arith.cmpi sge, %27, %34 : tensor<8x8x4xi32>
-    %36 = tt.splat %true : i1 -> tensor<8x8x4xi1>
-    %37 = arith.select %33, %36, %35 : tensor<8x8x4xi1>, tensor<8x8x4xi1>
-    %38 = tt.splat %arg4 : i32 -> tensor<8x8x4xi32>
-    %39 = arith.cmpi sge, %30, %38 : tensor<8x8x4xi32>
-    %40 = arith.select %37, %36, %39 : tensor<8x8x4xi1>, tensor<8x8x4xi1>
-    %41 = arith.xori %40, %36 : tensor<8x8x4xi1>
-    %42 = tt.splat %cst : f32 -> tensor<8x8x4xf32>
-    %43 = affine.for %arg6 = 0 to 2 iter_args(%arg7 = %42) -> (tensor<8x8x4xf32>) {
-      %59 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<8x8x4xf32>) {
-        %60 = tt.splat %c2 : index -> tensor<8x8x4xindex>
-        %61 = arith.muli %17, %60 : tensor<8x8x4xindex>
-        %62 = tt.splat %arg8 : index -> tensor<8x8x4xindex>
-        %63 = arith.addi %62, %61 : tensor<8x8x4xindex>
-        %64 = arith.muli %1, %c16 : index
-        %65 = tt.splat %64 : index -> tensor<8x8x4xindex>
-        %66 = arith.addi %63, %65 : tensor<8x8x4xindex>
-        %67 = arith.muli %20, %60 : tensor<8x8x4xindex>
-        %68 = tt.splat %arg6 : index -> tensor<8x8x4xindex>
-        %69 = arith.addi %68, %67 : tensor<8x8x4xindex>
-        %70 = arith.muli %3, %c16 : index
-        %71 = tt.splat %70 : index -> tensor<8x8x4xindex>
-        %72 = arith.addi %69, %71 : tensor<8x8x4xindex>
-        %73 = arith.muli %5, %c4 : index
-        %74 = tt.splat %73 : index -> tensor<8x8x4xindex>
-        %75 = arith.addi %24, %74 : tensor<8x8x4xindex>
-        %76 = tt.splat %6 : index -> tensor<8x8x4xindex>
-        %77 = arith.muli %75, %76 : tensor<8x8x4xindex>
-        %78 = arith.addi %72, %77 : tensor<8x8x4xindex>
-        %79 = tt.splat %11 : index -> tensor<8x8x4xindex>
-        %80 = arith.muli %78, %79 : tensor<8x8x4xindex>
-        %81 = arith.addi %66, %80 : tensor<8x8x4xindex>
-        %82 = tt.addptr %arg0, %81 : !tt.ptr<f32>, tensor<8x8x4xindex> -> tensor<8x8x4x!tt.ptr<f32>>
-        %83 = tt.load %82 mask %41 : tensor<8x8x4xi1> : tensor<8x8x4x!tt.ptr<f32>> -> tensor<8x8x4xf32>
-        %84 = arith.maximumf %arg9, %83 : tensor<8x8x4xf32>
-        affine.yield %84 : tensor<8x8x4xf32>
+    %1 = tt.get_program_id y : i32
+    %2 = tt.get_program_id z : i32
+    %3 = tt.make_range 0 to 256 : tensor<256xindex>
+    %4 = tt.splat %c7 : index -> tensor<256xindex>
+    %5 = arith.andi %3, %4 : tensor<256xindex>
+    %6 = arith.index_cast %0 : i32 to index
+    %7 = arith.muli %6, %c8 : index
+    %8 = tt.splat %7 : index -> tensor<256xindex>
+    %9 = arith.addi %5, %8 : tensor<256xindex>
+    %10 = tt.splat %c5 : index -> tensor<256xindex>
+    %11 = arith.shrui %3, %10 : tensor<256xindex>
+    %12 = arith.index_cast %1 : i32 to index
+    %13 = arith.muli %12, %c8 : index
+    %14 = tt.splat %13 : index -> tensor<256xindex>
+    %15 = arith.addi %11, %14 : tensor<256xindex>
+    %16 = tt.splat %c3 : index -> tensor<256xindex>
+    %17 = arith.shrui %3, %16 : tensor<256xindex>
+    %18 = arith.andi %17, %16 : tensor<256xindex>
+    %19 = arith.index_cast %2 : i32 to index
+    %20 = arith.muli %19, %c4 : index
+    %21 = tt.splat %20 : index -> tensor<256xindex>
+    %22 = arith.addi %18, %21 : tensor<256xindex>
+    %23 = arith.divsi %arg3, %c2_i32 : i32
+    %24 = arith.index_cast %23 : i32 to index
+    %25 = tt.splat %24 : index -> tensor<256xindex>
+    %26 = arith.muli %22, %25 : tensor<256xindex>
+    %27 = arith.addi %15, %26 : tensor<256xindex>
+    %28 = arith.divsi %arg2, %c2_i32 : i32
+    %29 = arith.index_cast %28 : i32 to index
+    %30 = tt.splat %29 : index -> tensor<256xindex>
+    %31 = arith.muli %27, %30 : tensor<256xindex>
+    %32 = arith.addi %9, %31 : tensor<256xindex>
+    %33 = tt.addptr %arg1, %32 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+    %34 = tt.splat %cst : f32 -> tensor<256xf32>
+    %35 = affine.for %arg6 = 0 to 2 iter_args(%arg7 = %34) -> (tensor<256xf32>) {
+      %54 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<256xf32>) {
+        %55 = tt.splat %arg8 : index -> tensor<256xindex>
+        %56 = tt.splat %c2 : index -> tensor<256xindex>
+        %57 = arith.muli %5, %56 : tensor<256xindex>
+        %58 = arith.addi %55, %57 : tensor<256xindex>
+        %59 = arith.muli %6, %c16 : index
+        %60 = tt.splat %59 : index -> tensor<256xindex>
+        %61 = arith.addi %58, %60 : tensor<256xindex>
+        %62 = tt.splat %arg6 : index -> tensor<256xindex>
+        %63 = arith.muli %11, %56 : tensor<256xindex>
+        %64 = arith.addi %62, %63 : tensor<256xindex>
+        %65 = arith.muli %12, %c16 : index
+        %66 = tt.splat %65 : index -> tensor<256xindex>
+        %67 = arith.addi %64, %66 : tensor<256xindex>
+        %68 = arith.index_cast %arg3 : i32 to index
+        %69 = tt.splat %68 : index -> tensor<256xindex>
+        %70 = arith.muli %22, %69 : tensor<256xindex>
+        %71 = arith.addi %67, %70 : tensor<256xindex>
+        %72 = arith.index_cast %arg2 : i32 to index
+        %73 = tt.splat %72 : index -> tensor<256xindex>
+        %74 = arith.muli %71, %73 : tensor<256xindex>
+        %75 = arith.addi %61, %74 : tensor<256xindex>
+        %76 = tt.addptr %arg0, %75 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+        %77 = tt.splat %6 : index -> tensor<256xindex>
+        %78 = tt.mask "(d0)[s0, s1] : (d0 + s1 * 8 - s0 >= 0)"(%5, %30, %77) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
+        %79 = tt.splat %true : i1 -> tensor<256xi1>
+        %80 = arith.muli %1, %c8_i32 : i32
+        %81 = tt.splat %80 : i32 -> tensor<256xi32>
+        %82 = arith.index_cast %11 : tensor<256xindex> to tensor<256xi32>
+        %83 = arith.addi %81, %82 : tensor<256xi32>
+        %84 = tt.splat %23 : i32 -> tensor<256xi32>
+        %85 = arith.cmpi sge, %83, %84 : tensor<256xi32>
+        %86 = arith.select %78, %79, %85 : tensor<256xi1>, tensor<256xi1>
+        %87 = arith.muli %2, %c4_i32 : i32
+        %88 = tt.splat %87 : i32 -> tensor<256xi32>
+        %89 = arith.index_cast %18 : tensor<256xindex> to tensor<256xi32>
+        %90 = arith.addi %88, %89 : tensor<256xi32>
+        %91 = tt.splat %arg4 : i32 -> tensor<256xi32>
+        %92 = arith.cmpi sge, %90, %91 : tensor<256xi32>
+        %93 = arith.select %86, %79, %92 : tensor<256xi1>, tensor<256xi1>
+        %94 = arith.xori %93, %79 : tensor<256xi1>
+        %95 = tt.load %76 mask %94 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+        %96 = arith.maximumf %arg9, %95 : tensor<256xf32>
+        affine.yield %96 : tensor<256xf32>
       }
-      affine.yield %59 : tensor<8x8x4xf32>
+      affine.yield %54 : tensor<256xf32>
     }
-    %44 = arith.muli %1, %c8 : index
-    %45 = tt.splat %44 : index -> tensor<8x8x4xindex>
-    %46 = arith.addi %17, %45 : tensor<8x8x4xindex>
-    %47 = arith.muli %3, %c8 : index
-    %48 = tt.splat %47 : index -> tensor<8x8x4xindex>
-    %49 = arith.addi %20, %48 : tensor<8x8x4xindex>
-    %50 = arith.muli %5, %c4 : index
-    %51 = tt.splat %50 : index -> tensor<8x8x4xindex>
-    %52 = arith.addi %24, %51 : tensor<8x8x4xindex>
-    %53 = tt.splat %10 : index -> tensor<8x8x4xindex>
-    %54 = arith.muli %52, %53 : tensor<8x8x4xindex>
-    %55 = arith.addi %49, %54 : tensor<8x8x4xindex>
-    %56 = arith.muli %55, %31 : tensor<8x8x4xindex>
-    %57 = arith.addi %46, %56 : tensor<8x8x4xindex>
-    %58 = tt.addptr %arg1, %57 : !tt.ptr<f32>, tensor<8x8x4xindex> -> tensor<8x8x4x!tt.ptr<f32>>
-    tt.store %58, %43 mask %41 : tensor<8x8x4xi1> : tensor<8x8x4x!tt.ptr<f32>>, tensor<8x8x4xf32>
+    %36 = tt.splat %6 : index -> tensor<256xindex>
+    %37 = tt.mask "(d0)[s0, s1] : (d0 + s1 * 8 - s0 >= 0)"(%5, %30, %36) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
+    %38 = tt.splat %true : i1 -> tensor<256xi1>
+    %39 = arith.muli %1, %c8_i32 : i32
+    %40 = tt.splat %39 : i32 -> tensor<256xi32>
+    %41 = arith.index_cast %11 : tensor<256xindex> to tensor<256xi32>
+    %42 = arith.addi %40, %41 : tensor<256xi32>
+    %43 = tt.splat %23 : i32 -> tensor<256xi32>
+    %44 = arith.cmpi sge, %42, %43 : tensor<256xi32>
+    %45 = arith.select %37, %38, %44 : tensor<256xi1>, tensor<256xi1>
+    %46 = arith.muli %2, %c4_i32 : i32
+    %47 = tt.splat %46 : i32 -> tensor<256xi32>
+    %48 = arith.index_cast %18 : tensor<256xindex> to tensor<256xi32>
+    %49 = arith.addi %47, %48 : tensor<256xi32>
+    %50 = tt.splat %arg4 : i32 -> tensor<256xi32>
+    %51 = arith.cmpi sge, %49, %50 : tensor<256xi32>
+    %52 = arith.select %45, %38, %51 : tensor<256xi1>, tensor<256xi1>
+    %53 = arith.xori %52, %38 : tensor<256xi1>
+    tt.store %33, %35 mask %53 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
     return
   }
 }

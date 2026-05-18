@@ -410,14 +410,24 @@
           "artifact": "/data-1/qizhan/lifting/tilelift/bench/convolution3d/conv3d_s1.tilelang.py",
           "results": [
             {
-              "size": {},
+              "size": {
+                "N": 32,
+                "C": 96,
+                "M": 256,
+                "Win": 26,
+                "Hin": 26,
+                "K": 5,
+                "Hout": 22,
+                "Wout": 22
+              },
               "status": "ok",
               "correct": true,
-              "max_abs_err": null,
-              "max_rel_err": null,
-              "cuda_ms": 9.994609,
-              "backend_ms": 84.050391,
-              "speedup_vs_cuda": 0.119
+              "max_abs_err": 0.0001220703,
+              "max_rel_err": 0.820193,
+              "cuda_ms": 17.139364,
+              "backend_ms": 143.776504,
+              "speedup_vs_cuda": 0.119,
+              "source": "targeted retest"
             }
           ]
         },
@@ -428,15 +438,24 @@
           "artifact": "/data-1/qizhan/lifting/tilelift/bench/convolution3d/conv3d_s1.triton.py",
           "results": [
             {
-              "size": {},
+              "size": {
+                "N": 32,
+                "C": 96,
+                "M": 256,
+                "Win": 26,
+                "Hin": 26,
+                "K": 5,
+                "Hout": 22,
+                "Wout": 22
+              },
               "status": "ok",
               "correct": true,
-              "max_abs_err": null,
-              "max_rel_err": null,
-              "cuda_ms": 9.990533,
-              "backend_ms": 23.872224,
-              "speedup_vs_cuda": 0.419,
-              "source": "historical"
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 16.36606,
+              "backend_ms": 23.132671,
+              "speedup_vs_cuda": 0.707,
+              "source": "targeted retest"
             }
           ]
         }
@@ -952,14 +971,20 @@
           "artifact": "/data-1/qizhan/lifting/tilelift/bench/maxpool3d/maxpool3d.tilelang.py",
           "results": [
             {
-              "size": {},
+              "size": {
+                "i_img_width": 2048,
+                "i_img_height": 2048,
+                "i_img_count": 96,
+                "repeat": 100
+              },
               "status": "ok",
               "correct": true,
-              "max_abs_err": null,
-              "max_rel_err": null,
-              "cuda_ms": 1.390694,
-              "backend_ms": 1.885389,
-              "speedup_vs_cuda": 0.738
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 2.999255,
+              "backend_ms": 3.243418,
+              "speedup_vs_cuda": 0.925,
+              "source": "targeted retest"
             }
           ]
         },
@@ -970,15 +995,20 @@
           "artifact": "/data-1/qizhan/lifting/tilelift/bench/maxpool3d/maxpool3d.triton.py",
           "results": [
             {
-              "size": {},
+              "size": {
+                "i_img_width": 2048,
+                "i_img_height": 2048,
+                "i_img_count": 96,
+                "repeat": 100
+              },
               "status": "ok",
               "correct": true,
-              "max_abs_err": null,
-              "max_rel_err": null,
-              "cuda_ms": 1.383403,
-              "backend_ms": 2.983568,
-              "speedup_vs_cuda": 0.464,
-              "source": "regenerated"
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.828086,
+              "backend_ms": 1.392128,
+              "speedup_vs_cuda": 1.313,
+              "source": "targeted retest"
             }
           ]
         }
@@ -2126,15 +2156,6 @@
       "tilelang"
     ],
     "by_backend": {
-      "triton": {
-        "num_implementations": 50,
-        "num_missing": 0,
-        "num_failed": 0,
-        "num_size_points": 50,
-        "num_correct": 50,
-        "num_perf_results": 50,
-        "geomean_speedup": 0.9829652816902862
-      },
       "tilelang": {
         "num_implementations": 51,
         "num_missing": 0,
@@ -2142,7 +2163,16 @@
         "num_size_points": 51,
         "num_correct": 39,
         "num_perf_results": 39,
-        "geomean_speedup": 0.6282710819719194
+        "geomean_speedup": 0.6212462100509606
+      },
+      "triton": {
+        "num_implementations": 50,
+        "num_missing": 0,
+        "num_failed": 0,
+        "num_size_points": 50,
+        "num_correct": 50,
+        "num_perf_results": 50,
+        "geomean_speedup": 0.9933896832762668
       },
       "best": {
         "num_implementations": 52,
@@ -2151,7 +2181,7 @@
         "num_size_points": 52,
         "num_correct": 52,
         "num_perf_results": 52,
-        "geomean_speedup": 0.9896291205663817
+        "geomean_speedup": 0.9912411252864066
       }
     },
     "best": {
@@ -2161,8 +2191,8 @@
       "num_size_points": 52,
       "num_correct": 52,
       "num_perf_results": 52,
-      "geomean_speedup": 0.9896291205663817
+      "geomean_speedup": 0.9912411252864066
     },
-    "geomean_speedup": 0.9896291205663817
+    "geomean_speedup": 0.9912411252864066
   }
 }

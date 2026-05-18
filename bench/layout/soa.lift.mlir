@@ -11,6 +11,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr<270>, d
     return
   }
   func.func @launch_hecbench_master_layout_soa_i32_block(%arg0: !tt.ptr<i32>, %arg1: !tt.ptr<i32>, %arg2: i32, %arg3: i32, %arg4: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_layout_soa_i32} {
+    %c4096 = arith.constant 4096 : index
     %c64 = arith.constant 64 : index
     %c0_i32 = arith.constant 0 : i32
     %0 = tt.get_program_id x : i32
@@ -28,19 +29,18 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr<270>, d
       %13 = tt.broadcast %12 : tensor<256x1xindex> -> tensor<256x64xindex>
       %14 = tt.expand_dims %5, 0 : tensor<64xindex> -> tensor<1x64xindex>
       %15 = tt.broadcast %14 : tensor<1x64xindex> -> tensor<256x64xindex>
-      %16 = arith.index_cast %arg2 : i32 to index
-      %17 = tt.splat %16 : index -> tensor<256x64xindex>
-      %18 = arith.muli %13, %17 : tensor<256x64xindex>
-      %19 = arith.addi %18, %15 : tensor<256x64xindex>
-      %20 = tt.addptr %arg0, %19 : !tt.ptr<i32>, tensor<256x64xindex> -> tensor<256x64x!tt.ptr<i32>>
-      %21 = tt.load %20 : tensor<256x64x!tt.ptr<i32>> -> tensor<256x64xi32>
-      %22 = tt.reduce %21 axis = 0 {
+      %16 = tt.splat %c4096 : index -> tensor<256x64xindex>
+      %17 = arith.muli %13, %16 : tensor<256x64xindex>
+      %18 = arith.addi %15, %17 : tensor<256x64xindex>
+      %19 = tt.addptr %arg0, %18 : !tt.ptr<i32>, tensor<256x64xindex> -> tensor<256x64x!tt.ptr<i32>>
+      %20 = tt.load %19 : tensor<256x64x!tt.ptr<i32>> -> tensor<256x64xi32>
+      %21 = tt.reduce %20 axis = 0 {
       ^bb0(%arg7: i32, %arg8: i32):
-        %24 = arith.addi %arg7, %arg8 : i32
-        tt.reduce.return %24 : i32
+        %23 = arith.addi %arg7, %arg8 : i32
+        tt.reduce.return %23 : i32
       } : (tensor<256x64xi32>) -> tensor<64xi32>
-      %23 = arith.addi %arg6, %22 : tensor<64xi32>
-      affine.yield %23 : tensor<64xi32>
+      %22 = arith.addi %arg6, %21 : tensor<64xi32>
+      affine.yield %22 : tensor<64xi32>
     }
     %8 = tt.addptr %arg1, %5 : !tt.ptr<i32>, tensor<64xindex> -> tensor<64x!tt.ptr<i32>>
     tt.store %8, %7 : tensor<64x!tt.ptr<i32>>, tensor<64xi32>

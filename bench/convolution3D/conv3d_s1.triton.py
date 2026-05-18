@@ -90,17 +90,22 @@ def launch_hecbench_master_convolution3d_s1_f32_kernel(arg0, arg1, arg2, arg3, a
                 v82 = v79 + v81
                 v83 = arg1 + v82
                 v84 = v83 + tl.full((16, 16), 0, tl.int32)
-                v85 = tl.load(v84, mask=v52)
-                v86 = v73 * v85
-                v87 = v65 + v86
-                v65 = v87
+                v87 = tl.max(v52.to(tl.int32), axis=0)
+                v88 = tl.max(v87.to(tl.int32), axis=0)
+                v89 = v88 != 0
+                v86 = tl.load(v83, mask=v89, other=0)
+                v90 = tl.full((16, 16), v86, tl.float32)
+                v85 = tl.where(v52, v90, tl.full((16, 16), 0, tl.float32))
+                v91 = v73 * v85
+                v92 = v65 + v91
+                v65 = v92
             v59 = v65
         v55 = v59
-    v88 = tl.full((16, 16), v32, tl.int32)
-    v89 = v88 + v44
-    v90 = v89 + v48
-    v91 = arg2 + v90
-    tl.store(v91, v55, mask=v52)
+    v93 = tl.full((16, 16), v32, tl.int32)
+    v94 = v93 + v44
+    v95 = v94 + v48
+    v96 = arg2 + v95
+    tl.store(v96, v55, mask=v52)
 
 def launch_hecbench_master_convolution3d_s1_f32(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8):
     v0 = 16

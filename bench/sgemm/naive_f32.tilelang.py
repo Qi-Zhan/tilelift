@@ -20,32 +20,33 @@ def launch_sgemm_naive_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D
     v6 = T.cast(v3, T.int32)
     v7 = T.cast(v5, T.int32)
     with T.Kernel(v6, v7, threads=128) as (block_x, block_y):
-        v8 = 32
-        v9 = 0.0
-        v10 = block_x
-        v11 = T.cast(v10, T.int32)
-        v12 = block_y
-        v13 = T.cast(v12, T.int32)
-        v14 = T.cast(arg3, T.int32)
-        v15 = T.cast(arg5, T.int32)
-        v16 = T.cast(arg4, T.int32)
-        v19 = T.alloc_fragment((32, 32), T.float32)
-        for i0, i1 in T.Parallel(32, 32):
-            v19[i0, i1] = (0.0)
-        for v18 in T.serial(0, v15):
-            v20 = v13 * v8
-            # v21 = ptr(arg0, _34)
-            v22 = v18 * v16
-            v23 = v11 * v8
-            # v24 = ptr(arg1, _42)
-            for i0, i1 in T.Parallel(32, 32):
-                v19[i0, i1] = (v19[i0, i1] + ((T.if_then_else(((-(((0 + i1))) - (v13) * 32 + (v14) - 1 >= 0) and (-(((0 + i0))) - (v11) * 32 + (v16) - 1 >= 0)), arg0[((v18) + (((((0 + i1))) + (v20)) * (v15)))], 0)) * (T.if_then_else(((-(((0 + i1))) - (v13) * 32 + (v14) - 1 >= 0) and (-(((0 + i0))) - (v11) * 32 + (v16) - 1 >= 0)), arg1[(((v22) + (((0 + i0)))) + (v23))], 0))))
-        v25 = v11 * v8
-        v26 = v13 * v8
-        # v27 = ptr(arg2, _26)
-        for i0, i1 in T.Parallel(32, 32):
-            if ((-(((0 + i1))) - (v13) * 32 + (v14) - 1 >= 0) and (-(((0 + i0))) - (v11) * 32 + (v16) - 1 >= 0)):
-                arg2[(((((0 + i0))) + (v25)) + (((((0 + i1))) + (v26)) * (v16)))] = v19[i0, i1]
+        v8 = 5
+        v9 = 31
+        v10 = 32
+        v11 = 0.0
+        v12 = block_x
+        v13 = block_y
+        v14 = T.cast(arg5, T.int32)
+        v16 = T.cast(v12, T.int32)
+        v17 = v16 * v10
+        v19 = T.cast(v13, T.int32)
+        v20 = v19 * v10
+        v21 = T.cast(arg4, T.int32)
+        # v22 = ptr(arg2, _19)
+        v25 = T.alloc_fragment((1024,), T.float32)
+        for i0 in T.Parallel(1024):
+            v25[i0] = (0.0)
+        for v24 in T.serial(0, v14):
+            # v26 = ptr(arg0, _31)
+            v27 = T.cast(arg3, T.int32)
+            v28 = v24 * v21
+            # v29 = ptr(arg1, _42)
+            for i0 in T.Parallel(1024):
+                v25[i0] = (v25[i0] + ((T.if_then_else(((-((0 + i0) >> (5)) - (v19) * 32 + (v27) - 1 >= 0) and (-((0 + i0) & (31)) - (v16) * 32 + (v21) - 1 >= 0)), arg0[((v24) + ((((0 + i0) >> (5)) + (v20)) * (v14)))], 0)) * (T.if_then_else(((-((0 + i0) >> (5)) - (v19) * 32 + (v27) - 1 >= 0) and (-((0 + i0) & (31)) - (v16) * 32 + (v21) - 1 >= 0)), arg1[(((v28) + ((0 + i0) & (31))) + (v17))], 0))))
+        v30 = T.cast(arg3, T.int32)
+        for i0 in T.Parallel(1024):
+            if ((-((0 + i0) >> (5)) - (v19) * 32 + (v30) - 1 >= 0) and (-((0 + i0) & (31)) - (v16) * 32 + (v21) - 1 >= 0)):
+                arg2[((((0 + i0) & (31)) + (v17)) + ((((0 + i0) >> (5)) + (v20)) * (v21)))] = v25[i0]
 
 _compiled_launch_sgemm_naive_f32 = None
 def run(*args):

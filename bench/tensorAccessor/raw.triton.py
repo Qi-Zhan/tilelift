@@ -29,15 +29,19 @@ def launch_hecbench_master_tensor_accessor_raw_kernel(arg0, arg1, arg2, arg3, ar
         v20 = tl.load(v19, mask=mask0)
         v21 = arg2 + v10
         v22 = v21 + tl.full((256,), 0, tl.int32)
-        v23 = tl.load(v22, mask=mask0)
-        v24 = v20 * v23
-        v25 = v11 + v24
-        v11 = v25
-    v26 = v3 * v0
-    v27 = tl.full((256,), v26, tl.int32)
-    v28 = v6 + v27
-    v29 = arg0 + v28
-    tl.store(v29, v11, mask=mask0)
+        v25 = tl.max(mask0.to(tl.int32), axis=0)
+        v26 = v25 != 0
+        v24 = tl.load(v21, mask=v26, other=0)
+        v27 = tl.full((256,), v24, tl.float32)
+        v23 = tl.where(mask0, v27, tl.full((256,), 0, tl.float32))
+        v28 = v20 * v23
+        v29 = v11 + v28
+        v11 = v29
+    v30 = v3 * v0
+    v31 = tl.full((256,), v30, tl.int32)
+    v32 = v6 + v31
+    v33 = arg0 + v32
+    tl.store(v33, v11, mask=mask0)
 
 def launch_hecbench_master_tensor_accessor_raw(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 255

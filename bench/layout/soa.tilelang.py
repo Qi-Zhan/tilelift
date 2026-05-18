@@ -14,26 +14,26 @@ def launch_hecbench_master_layout_soa_i32(arg0: T.Tensor((D0_0,), T.int32), arg1
     v1 = arg2 // v0
     v2 = T.cast(v1, T.int32)
     with T.Kernel(v2, threads=128) as block_x:
-        v3 = 64
-        v4 = 0
-        v5 = block_x
-        v6 = T.cast(v5, T.int32)
-        v7 = v6 * v3
-        v10 = T.alloc_fragment((64,), T.int32)
+        v3 = 4096
+        v4 = 64
+        v5 = 0
+        v6 = block_x
+        v7 = T.cast(v6, T.int32)
+        v8 = v7 * v4
+        v11 = T.alloc_fragment((64,), T.int32)
         for i0 in T.Parallel(64):
-            v10[i0] = (0)
-        for v9 in T.serial(0, 4096, 256):
-            v11 = T.cast(arg2, T.int32)
-            # v12 = ptr(arg0, _19)
-            v13 = T.alloc_fragment((256, 64), T.int32)
-            T.copy(T.Tensor((T.ceildiv(D0_0, v11), v11), T.int32, arg0.data)[((((v9 * v11) + v7)) // v11):((((v9 * v11) + v7)) // v11) + 256, ((((v9 * v11) + v7)) % v11):((((v9 * v11) + v7)) % v11) + 64], v13)
-            v14 = T.alloc_fragment((64,), T.int32)
-            T.annotate_layout({v13: TL.Fragment([256, 64], forward_fn=lambda p, q: (q * 4 + p % 4, p // 4)), v14: TL.Fragment([64], forward_fn=lambda q, rep: (q * 4 + rep, 0), replicate=4)})
-            T.reduce_sum(v13, v14, dim=0, clear=True)
+            v11[i0] = (0)
+        for v10 in T.serial(0, 4096, 256):
+            # v13 = ptr(arg0, _18)
+            v14 = T.alloc_fragment((256, 64), T.int32)
+            T.copy(T.Tensor((T.ceildiv(D0_0, 4096), 4096), T.int32, arg0.data)[(((v8 + (v10 * 4096))) // 4096):(((v8 + (v10 * 4096))) // 4096) + 256, (((v8 + (v10 * 4096))) % 4096):(((v8 + (v10 * 4096))) % 4096) + 64], v14)
+            v15 = T.alloc_fragment((64,), T.int32)
+            T.annotate_layout({v14: TL.Fragment([256, 64], forward_fn=lambda p, q: (q * 4 + p % 4, p // 4)), v15: TL.Fragment([64], forward_fn=lambda q, rep: (q * 4 + rep, 0), replicate=4)})
+            T.reduce_sum(v14, v15, dim=0, clear=True)
             for i0 in T.Parallel(64):
-                v10[i0] = (v10[i0] + v14[i0])
-        # v15 = ptr(arg1, _5)
-        T.copy(v10, arg1[v7:v7 + 64])
+                v11[i0] = (v11[i0] + v15[i0])
+        # v16 = ptr(arg1, _5)
+        T.copy(v11, arg1[v8:v8 + 64])
 
 _compiled_launch_hecbench_master_layout_soa_i32 = None
 def run(*args):

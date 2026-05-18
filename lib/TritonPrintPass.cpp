@@ -1116,9 +1116,53 @@ private:
 
   void printTileLoad(tile::LoadOp Op) { printTileLoadIndented(Op, "    "); }
 
+  std::string printAnyMask(Value Mask, StringRef Indent) {
+    std::string Current = name(Mask);
+    unsigned Rank = 0;
+    if (auto Shaped = dyn_cast<ShapedType>(Mask.getType()))
+      Rank = Shaped.getRank();
+    for (unsigned I = 0; I < Rank; ++I) {
+      std::string Reduced = freshValue();
+      OS << Indent << Reduced << " = tl.max(" << Current
+         << ".to(tl.int32), axis=0)\n";
+      Current = Reduced;
+    }
+    std::string Result = freshValue();
+    OS << Indent << Result << " = " << Current << " != 0\n";
+    return Result;
+  }
+
   void printTileLoadIndented(tile::LoadOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
+    if (auto Splat = Op.getPtr().getDefiningOp<tile::SplatOp>()) {
+      if (isa<tile::PointerType>(Splat.getSrc().getType()) &&
+          isa<ShapedType>(Op.getResult().getType())) {
+        std::string Scalar = freshValue();
+        std::string ScalarMask;
+        if (Op.getMask())
+          ScalarMask = printAnyMask(Op.getMask(), Indent);
+        OS << Indent << Scalar << " = tl.load(" << name(Splat.getSrc());
+        if (Op.getMask())
+          OS << ", mask=" << ScalarMask << ", other=0";
+        OS << ")\n";
+        std::string Broadcast = freshValue();
+        OS << Indent << Broadcast << " = tl.full("
+           << tritonShape(Op.getResult().getType()) << ", " << Scalar << ", "
+           << tritonType(Op.getResult().getType()) << ")\n";
+        if (!Op.getMask()) {
+          OS << Indent << Result << " = " << Broadcast << "\n";
+          return;
+        }
+        std::string Other = Op.getOther() ? name(Op.getOther()) : "tl.full(" +
+                                 tritonShape(Op.getResult().getType()) +
+                                 ", 0, " +
+                                 tritonType(Op.getResult().getType()) + ")";
+        OS << Indent << Result << " = tl.where(" << name(Op.getMask()) << ", "
+           << Broadcast << ", " << Other << ")\n";
+        return;
+      }
+    }
     OS << Indent << Result << " = tl.load(" << name(Op.getPtr());
     if (Op.getMask())
       OS << ", mask=" << name(Op.getMask());
