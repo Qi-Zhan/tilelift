@@ -131,6 +131,16 @@ private:
 
   bool isHostScalar(Value V) const { return HostScalarValues.contains(V); }
 
+  bool isKernelScalarBlockArgument(Value V) const {
+    auto Arg = dyn_cast<BlockArgument>(V);
+    if (!Arg || isa<ShapedType>(Arg.getType()) ||
+        isa<tile::PointerType>(Arg.getType()))
+      return false;
+
+    auto Func = dyn_cast_or_null<func::FuncOp>(Arg.getOwner()->getParentOp());
+    return Func && Func->hasAttr("tile.extracted_block");
+  }
+
   std::string freshValue() { return "v" + std::to_string(NextValueName++); }
 
   std::string freshMask() { return "mask" + std::to_string(NextMaskName++); }
@@ -818,6 +828,8 @@ private:
       else
         OS << Indent << Result << " = int(" << Operand << ")\n";
       markHostScalar(ResultValue);
+    } else if (isKernelScalarBlockArgument(OperandValue)) {
+      OS << Indent << Result << " = " << Operand << "\n";
     } else {
       OS << Indent << Result << " = " << Operand << ".to(" << TritonType
          << ")\n";

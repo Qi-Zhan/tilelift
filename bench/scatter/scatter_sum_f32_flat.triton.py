@@ -11,7 +11,7 @@ def launch_hecbench_master_scatter_sum_f32_flat_kernel(arg0, arg1, arg2, arg3, a
     v3 = v2
     v4 = arg6
     v5 = arg3 * arg4
-    v6 = arg4.to(tl.int64)
+    v6 = arg4
     v7 = v2 * v1
     v8 = tl.arange(0, 256)
     v9 = v8

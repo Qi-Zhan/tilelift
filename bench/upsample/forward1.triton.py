@@ -11,11 +11,11 @@ def launch_hecbench_master_upsample_forward1_kernel(arg0, arg1, arg2, arg3, arg4
     v3 = 2
     v4 = tl.program_id(0)
     v5 = v4
-    v6 = arg2.to(tl.int64)
-    v7 = arg3.to(tl.int64)
+    v6 = arg2
+    v7 = arg3
     v8 = v6 * v7
-    v9 = arg4.to(tl.int64)
-    v10 = arg5.to(tl.int64)
+    v9 = arg4
+    v10 = arg5
     v11 = arg5
     v12 = v9 * v3
     v13 = v10 * v3
