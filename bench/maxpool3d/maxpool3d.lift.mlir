@@ -27,10 +27,10 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr<271>, d
     %c6 = arith.constant 6 : index
     %c3 = arith.constant 3 : index
     %c7 = arith.constant 7 : index
-    %c8 = arith.constant 8 : index
     %c4 = arith.constant 4 : index
     %c16 = arith.constant 16 : index
     %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
     %cst = arith.constant 0.000000e+00 : f32
     %true = arith.constant true
     %c4_i32 = arith.constant 4 : i32
@@ -72,72 +72,70 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr<271>, d
     %33 = tt.addptr %arg1, %32 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
     %34 = tt.splat %cst : f32 -> tensor<256xf32>
     %35 = affine.for %arg6 = 0 to 2 iter_args(%arg7 = %34) -> (tensor<256xf32>) {
-      %54 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<256xf32>) {
-        %55 = tt.splat %arg8 : index -> tensor<256xindex>
-        %56 = tt.splat %c2 : index -> tensor<256xindex>
-        %57 = arith.muli %5, %56 : tensor<256xindex>
-        %58 = arith.addi %55, %57 : tensor<256xindex>
-        %59 = arith.muli %6, %c16 : index
-        %60 = tt.splat %59 : index -> tensor<256xindex>
-        %61 = arith.addi %58, %60 : tensor<256xindex>
-        %62 = tt.splat %arg6 : index -> tensor<256xindex>
-        %63 = arith.muli %12, %56 : tensor<256xindex>
-        %64 = arith.addi %62, %63 : tensor<256xindex>
-        %65 = arith.muli %13, %c16 : index
-        %66 = tt.splat %65 : index -> tensor<256xindex>
-        %67 = arith.addi %64, %66 : tensor<256xindex>
-        %68 = arith.index_cast %arg3 : i32 to index
-        %69 = tt.splat %68 : index -> tensor<256xindex>
-        %70 = arith.muli %22, %69 : tensor<256xindex>
-        %71 = arith.addi %67, %70 : tensor<256xindex>
-        %72 = arith.index_cast %arg2 : i32 to index
-        %73 = tt.splat %72 : index -> tensor<256xindex>
-        %74 = arith.muli %71, %73 : tensor<256xindex>
-        %75 = arith.addi %61, %74 : tensor<256xindex>
-        %76 = tt.addptr %arg0, %75 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-        %77 = tt.splat %6 : index -> tensor<256xindex>
-        %78 = tt.mask "(d0)[s0, s1] : (d0 + s1 * 8 - s0 >= 0)"(%5, %30, %77) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
-        %79 = tt.splat %true : i1 -> tensor<256xi1>
-        %80 = arith.muli %1, %c8_i32 : i32
-        %81 = tt.splat %80 : i32 -> tensor<256xi32>
-        %82 = arith.index_cast %12 : tensor<256xindex> to tensor<256xi32>
-        %83 = arith.addi %81, %82 : tensor<256xi32>
-        %84 = tt.splat %23 : i32 -> tensor<256xi32>
-        %85 = arith.cmpi sge, %83, %84 : tensor<256xi32>
-        %86 = arith.select %78, %79, %85 : tensor<256xi1>, tensor<256xi1>
-        %87 = arith.muli %2, %c4_i32 : i32
-        %88 = tt.splat %87 : i32 -> tensor<256xi32>
-        %89 = arith.index_cast %18 : tensor<256xindex> to tensor<256xi32>
-        %90 = arith.addi %88, %89 : tensor<256xi32>
-        %91 = tt.splat %arg4 : i32 -> tensor<256xi32>
-        %92 = arith.cmpi sge, %90, %91 : tensor<256xi32>
-        %93 = arith.select %86, %79, %92 : tensor<256xi1>, tensor<256xi1>
-        %94 = arith.xori %93, %79 : tensor<256xi1>
-        %95 = tt.load %76 mask %94 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
-        %96 = arith.maximumf %arg9, %95 : tensor<256xf32>
-        affine.yield %96 : tensor<256xf32>
+      %53 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<256xf32>) {
+        %54 = tt.splat %arg8 : index -> tensor<256xindex>
+        %55 = tt.splat %c2 : index -> tensor<256xindex>
+        %56 = arith.muli %5, %55 : tensor<256xindex>
+        %57 = arith.addi %54, %56 : tensor<256xindex>
+        %58 = arith.muli %6, %c16 : index
+        %59 = tt.splat %58 : index -> tensor<256xindex>
+        %60 = arith.addi %57, %59 : tensor<256xindex>
+        %61 = tt.splat %arg6 : index -> tensor<256xindex>
+        %62 = arith.muli %12, %55 : tensor<256xindex>
+        %63 = arith.addi %61, %62 : tensor<256xindex>
+        %64 = arith.muli %13, %c16 : index
+        %65 = tt.splat %64 : index -> tensor<256xindex>
+        %66 = arith.addi %63, %65 : tensor<256xindex>
+        %67 = arith.index_cast %arg3 : i32 to index
+        %68 = tt.splat %67 : index -> tensor<256xindex>
+        %69 = arith.muli %22, %68 : tensor<256xindex>
+        %70 = arith.addi %66, %69 : tensor<256xindex>
+        %71 = arith.index_cast %arg2 : i32 to index
+        %72 = tt.splat %71 : index -> tensor<256xindex>
+        %73 = arith.muli %70, %72 : tensor<256xindex>
+        %74 = arith.addi %60, %73 : tensor<256xindex>
+        %75 = tt.addptr %arg0, %74 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+        %76 = arith.cmpi sle, %30, %9 : tensor<256xindex>
+        %77 = tt.splat %true : i1 -> tensor<256xi1>
+        %78 = arith.muli %1, %c8_i32 : i32
+        %79 = tt.splat %78 : i32 -> tensor<256xi32>
+        %80 = arith.index_cast %12 : tensor<256xindex> to tensor<256xi32>
+        %81 = arith.addi %79, %80 : tensor<256xi32>
+        %82 = tt.splat %23 : i32 -> tensor<256xi32>
+        %83 = arith.cmpi sge, %81, %82 : tensor<256xi32>
+        %84 = arith.select %76, %77, %83 : tensor<256xi1>, tensor<256xi1>
+        %85 = arith.muli %2, %c4_i32 : i32
+        %86 = tt.splat %85 : i32 -> tensor<256xi32>
+        %87 = arith.index_cast %18 : tensor<256xindex> to tensor<256xi32>
+        %88 = arith.addi %86, %87 : tensor<256xi32>
+        %89 = tt.splat %arg4 : i32 -> tensor<256xi32>
+        %90 = arith.cmpi sge, %88, %89 : tensor<256xi32>
+        %91 = arith.select %84, %77, %90 : tensor<256xi1>, tensor<256xi1>
+        %92 = arith.xori %91, %77 : tensor<256xi1>
+        %93 = tt.load %75 mask %92 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+        %94 = arith.maximumf %arg9, %93 : tensor<256xf32>
+        affine.yield %94 : tensor<256xf32>
       }
-      affine.yield %54 : tensor<256xf32>
+      affine.yield %53 : tensor<256xf32>
     }
-    %36 = tt.splat %6 : index -> tensor<256xindex>
-    %37 = tt.mask "(d0)[s0, s1] : (d0 + s1 * 8 - s0 >= 0)"(%5, %30, %36) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
-    %38 = tt.splat %true : i1 -> tensor<256xi1>
-    %39 = arith.muli %1, %c8_i32 : i32
-    %40 = tt.splat %39 : i32 -> tensor<256xi32>
-    %41 = arith.index_cast %12 : tensor<256xindex> to tensor<256xi32>
-    %42 = arith.addi %40, %41 : tensor<256xi32>
-    %43 = tt.splat %23 : i32 -> tensor<256xi32>
-    %44 = arith.cmpi sge, %42, %43 : tensor<256xi32>
-    %45 = arith.select %37, %38, %44 : tensor<256xi1>, tensor<256xi1>
-    %46 = arith.muli %2, %c4_i32 : i32
-    %47 = tt.splat %46 : i32 -> tensor<256xi32>
-    %48 = arith.index_cast %18 : tensor<256xindex> to tensor<256xi32>
-    %49 = arith.addi %47, %48 : tensor<256xi32>
-    %50 = tt.splat %arg4 : i32 -> tensor<256xi32>
-    %51 = arith.cmpi sge, %49, %50 : tensor<256xi32>
-    %52 = arith.select %45, %38, %51 : tensor<256xi1>, tensor<256xi1>
-    %53 = arith.xori %52, %38 : tensor<256xi1>
-    tt.store %33, %35 mask %53 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
+    %36 = arith.cmpi sle, %30, %9 : tensor<256xindex>
+    %37 = tt.splat %true : i1 -> tensor<256xi1>
+    %38 = arith.muli %1, %c8_i32 : i32
+    %39 = tt.splat %38 : i32 -> tensor<256xi32>
+    %40 = arith.index_cast %12 : tensor<256xindex> to tensor<256xi32>
+    %41 = arith.addi %39, %40 : tensor<256xi32>
+    %42 = tt.splat %23 : i32 -> tensor<256xi32>
+    %43 = arith.cmpi sge, %41, %42 : tensor<256xi32>
+    %44 = arith.select %36, %37, %43 : tensor<256xi1>, tensor<256xi1>
+    %45 = arith.muli %2, %c4_i32 : i32
+    %46 = tt.splat %45 : i32 -> tensor<256xi32>
+    %47 = arith.index_cast %18 : tensor<256xindex> to tensor<256xi32>
+    %48 = arith.addi %46, %47 : tensor<256xi32>
+    %49 = tt.splat %arg4 : i32 -> tensor<256xi32>
+    %50 = arith.cmpi sge, %48, %49 : tensor<256xi32>
+    %51 = arith.select %44, %37, %50 : tensor<256xi1>, tensor<256xi1>
+    %52 = arith.xori %51, %37 : tensor<256xi1>
+    tt.store %33, %35 mask %52 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
     return
   }
 }

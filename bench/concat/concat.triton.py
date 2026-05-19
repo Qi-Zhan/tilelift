@@ -38,31 +38,30 @@ def launch_hecbench_master_concat_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5,
     v30 = v29 * v28
     v31 = v30 * v17
     v32 = v31
-    v33 = tl.full((256,), v9, tl.int32)
-    v34 = tl.full((256,), v5, tl.int32)
-    mask0 = -v12 - v34 * 256 + v33 - 1 >= 0
-    v35 = mask0 & v22
-    v36 = v32 + v26
-    v37 = tl.full((256,), v10, tl.int32)
-    v38 = v16 % v37
-    v39 = tl.full((256,), v3, tl.int32)
-    v40 = v38 < v39
-    v41 = v38 + v37
-    v42 = tl.where(v40, v41, v38)
-    v43 = v36 + v42
-    v44 = arg0 + v43
-    v45 = tl.load(v44, mask=v35)
-    v46 = tl.full((256,), v1, tl.int1)
-    v47 = v22 ^ v46
-    v48 = mask0 & v47
-    v49 = arg1 + v43
-    v50 = tl.load(v49, mask=v48)
-    v51 = tl.where(v22, v45, v50)
-    v52 = v5 * v0
-    v53 = tl.full((256,), v52, tl.int32)
-    v54 = v12 + v53
-    v55 = arg2 + v54
-    tl.store(v55, v51, mask=mask0)
+    v33 = v5 * v0
+    v34 = tl.full((256,), v33, tl.int32)
+    v35 = v12 + v34
+    v36 = tl.full((256,), v9, tl.int32)
+    v37 = v35 < v36
+    v38 = v37 & v22
+    v39 = v32 + v26
+    v40 = tl.full((256,), v10, tl.int32)
+    v41 = v16 % v40
+    v42 = tl.full((256,), v3, tl.int32)
+    v43 = v41 < v42
+    v44 = v41 + v40
+    v45 = tl.where(v43, v44, v41)
+    v46 = v39 + v45
+    v47 = arg0 + v46
+    v48 = tl.load(v47, mask=v38)
+    v49 = tl.full((256,), v1, tl.int1)
+    v50 = v22 ^ v49
+    v51 = v37 & v50
+    v52 = arg1 + v46
+    v53 = tl.load(v52, mask=v51)
+    v54 = tl.where(v22, v48, v53)
+    v55 = arg2 + v35
+    tl.store(v55, v54, mask=v37)
 
 def launch_hecbench_master_concat_f32(arg0, arg1, arg2, arg3, arg4, arg5, arg6):
     v0 = 255

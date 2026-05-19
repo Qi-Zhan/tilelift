@@ -10,18 +10,17 @@ def launch_hecbench_master_unfold_backward_i32_direct_kernel(arg0, arg1, arg2, a
     v2 = v1
     v3 = arg3
     v4 = tl.arange(0, 256)
-    v5 = tl.full((256,), v3, tl.int32)
-    v6 = tl.full((256,), v2, tl.int32)
-    mask0 = -v4 - v6 * 256 + v5 - 1 >= 0
-    v7 = v2 * v0
-    v8 = tl.full((256,), v7, tl.int32)
-    v9 = v4 + v8
-    v10 = arg1 + v9
-    v11 = tl.load(v10, mask=mask0)
-    v12 = arg0 + v9
-    v13 = tl.load(v12, mask=mask0)
+    v5 = v2 * v0
+    v6 = tl.full((256,), v5, tl.int32)
+    v7 = v4 + v6
+    v8 = tl.full((256,), v3, tl.int32)
+    v9 = v7 < v8
+    v10 = arg1 + v7
+    v11 = tl.load(v10, mask=v9)
+    v12 = arg0 + v7
+    v13 = tl.load(v12, mask=v9)
     v14 = v13 + v11
-    tl.store(v12, v14, mask=mask0)
+    tl.store(v12, v14, mask=v9)
 
 def launch_hecbench_master_unfold_backward_i32_direct(arg0, arg1, arg2, arg3):
     v0 = 256

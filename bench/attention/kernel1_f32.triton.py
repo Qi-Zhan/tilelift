@@ -13,40 +13,36 @@ def launch_hecbench_master_attention_kernel1_f32_kernel(arg0, arg1, arg2, arg3, 
     v5 = arg4
     v6 = arg5
     v7 = tl.arange(0, 256)
-    v8 = tl.full((256,), v5, tl.int32)
-    v9 = tl.full((256,), v4, tl.int32)
-    mask0 = -v7 - v9 * 256 + v8 - 1 >= 0
-    v10 = tl.full((256,), v1, tl.float32)
-    v12 = v10
-    for v11 in range(0, v6):
-        v13 = v4 * v0
-        v14 = tl.full((256,), v13, tl.int32)
-        v15 = v7 + v14
+    v8 = v4 * v0
+    v9 = tl.full((256,), v8, tl.int32)
+    v10 = v7 + v9
+    v11 = tl.full((256,), v5, tl.int32)
+    v12 = v10 < v11
+    v13 = tl.full((256,), v1, tl.float32)
+    v15 = v13
+    for v14 in range(0, v6):
         v16 = tl.full((256,), v6, tl.int32)
-        v17 = v15 * v16
-        v18 = tl.full((256,), v11, tl.int32)
+        v17 = v10 * v16
+        v18 = tl.full((256,), v14, tl.int32)
         v19 = v18 + v17
         v20 = arg0 + v19
-        v21 = tl.load(v20, mask=mask0)
-        v22 = arg1 + v11
+        v21 = tl.load(v20, mask=v12)
+        v22 = arg1 + v14
         v23 = v22 + tl.full((256,), 0, tl.int32)
-        v26 = tl.max(mask0.to(tl.int32), axis=0)
+        v26 = tl.max(v12.to(tl.int32), axis=0)
         v27 = v26 != 0
         v25 = tl.load(v22, mask=v27, other=0)
         v28 = tl.full((256,), v25, tl.float32)
-        v24 = tl.where(mask0, v28, tl.full((256,), 0, tl.float32))
+        v24 = tl.where(v12, v28, tl.full((256,), 0, tl.float32))
         v29 = v21 * v24
-        v30 = v12 + v29
-        v12 = v30
-    v31 = v4 * v0
-    v32 = tl.full((256,), v31, tl.int32)
-    v33 = v7 + v32
-    v34 = arg2 + v33
-    tl.store(v34, v12, mask=mask0)
-    v35 = libdevice.fast_expf(v12)
-    v36 = arg3 + v2
-    v37 = v36 + tl.full((256,), 0, tl.int32)
-    v38 = tl.atomic_add(v37, v35, sem="relaxed", mask=mask0)
+        v30 = v15 + v29
+        v15 = v30
+    v31 = arg2 + v10
+    tl.store(v31, v15, mask=v12)
+    v32 = libdevice.fast_expf(v15)
+    v33 = arg3 + v2
+    v34 = v33 + tl.full((256,), 0, tl.int32)
+    v35 = tl.atomic_add(v34, v32, sem="relaxed", mask=v12)
 
 def launch_hecbench_master_attention_kernel1_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 256

@@ -6,7 +6,7 @@
 // CHECK-NOT: tt.make_ptr
 // CHECK: tt.get_program_id x
 // CHECK: tt.make_range 0 to 256 : tensor<256xindex>
-// CHECK: arith.cmpi sge
+// CHECK: arith.cmpi slt
 // CHECK: tt.addptr
 // CHECK: tt.load {{.*}} mask {{.*}} : tensor<256xi1>
 // CHECK: tt.addptr

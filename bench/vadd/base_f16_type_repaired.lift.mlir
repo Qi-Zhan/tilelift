@@ -20,19 +20,18 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     %1 = arith.index_cast %0 : i32 to index
     %2 = arith.index_cast %arg3 : i64 to index
     %3 = tt.make_range 0 to 256 : tensor<256xindex>
-    %4 = tt.splat %2 : index -> tensor<256xindex>
-    %5 = tt.splat %1 : index -> tensor<256xindex>
-    %6 = tt.mask "(d0)[s0, s1] : (-d0 - s1 * 256 + s0 - 1 >= 0)"(%3, %4, %5) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
-    %7 = arith.muli %1, %c256 : index
-    %8 = tt.splat %7 : index -> tensor<256xindex>
-    %9 = arith.addi %3, %8 : tensor<256xindex>
-    %10 = tt.addptr %arg0, %9 : !tt.ptr<f16>, tensor<256xindex> -> tensor<256x!tt.ptr<f16>>
-    %11 = tt.load %10 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<f16>> -> tensor<256xf16>
-    %12 = tt.addptr %arg1, %9 : !tt.ptr<f16>, tensor<256xindex> -> tensor<256x!tt.ptr<f16>>
-    %13 = tt.load %12 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<f16>> -> tensor<256xf16>
-    %14 = arith.addf %11, %13 : tensor<256xf16>
-    %15 = tt.addptr %arg2, %9 : !tt.ptr<f16>, tensor<256xindex> -> tensor<256x!tt.ptr<f16>>
-    tt.store %15, %14 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<f16>>, tensor<256xf16>
+    %4 = arith.muli %1, %c256 : index
+    %5 = tt.splat %4 : index -> tensor<256xindex>
+    %6 = arith.addi %3, %5 : tensor<256xindex>
+    %7 = tt.splat %2 : index -> tensor<256xindex>
+    %8 = arith.cmpi slt, %6, %7 : tensor<256xindex>
+    %9 = tt.addptr %arg0, %6 : !tt.ptr<f16>, tensor<256xindex> -> tensor<256x!tt.ptr<f16>>
+    %10 = tt.load %9 mask %8 : tensor<256xi1> : tensor<256x!tt.ptr<f16>> -> tensor<256xf16>
+    %11 = tt.addptr %arg1, %6 : !tt.ptr<f16>, tensor<256xindex> -> tensor<256x!tt.ptr<f16>>
+    %12 = tt.load %11 mask %8 : tensor<256xi1> : tensor<256x!tt.ptr<f16>> -> tensor<256xf16>
+    %13 = arith.addf %10, %12 : tensor<256xf16>
+    %14 = tt.addptr %arg2, %6 : !tt.ptr<f16>, tensor<256xindex> -> tensor<256x!tt.ptr<f16>>
+    tt.store %14, %13 mask %8 : tensor<256xi1> : tensor<256x!tt.ptr<f16>>, tensor<256xf16>
     return
   }
 }

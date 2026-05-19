@@ -24,11 +24,11 @@ def launch_hecbench_master_silu_backward(arg0: T.Tensor((D0_0,), T.float32), arg
         v9 = T.cast(v8, T.int32)
         v10 = T.cast(arg3, T.int32)
         v11 = v9 * v6
-        # v12 = ptr(arg0, _9)
-        # v13 = ptr(arg1, _9)
+        # v12 = ptr(arg0, _6)
+        # v13 = ptr(arg1, _6)
         v14 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v9) * 256 + (v10) - 1 >= 0):
+            if (((0 + i0) + (v11)) < (v10)):
                 v14[i0] = arg1[((0 + i0) + (v11))]
             else:
                 v14[i0] = 0
@@ -38,10 +38,10 @@ def launch_hecbench_master_silu_backward(arg0: T.Tensor((D0_0,), T.float32), arg
         v17 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
             v17[i0] = v15[i0] + (1.0)
-        # v18 = ptr(arg2, _9)
+        # v18 = ptr(arg2, _6)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v9) * 256 + (v10) - 1 >= 0):
-                arg2[((0 + i0) + (v11))] = ((T.if_then_else((-(0 + i0) - (v9) * 256 + (v10) - 1 >= 0), arg0[((0 + i0) + (v11))], 0)) * ((((v14[i0] * v15[i0]) / v17[i0]) + (1.0)) / v17[i0]))
+            if (((0 + i0) + (v11)) < (v10)):
+                arg2[((0 + i0) + (v11))] = ((T.if_then_else((((0 + i0) + (v11)) < (v10)), arg0[((0 + i0) + (v11))], 0)) * ((((v14[i0] * v15[i0]) / v17[i0]) + (1.0)) / v17[i0]))
 
 _compiled_launch_hecbench_master_silu_backward = None
 def run(*args):

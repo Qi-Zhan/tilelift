@@ -111,6 +111,11 @@ struct LinearForm {
   SmallVector<int64_t, 4> Coeffs;
 };
 
+struct LinearDecomposition {
+  SmallVector<int64_t, 4> Coeffs;
+  Value Base;
+};
+
 static std::optional<LinearForm> zeroForm(unsigned Rank) {
   LinearForm Form;
   Form.Coeffs.assign(Rank, 0);
@@ -293,39 +298,113 @@ public:
     SmallVector<int64_t, 4> Expected = flattenCoeffsForAxes(Shape, Axes);
     if (!Form || !sameCoeffs(Form->Coeffs, Expected))
       return std::nullopt;
-
-    auto Add = Offset.getDefiningOp<arith::AddIOp>();
-    if (!Add)
-      return Value();
-
-    auto Lhs = form(Add.getLhs(), Shape.size());
-    auto Rhs = form(Add.getRhs(), Shape.size());
-    if (!Lhs || !Rhs)
+    std::optional<LinearDecomposition> Decomposed =
+        decomposeWithBase(Offset, Shape.size());
+    if (!Decomposed || !sameCoeffs(Decomposed->Coeffs, Expected))
       return std::nullopt;
-
-    if (sameCoeffs(Lhs->Coeffs, Expected) && isZero(Rhs->Coeffs)) {
-      std::optional<Value> LhsBase =
-          baseForAxes(Add.getLhs(), Shape, Axes);
-      if (!LhsBase || *LhsBase)
-        return std::nullopt;
-      if (!isUniformExpr(Add.getRhs()))
-        return std::nullopt;
-      return Add.getRhs();
-    }
-    if (sameCoeffs(Rhs->Coeffs, Expected) && isZero(Lhs->Coeffs)) {
-      std::optional<Value> RhsBase =
-          baseForAxes(Add.getRhs(), Shape, Axes);
-      if (!RhsBase || *RhsBase)
-        return std::nullopt;
-      if (!isUniformExpr(Add.getLhs()))
-        return std::nullopt;
-      return Add.getLhs();
-    }
-
-    return Value();
+    return Decomposed->Base;
   }
 
 private:
+  std::optional<LinearDecomposition> decomposeWithBase(Value V, unsigned Rank) {
+    auto Form = form(V, Rank);
+    if (!Form)
+      return std::nullopt;
+    if (isZero(Form->Coeffs))
+      return LinearDecomposition{Form->Coeffs, isUniformExpr(V) ? V : Value()};
+
+    if (auto Add = V.getDefiningOp<arith::AddIOp>()) {
+      std::optional<LinearDecomposition> Lhs =
+          decomposeWithBase(Add.getLhs(), Rank);
+      std::optional<LinearDecomposition> Rhs =
+          decomposeWithBase(Add.getRhs(), Rank);
+      if (!Lhs || !Rhs)
+        return std::nullopt;
+      LinearForm Coeffs{Lhs->Coeffs};
+      LinearForm RhsCoeffs{Rhs->Coeffs};
+      std::optional<LinearForm> Sum = addForms(Coeffs, RhsCoeffs);
+      if (!Sum)
+        return std::nullopt;
+      Value Base = combineBase(Add.getOperation(), Lhs->Base, Rhs->Base);
+      return LinearDecomposition{Sum->Coeffs, Base};
+    }
+
+    if (auto Sub = V.getDefiningOp<arith::SubIOp>()) {
+      std::optional<LinearDecomposition> Lhs =
+          decomposeWithBase(Sub.getLhs(), Rank);
+      std::optional<LinearDecomposition> Rhs =
+          decomposeWithBase(Sub.getRhs(), Rank);
+      if (!Lhs || !Rhs)
+        return std::nullopt;
+      LinearForm LhsCoeffs{Lhs->Coeffs};
+      LinearForm RhsCoeffs{Rhs->Coeffs};
+      std::optional<LinearForm> Diff = subForms(LhsCoeffs, RhsCoeffs);
+      if (!Diff)
+        return std::nullopt;
+      Value Base;
+      if (Lhs->Base && !Rhs->Base) {
+        Base = Lhs->Base;
+      } else if (!Lhs->Base && Rhs->Base) {
+        return std::nullopt;
+      } else if (Lhs->Base && Rhs->Base) {
+        if (!isUniformExpr(Sub.getResult()))
+          return std::nullopt;
+        Base = Sub.getResult();
+      }
+      return LinearDecomposition{Diff->Coeffs, Base};
+    }
+
+    if (auto Mul = V.getDefiningOp<arith::MulIOp>()) {
+      if (isZero(Form->Coeffs) && isUniformExpr(V))
+        return LinearDecomposition{Form->Coeffs, V};
+      auto Lhs = form(Mul.getLhs(), Rank);
+      auto Rhs = form(Mul.getRhs(), Rank);
+      if (!Lhs || !Rhs)
+        return std::nullopt;
+      if (isZero(Lhs->Coeffs)) {
+        if (std::optional<int64_t> Scale = splatConstant(Mul.getLhs())) {
+          std::optional<LinearDecomposition> RhsDec =
+              decomposeWithBase(Mul.getRhs(), Rank);
+          if (!RhsDec || RhsDec->Base)
+            return std::nullopt;
+          LinearForm RhsForm{RhsDec->Coeffs};
+          std::optional<LinearForm> Scaled = scaleForm(RhsForm, *Scale);
+          if (!Scaled)
+            return std::nullopt;
+          return LinearDecomposition{Scaled->Coeffs, Value()};
+        }
+      }
+      if (isZero(Rhs->Coeffs)) {
+        if (std::optional<int64_t> Scale = splatConstant(Mul.getRhs())) {
+          std::optional<LinearDecomposition> LhsDec =
+              decomposeWithBase(Mul.getLhs(), Rank);
+          if (!LhsDec || LhsDec->Base)
+            return std::nullopt;
+          LinearForm LhsForm{LhsDec->Coeffs};
+          std::optional<LinearForm> Scaled = scaleForm(LhsForm, *Scale);
+          if (!Scaled)
+            return std::nullopt;
+          return LinearDecomposition{Scaled->Coeffs, Value()};
+        }
+      }
+    }
+
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+      return decomposeWithBase(Cast.getIn(), Rank);
+    if (auto Cast = V.getDefiningOp<arith::ExtSIOp>())
+      return decomposeWithBase(Cast.getIn(), Rank);
+    if (auto Cast = V.getDefiningOp<arith::TruncIOp>())
+      return decomposeWithBase(Cast.getIn(), Rank);
+
+    return LinearDecomposition{Form->Coeffs, Value()};
+  }
+
+  Value combineBase(Operation *Op, Value Lhs, Value Rhs) {
+    if (Lhs && Rhs)
+      return isUniformExpr(Op->getResult(0)) ? Op->getResult(0) : Value();
+    return Lhs ? Lhs : Rhs;
+  }
+
   std::optional<int64_t> splatConstant(Value V) {
     if (std::optional<int64_t> Constant = constantInteger(V))
       return Constant;
@@ -1746,8 +1825,12 @@ private:
 
   Value flattenOffset(OpBuilder &Builder, Value Offset,
                       ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
-    if (canBuildFlatOffset(Offset, Shape, Axes))
-      return buildFlatOffset(Builder, Offset, Shape, Axes);
+    if (canBuildFlatOffset(Offset, Shape, Axes)) {
+      Value Flat = buildFlatOffset(Builder, Offset, Shape, Axes);
+      if (Flat)
+        Flattened[Offset] = Flat;
+      return Flat;
+    }
     return flattenValue(Builder, Offset, Shape, Axes);
   }
 

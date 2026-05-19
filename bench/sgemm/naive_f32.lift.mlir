@@ -51,9 +51,9 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
       %32 = tt.addptr %arg0, %31 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
       %33 = arith.index_cast %arg3 : i32 to index
       %34 = tt.splat %33 : index -> tensor<1024xindex>
-      %35 = tt.splat %12 : index -> tensor<1024xindex>
-      %36 = tt.splat %6 : index -> tensor<1024xindex>
-      %37 = tt.mask "(d0, d1)[s0, s1, s2, s3] : (-d0 - s2 * 32 + s0 - 1 >= 0, -d1 - s3 * 32 + s1 - 1 >= 0)"(%11, %5, %34, %17, %35, %36) : (tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>) -> tensor<1024xi1>
+      %35 = arith.cmpi slt, %15, %34 : tensor<1024xindex>
+      %36 = arith.cmpi slt, %9, %17 : tensor<1024xindex>
+      %37 = arith.andi %35, %36 : tensor<1024xi1>
       %38 = tt.load %32 mask %37 : tensor<1024xi1> : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
       %39 = arith.muli %arg6, %16 : index
       %40 = tt.splat %39 : index -> tensor<1024xindex>
@@ -67,9 +67,9 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     }
     %23 = arith.index_cast %arg3 : i32 to index
     %24 = tt.splat %23 : index -> tensor<1024xindex>
-    %25 = tt.splat %12 : index -> tensor<1024xindex>
-    %26 = tt.splat %6 : index -> tensor<1024xindex>
-    %27 = tt.mask "(d0, d1)[s0, s1, s2, s3] : (-d0 - s2 * 32 + s0 - 1 >= 0, -d1 - s3 * 32 + s1 - 1 >= 0)"(%11, %5, %24, %17, %25, %26) : (tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>, tensor<1024xindex>) -> tensor<1024xi1>
+    %25 = arith.cmpi slt, %15, %24 : tensor<1024xindex>
+    %26 = arith.cmpi slt, %9, %17 : tensor<1024xindex>
+    %27 = arith.andi %25, %26 : tensor<1024xi1>
     tt.store %20, %22 mask %27 : tensor<1024xi1> : tensor<1024x!tt.ptr<f32>>, tensor<1024xf32>
     return
   }

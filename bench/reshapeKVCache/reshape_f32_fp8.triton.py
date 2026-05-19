@@ -71,7 +71,7 @@ def launch_hecbench_master_reshape_kv_cache_f32_fp8_kernel(arg0, arg1, arg2, arg
     v63 = tl.broadcast_to(v62, (512, 8))
     v64 = tl.full((512, 8), v2, tl.int32)
     v65 = v63 * v64
-    v66 = v50 + v65
+    v66 = v65 + v50
     v67 = tl.full((512, 8), v22, tl.int32)
     v68 = tl.full((512, 8), v1, tl.int32)
     v69 = v67 * v68

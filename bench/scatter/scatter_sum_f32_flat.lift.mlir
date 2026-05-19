@@ -30,28 +30,27 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i8, dense<8> : ve
     %11 = arith.divsi %9, %10 : tensor<256xi32>
     %12 = tt.splat %arg4 : i32 -> tensor<256xi32>
     %13 = arith.remsi %9, %12 : tensor<256xi32>
-    %14 = tt.splat %2 : index -> tensor<256xindex>
-    %15 = tt.splat %1 : index -> tensor<256xindex>
-    %16 = tt.mask "(d0)[s0, s1] : (-d0 - s1 * 256 + s0 - 1 >= 0)"(%6, %14, %15) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
-    %17 = arith.muli %1, %c256 : index
-    %18 = tt.splat %17 : index -> tensor<256xindex>
-    %19 = arith.addi %6, %18 : tensor<256xindex>
-    %20 = tt.addptr %arg1, %19 : !tt.ptr<i64>, tensor<256xindex> -> tensor<256x!tt.ptr<i64>>
-    %21 = tt.load %20 mask %16 : tensor<256xi1> : tensor<256x!tt.ptr<i64>> -> tensor<256xi64>
-    %22 = tt.splat %arg5 : i32 -> tensor<256xi32>
-    %23 = arith.muli %11, %22 : tensor<256xi32>
-    %24 = arith.muli %23, %12 : tensor<256xi32>
-    %25 = arith.index_cast %24 : tensor<256xi32> to tensor<256xindex>
-    %26 = tt.splat %4 : i64 -> tensor<256xi64>
-    %27 = arith.muli %21, %26 : tensor<256xi64>
-    %28 = arith.index_cast %27 : tensor<256xi64> to tensor<256xindex>
-    %29 = arith.index_cast %13 : tensor<256xi32> to tensor<256xindex>
-    %30 = arith.addi %29, %28 : tensor<256xindex>
-    %31 = arith.addi %30, %25 : tensor<256xindex>
-    %32 = tt.addptr %arg0, %19 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-    %33 = tt.load %32 mask %16 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
-    %34 = tt.addptr %arg2, %31 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-    %35 = tt.atomic_rmw fadd %34, %33 mask %16 : tensor<256xi1> sem = relaxed scope = gpu : tensor<256x!tt.ptr<f32>>, tensor<256xf32> -> tensor<256xf32>
+    %14 = arith.muli %1, %c256 : index
+    %15 = tt.splat %14 : index -> tensor<256xindex>
+    %16 = arith.addi %6, %15 : tensor<256xindex>
+    %17 = tt.splat %2 : index -> tensor<256xindex>
+    %18 = arith.cmpi slt, %16, %17 : tensor<256xindex>
+    %19 = tt.addptr %arg1, %16 : !tt.ptr<i64>, tensor<256xindex> -> tensor<256x!tt.ptr<i64>>
+    %20 = tt.load %19 mask %18 : tensor<256xi1> : tensor<256x!tt.ptr<i64>> -> tensor<256xi64>
+    %21 = tt.splat %arg5 : i32 -> tensor<256xi32>
+    %22 = arith.muli %11, %21 : tensor<256xi32>
+    %23 = arith.muli %22, %12 : tensor<256xi32>
+    %24 = arith.index_cast %23 : tensor<256xi32> to tensor<256xindex>
+    %25 = tt.splat %4 : i64 -> tensor<256xi64>
+    %26 = arith.muli %20, %25 : tensor<256xi64>
+    %27 = arith.index_cast %26 : tensor<256xi64> to tensor<256xindex>
+    %28 = arith.index_cast %13 : tensor<256xi32> to tensor<256xindex>
+    %29 = arith.addi %28, %27 : tensor<256xindex>
+    %30 = arith.addi %29, %24 : tensor<256xindex>
+    %31 = tt.addptr %arg0, %16 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+    %32 = tt.load %31 mask %18 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+    %33 = tt.addptr %arg2, %30 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+    %34 = tt.atomic_rmw fadd %33, %32 mask %18 : tensor<256xi1> sem = relaxed scope = gpu : tensor<256x!tt.ptr<f32>>, tensor<256xf32> -> tensor<256xf32>
     return
   }
 }

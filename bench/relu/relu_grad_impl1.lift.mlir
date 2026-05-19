@@ -22,22 +22,22 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     %cst = arith.constant 0.000000e+00 : f16
     %0 = tt.get_program_id x : i32
     %1 = arith.index_cast %0 : i32 to index
-    %2 = arith.index_cast %arg3 : i32 to index
-    %3 = arith.muli %1, %c512 : index
-    %4 = tt.make_range 0 to 512 : tensor<512xindex>
-    %5 = tt.splat %3 : index -> tensor<512xindex>
-    %6 = arith.addi %4, %5 : tensor<512xindex>
-    %7 = tt.addptr %arg2, %6 : !tt.ptr<f16>, tensor<512xindex> -> tensor<512x!tt.ptr<f16>>
-    %8 = tt.addptr %arg1, %6 : !tt.ptr<f16>, tensor<512xindex> -> tensor<512x!tt.ptr<f16>>
-    %9 = tt.splat %2 : index -> tensor<512xindex>
-    %10 = arith.cmpi slt, %6, %9 : tensor<512xindex>
-    %11 = tt.load %8 mask %10 : tensor<512xi1> : tensor<512x!tt.ptr<f16>> -> tensor<512xf16>
+    %2 = arith.muli %1, %c512 : index
+    %3 = tt.make_range 0 to 512 : tensor<512xindex>
+    %4 = tt.splat %2 : index -> tensor<512xindex>
+    %5 = arith.addi %3, %4 : tensor<512xindex>
+    %6 = tt.addptr %arg2, %5 : !tt.ptr<f16>, tensor<512xindex> -> tensor<512x!tt.ptr<f16>>
+    %7 = tt.addptr %arg1, %5 : !tt.ptr<f16>, tensor<512xindex> -> tensor<512x!tt.ptr<f16>>
+    %8 = arith.index_cast %arg3 : i32 to index
+    %9 = tt.splat %8 : index -> tensor<512xindex>
+    %10 = arith.cmpi slt, %5, %9 : tensor<512xindex>
+    %11 = tt.load %7 mask %10 : tensor<512xi1> : tensor<512x!tt.ptr<f16>> -> tensor<512xf16>
     %12 = tt.splat %cst : f16 -> tensor<512xf16>
     %13 = arith.cmpf ogt, %11, %12 : tensor<512xf16>
-    %14 = tt.addptr %arg0, %6 : !tt.ptr<f16>, tensor<512xindex> -> tensor<512x!tt.ptr<f16>>
+    %14 = tt.addptr %arg0, %5 : !tt.ptr<f16>, tensor<512xindex> -> tensor<512x!tt.ptr<f16>>
     %15 = tt.load %14 mask %10 : tensor<512xi1> : tensor<512x!tt.ptr<f16>> -> tensor<512xf16>
     %16 = arith.select %13, %15, %12 : tensor<512xi1>, tensor<512xf16>
-    tt.store %7, %16 mask %10 : tensor<512xi1> : tensor<512x!tt.ptr<f16>>, tensor<512xf16>
+    tt.store %6, %16 mask %10 : tensor<512xi1> : tensor<512x!tt.ptr<f16>>, tensor<512xf16>
     return
   }
 }

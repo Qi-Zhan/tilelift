@@ -28,18 +28,19 @@ def launch_hecbench_master_geglu_scalar_repaired(arg0: T.Tensor((D0_0,), T.float
         v14 = T.cast(v13, T.int32)
         v15 = T.cast(arg2, T.int32)
         v16 = v14 * v9
-        # v18 = ptr(arg1, _13)
-        # v19 = ptr(arg1, _16)
-        v20 = T.alloc_fragment((256,), T.float32)
+        v17 = v15 * v8
+        # v19 = ptr(arg1, _13)
+        # v20 = ptr(arg1, _16)
+        v21 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v14) * 256 + (v15) * 1280 - 1 >= 0):
-                v20[i0] = arg1[((((0 + i0) + (v16)) + ((T.truncdiv(((0 + i0) + (v16)), (1280))) * (1280))) + (1280))]
+            if (((0 + i0) + (v16)) < (v17)):
+                v21[i0] = arg1[((((0 + i0) + (v16)) + ((T.truncdiv(((0 + i0) + (v16)), (1280))) * (1280))) + (1280))]
             else:
-                v20[i0] = 0
-        # v24 = ptr(arg0, _9)
+                v21[i0] = 0
+        # v25 = ptr(arg0, _6)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v14) * 256 + (v15) * 1280 - 1 >= 0):
-                arg0[((0 + i0) + (v16))] = ((T.if_then_else((-(0 + i0) - (v14) * 256 + (v15) * 1280 - 1 >= 0), arg1[(((0 + i0) + (v16)) + ((T.truncdiv(((0 + i0) + (v16)), (1280))) * (1280)))], 0)) * ((v20[i0] * (0.5)) * ((T.erf((v20[i0] * (0.707106769)))) + (1.0))))
+            if (((0 + i0) + (v16)) < (v17)):
+                arg0[((0 + i0) + (v16))] = ((T.if_then_else((((0 + i0) + (v16)) < (v17)), arg1[(((0 + i0) + (v16)) + ((T.truncdiv(((0 + i0) + (v16)), (1280))) * (1280)))], 0)) * ((v21[i0] * (0.5)) * ((T.erf((v21[i0] * (0.707106769)))) + (1.0))))
 
 _compiled_launch_hecbench_master_geglu_scalar_repaired = None
 def run(*args):

@@ -23,27 +23,27 @@ def launch_hecbench_master_softmax_naive_f32(arg0: T.int32, arg1: T.int32, arg2:
         v9 = T.cast(arg1, T.int32)
         v10 = T.cast(arg0, T.int32)
         v11 = v8 * v5
-        # v12 = ptr(arg2, _12)
+        # v12 = ptr(arg2, _11)
         v14 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
-            v14[i0] = (T.if_then_else((-(0 + i0) - (v8) * 256 + (v10) - 1 >= 0), arg2[(((0 + i0) + (v11)) * (v9))], 0))
+            v14[i0] = (T.if_then_else((((0 + i0) + (v11)) < (v10)), arg2[(((0 + i0) + (v11)) * (v9))], 0))
         for v13 in T.serial(0, v9):
-            # v15 = ptr(arg2, _19)
+            # v15 = ptr(arg2, _18)
             for i0 in T.Parallel(256):
-                v14[i0] = (T.max(v14[i0], (T.if_then_else((-(0 + i0) - (v8) * 256 + (v10) - 1 >= 0), arg2[((v13) + (((0 + i0) + (v11)) * (v9)))], 0))))
+                v14[i0] = (T.max(v14[i0], (T.if_then_else((((0 + i0) + (v11)) < (v10)), arg2[((v13) + (((0 + i0) + (v11)) * (v9)))], 0))))
         v18 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
             v18[i0] = (0.0)
         for v17 in T.serial(0, v9):
-            # v19 = ptr(arg2, _19)
+            # v19 = ptr(arg2, _18)
             for i0 in T.Parallel(256):
-                v18[i0] = (v18[i0] + (T.exp(((T.if_then_else((-(0 + i0) - (v8) * 256 + (v10) - 1 >= 0), arg2[((v17) + (((0 + i0) + (v11)) * (v9)))], 0)) - v14[i0]))))
+                v18[i0] = (v18[i0] + (T.exp(((T.if_then_else((((0 + i0) + (v11)) < (v10)), arg2[((v17) + (((0 + i0) + (v11)) * (v9)))], 0)) - v14[i0]))))
         for v20 in T.serial(0, v9):
-            # v21 = ptr(arg2, _19)
-            # v22 = ptr(arg3, _19)
+            # v21 = ptr(arg2, _18)
+            # v22 = ptr(arg3, _18)
             for i0 in T.Parallel(256):
-                if (-(0 + i0) - (v8) * 256 + (v10) - 1 >= 0):
-                    arg3[((v20) + (((0 + i0) + (v11)) * (v9)))] = ((T.exp(((T.if_then_else((-(0 + i0) - (v8) * 256 + (v10) - 1 >= 0), arg2[((v20) + (((0 + i0) + (v11)) * (v9)))], 0)) - v14[i0]))) / v18[i0])
+                if (((0 + i0) + (v11)) < (v10)):
+                    arg3[((v20) + (((0 + i0) + (v11)) * (v9)))] = ((T.exp(((T.if_then_else((((0 + i0) + (v11)) < (v10)), arg2[((v20) + (((0 + i0) + (v11)) * (v9)))], 0)) - v14[i0]))) / v18[i0])
 
 _compiled_launch_hecbench_master_softmax_naive_f32 = None
 def run(*args):

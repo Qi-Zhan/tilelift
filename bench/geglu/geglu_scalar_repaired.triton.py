@@ -14,32 +14,32 @@ def launch_hecbench_master_geglu_scalar_repaired_kernel(arg0, arg1, arg2, BLOCK:
     v6 = v5
     v7 = arg2
     v8 = tl.arange(0, 256)
-    v9 = tl.full((256,), v7, tl.int32)
-    v10 = tl.full((256,), v6, tl.int32)
-    mask0 = -v8 - v10 * 256 + v9 * 1280 - 1 >= 0
-    v11 = v6 * v1
-    v12 = tl.full((256,), v11, tl.int32)
-    v13 = v8 + v12
-    v14 = tl.full((256,), v0, tl.int32)
-    v15 = v13 // v14
-    v16 = v15 * v14
-    v17 = v13 + v16
-    v18 = arg1 + v17
-    v19 = tl.load(v18, mask=mask0)
-    v20 = v17 + v14
-    v21 = arg1 + v20
-    v22 = tl.load(v21, mask=mask0)
-    v23 = tl.full((256,), v3, tl.float32)
-    v24 = v22 * v23
-    v25 = tl.full((256,), v4, tl.float32)
-    v26 = v22 * v25
-    v27 = libdevice.erf(v26)
-    v28 = tl.full((256,), v2, tl.float32)
-    v29 = v27 + v28
-    v30 = v24 * v29
-    v31 = v19 * v30
-    v32 = arg0 + v13
-    tl.store(v32, v31, mask=mask0)
+    v9 = v6 * v1
+    v10 = tl.full((256,), v9, tl.int32)
+    v11 = v8 + v10
+    v12 = v7 * v0
+    v13 = tl.full((256,), v12, tl.int32)
+    v14 = v11 < v13
+    v15 = tl.full((256,), v0, tl.int32)
+    v16 = v11 // v15
+    v17 = v16 * v15
+    v18 = v11 + v17
+    v19 = arg1 + v18
+    v20 = tl.load(v19, mask=v14)
+    v21 = v18 + v15
+    v22 = arg1 + v21
+    v23 = tl.load(v22, mask=v14)
+    v24 = tl.full((256,), v3, tl.float32)
+    v25 = v23 * v24
+    v26 = tl.full((256,), v4, tl.float32)
+    v27 = v23 * v26
+    v28 = libdevice.erf(v27)
+    v29 = tl.full((256,), v2, tl.float32)
+    v30 = v28 + v29
+    v31 = v25 * v30
+    v32 = v20 * v31
+    v33 = arg0 + v11
+    tl.store(v33, v32, mask=v14)
 
 def launch_hecbench_master_geglu_scalar_repaired(arg0, arg1, arg2):
     v0 = 1280

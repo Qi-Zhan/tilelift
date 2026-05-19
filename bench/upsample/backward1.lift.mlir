@@ -21,6 +21,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i8, dense<8> : ve
     return
   }
   func.func @launch_hecbench_master_upsample_backward1_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32, %arg4: i32, %arg5: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_upsample_backward1} {
+    %c256 = arith.constant 256 : index
     %c256_i64 = arith.constant 256 : i64
     %c0 = arith.constant 0 : index
     %c2 = arith.constant 2 : index
@@ -85,34 +86,36 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i8, dense<8> : ve
     %56 = arith.index_cast %55 : tensor<256xi64> to tensor<256xindex>
     %57 = arith.muli %54, %43 : tensor<256xi64>
     %58 = arith.index_cast %57 : tensor<256xi64> to tensor<256xindex>
-    %59 = tt.splat %14 : index -> tensor<256xindex>
-    %60 = tt.splat %1 : index -> tensor<256xindex>
-    %61 = tt.mask "(d0)[s0, s1] : (-d0 - s1 * 256 + s0 - 1 >= 0)"(%18, %59, %60) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
-    %62 = tt.splat %c2 : index -> tensor<256xindex>
-    %63 = arith.muli %25, %62 : tensor<256xindex>
-    %64 = tt.splat %cst : f32 -> tensor<256xf32>
-    %65 = affine.for %arg6 = 0 to 2 iter_args(%arg7 = %64) -> (tensor<256xf32>) {
-      %70 = arith.muli %arg6, %15 : index
-      %71 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<256xf32>) {
-        %72 = tt.splat %arg8 : index -> tensor<256xindex>
-        %73 = arith.addi %72, %56 : tensor<256xindex>
-        %74 = arith.addi %73, %49 : tensor<256xindex>
-        %75 = arith.addi %74, %40 : tensor<256xindex>
-        %76 = arith.addi %75, %63 : tensor<256xindex>
-        %77 = tt.splat %70 : index -> tensor<256xindex>
-        %78 = arith.addi %76, %77 : tensor<256xindex>
-        %79 = tt.addptr %arg1, %78 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-        %80 = tt.load %79 mask %61 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
-        %81 = arith.addf %arg9, %80 : tensor<256xf32>
-        affine.yield %81 : tensor<256xf32>
+    %59 = arith.muli %1, %c256 : index
+    %60 = tt.splat %59 : index -> tensor<256xindex>
+    %61 = arith.addi %18, %60 : tensor<256xindex>
+    %62 = tt.splat %14 : index -> tensor<256xindex>
+    %63 = arith.cmpi slt, %61, %62 : tensor<256xindex>
+    %64 = tt.splat %c2 : index -> tensor<256xindex>
+    %65 = arith.muli %25, %64 : tensor<256xindex>
+    %66 = tt.splat %cst : f32 -> tensor<256xf32>
+    %67 = affine.for %arg6 = 0 to 2 iter_args(%arg7 = %66) -> (tensor<256xf32>) {
+      %72 = arith.muli %arg6, %15 : index
+      %73 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<256xf32>) {
+        %74 = tt.splat %arg8 : index -> tensor<256xindex>
+        %75 = arith.addi %74, %56 : tensor<256xindex>
+        %76 = arith.addi %75, %49 : tensor<256xindex>
+        %77 = arith.addi %76, %40 : tensor<256xindex>
+        %78 = arith.addi %77, %65 : tensor<256xindex>
+        %79 = tt.splat %72 : index -> tensor<256xindex>
+        %80 = arith.addi %78, %79 : tensor<256xindex>
+        %81 = tt.addptr %arg1, %80 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+        %82 = tt.load %81 mask %63 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+        %83 = arith.addf %arg9, %82 : tensor<256xf32>
+        affine.yield %83 : tensor<256xf32>
       }
-      affine.yield %71 : tensor<256xf32>
+      affine.yield %73 : tensor<256xf32>
     }
-    %66 = arith.addi %58, %51 : tensor<256xindex>
-    %67 = arith.addi %66, %42 : tensor<256xindex>
-    %68 = arith.addi %67, %32 : tensor<256xindex>
-    %69 = tt.addptr %arg0, %68 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-    tt.store %69, %65 mask %61 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
+    %68 = arith.addi %58, %51 : tensor<256xindex>
+    %69 = arith.addi %68, %42 : tensor<256xindex>
+    %70 = arith.addi %69, %32 : tensor<256xindex>
+    %71 = tt.addptr %arg0, %70 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+    tt.store %71, %67 mask %63 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
     return
   }
   func.func @_Z8ceil_divImiET_S0_T0_(%arg0: i64, %arg1: i32) -> i64 attributes {llvm.linkage = #llvm.linkage<linkonce_odr>} {

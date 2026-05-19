@@ -5,8 +5,8 @@ from triton.language.extra import libdevice
 
 @triton.jit
 def launch_hecbench_master_convolution1d_conv1d_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: tl.constexpr):
-    v0 = 1024
-    v1 = -1
+    v0 = -1
+    v1 = 1024
     v2 = 0.0
     v3 = 2
     v4 = tl.program_id(0)
@@ -19,36 +19,40 @@ def launch_hecbench_master_convolution1d_conv1d_f32_kernel(arg0, arg1, arg2, arg
     v11 = tl.full((1024,), v2, tl.float32)
     v13 = v11
     for v12 in range(0, v9):
-        v14 = tl.full((1024,), v12, tl.int32)
-        v15 = tl.full((1024,), v8, tl.int32)
-        v16 = tl.full((1024,), v6, tl.int32)
-        v17 = tl.full((1024,), v5, tl.int32)
-        mask0 = (v14 + v10 + v17 * 1024 - v15 >= 0) & ( -v14 - v10 - v17 * 1024 + v15 + v16 - 1 >= 0)
-        v18 = v14 + v10
-        v19 = v8 * v1
-        v20 = tl.full((1024,), v19, tl.int32)
-        v21 = v18 + v20
-        v22 = v5 * v0
-        v23 = tl.full((1024,), v22, tl.int32)
-        v24 = v21 + v23
-        v25 = arg0 + v24
-        v26 = tl.load(v25, mask=mask0)
-        v27 = arg2 + v12
-        v28 = v27 + tl.full((1024,), 0, tl.int32)
-        v31 = tl.max(mask0.to(tl.int32), axis=0)
-        v32 = v31 != 0
-        v30 = tl.load(v27, mask=v32, other=0)
-        v33 = tl.full((1024,), v30, tl.float32)
-        v29 = tl.where(mask0, v33, tl.full((1024,), 0, tl.float32))
-        v34 = v26 * v29
-        v35 = tl.where(mask0, v34, v11)
-        v36 = v13 + v35
-        v13 = v36
-    v37 = v5 * v0
-    v38 = tl.full((1024,), v37, tl.int32)
-    v39 = v10 + v38
-    v40 = arg1 + v39
-    tl.store(v40, v13)
+        v14 = v5 * v1
+        v15 = tl.full((1024,), v14, tl.int32)
+        v16 = v10 + v15
+        v17 = tl.full((1024,), v12, tl.int32)
+        v18 = v16 + v17
+        v19 = tl.full((1024,), v8, tl.int32)
+        v20 = v19 <= v18
+        v21 = v8 + v6
+        v22 = tl.full((1024,), v21, tl.int32)
+        v23 = v18 < v22
+        v24 = v20 & v23
+        v25 = v8 * v0
+        v26 = tl.full((1024,), v25, tl.int32)
+        v27 = v10 + v26
+        v28 = v27 + v15
+        v29 = v28 + v17
+        v30 = arg0 + v29
+        v31 = tl.load(v30, mask=v24)
+        v32 = arg2 + v12
+        v33 = v32 + tl.full((1024,), 0, tl.int32)
+        v36 = tl.max(v24.to(tl.int32), axis=0)
+        v37 = v36 != 0
+        v35 = tl.load(v32, mask=v37, other=0)
+        v38 = tl.full((1024,), v35, tl.float32)
+        v34 = tl.where(v24, v38, tl.full((1024,), 0, tl.float32))
+        v39 = v31 * v34
+        v40 = tl.where(v24, v39, v11)
+        v41 = v13 + v40
+        v13 = v41
+    v42 = v5 * v1
+    v43 = tl.full((1024,), v42, tl.int32)
+    v44 = v10 + v43
+    v45 = arg1 + v44
+    tl.store(v45, v13)
 
 def launch_hecbench_master_convolution1d_conv1d_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 1024

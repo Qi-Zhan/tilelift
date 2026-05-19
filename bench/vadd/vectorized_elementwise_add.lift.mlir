@@ -18,20 +18,20 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     %c2048 = arith.constant 2048 : index
     %0 = tt.get_program_id x : i32
     %1 = arith.index_cast %0 : i32 to index
-    %2 = arith.index_cast %arg3 : i64 to index
-    %3 = arith.muli %1, %c2048 : index
-    %4 = tt.make_range 0 to 2048 : tensor<2048xindex>
-    %5 = tt.splat %3 : index -> tensor<2048xindex>
-    %6 = arith.addi %4, %5 : tensor<2048xindex>
-    %7 = tt.addptr %arg2, %6 : !tt.ptr<f16>, tensor<2048xindex> -> tensor<2048x!tt.ptr<f16>>
-    %8 = tt.addptr %arg0, %6 : !tt.ptr<f16>, tensor<2048xindex> -> tensor<2048x!tt.ptr<f16>>
-    %9 = tt.splat %2 : index -> tensor<2048xindex>
-    %10 = arith.cmpi slt, %6, %9 : tensor<2048xindex>
-    %11 = tt.load %8 mask %10 : tensor<2048xi1> : tensor<2048x!tt.ptr<f16>> -> tensor<2048xf16>
-    %12 = tt.addptr %arg1, %6 : !tt.ptr<f16>, tensor<2048xindex> -> tensor<2048x!tt.ptr<f16>>
+    %2 = arith.muli %1, %c2048 : index
+    %3 = tt.make_range 0 to 2048 : tensor<2048xindex>
+    %4 = tt.splat %2 : index -> tensor<2048xindex>
+    %5 = arith.addi %3, %4 : tensor<2048xindex>
+    %6 = tt.addptr %arg2, %5 : !tt.ptr<f16>, tensor<2048xindex> -> tensor<2048x!tt.ptr<f16>>
+    %7 = tt.addptr %arg0, %5 : !tt.ptr<f16>, tensor<2048xindex> -> tensor<2048x!tt.ptr<f16>>
+    %8 = arith.index_cast %arg3 : i64 to index
+    %9 = tt.splat %8 : index -> tensor<2048xindex>
+    %10 = arith.cmpi slt, %5, %9 : tensor<2048xindex>
+    %11 = tt.load %7 mask %10 : tensor<2048xi1> : tensor<2048x!tt.ptr<f16>> -> tensor<2048xf16>
+    %12 = tt.addptr %arg1, %5 : !tt.ptr<f16>, tensor<2048xindex> -> tensor<2048x!tt.ptr<f16>>
     %13 = tt.load %12 mask %10 : tensor<2048xi1> : tensor<2048x!tt.ptr<f16>> -> tensor<2048xf16>
     %14 = arith.addf %11, %13 : tensor<2048xf16>
-    tt.store %7, %14 mask %10 : tensor<2048xi1> : tensor<2048x!tt.ptr<f16>>, tensor<2048xf16>
+    tt.store %6, %14 mask %10 : tensor<2048xi1> : tensor<2048x!tt.ptr<f16>>, tensor<2048xf16>
     return
   }
 }

@@ -11,7 +11,8 @@
 // CHECK: %[[COL_1D:[0-9]+]] = tt.make_range 0 to 4 : tensor<4xindex>
 // CHECK: %[[COL_EXP:[0-9]+]] = tt.expand_dims %[[COL_1D]], 0 : tensor<4xindex> -> tensor<1x4xindex>
 // CHECK: %[[COL:[0-9]+]] = tt.broadcast %[[COL_EXP]] : tensor<1x4xindex> -> tensor<32x4xindex>
-// CHECK: %[[BOUND:[0-9]+]] = arith.cmpi sge, {{.*}} : tensor<32x4xindex>
+// CHECK: arith.index_cast {{.*}} : tensor<32x4xi32> to tensor<32x4xindex>
+// CHECK: %[[BOUND:[0-9]+]] = arith.cmpi slt, {{.*}} : tensor<32x4xindex>
 // CHECK: %[[A_PTR:[0-9]+]] = tt.addptr %[[A]], {{.*}} : !tt.ptr<f32>, tensor<32x4xindex> -> tensor<32x4x!tt.ptr<f32>>
 // CHECK: %[[A_VAL:[0-9]+]] = tt.load %[[A_PTR]] mask %[[BOUND]] : tensor<32x4xi1> : tensor<32x4x!tt.ptr<f32>> -> tensor<32x4xf32>
 // CHECK: %[[X_PTR:[0-9]+]] = tt.addptr %[[X]], {{.*}} : !tt.ptr<f32>, tensor<32x4xindex> -> tensor<32x4x!tt.ptr<f32>>

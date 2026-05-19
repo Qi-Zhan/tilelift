@@ -23,10 +23,10 @@ def launch_hecbench_master_quant_vllm_static_scaled_f32_kernel(arg0, arg1, arg2,
         v15 = v13 // v14
         v16 = tl.full((1024,), v9, tl.int32)
         v17 = v16 < v15
-        v18 = v9 * v1
+        v18 = v7 * v0
         v19 = tl.full((1024,), v18, tl.int32)
         v20 = v8 + v19
-        v21 = v7 * v0
+        v21 = v9 * v1
         v22 = tl.full((1024,), v21, tl.int32)
         v23 = v20 + v22
         v24 = arg0 + v23

@@ -17,14 +17,13 @@ def launch_hecbench_master_relu_vmaxs4_kernel(arg0, arg1, arg2, BLOCK: tl.conste
     v9 = v8
     v10 = arg0
     v11 = tl.arange(0, 256)
-    v12 = tl.full((256,), v10, tl.int32)
-    v13 = tl.full((256,), v9, tl.int32)
-    mask0 = -v11 - v13 * 256 + v12 - 1 >= 0
-    v14 = v9 * v0
-    v15 = tl.full((256,), v14, tl.int32)
-    v16 = v11 + v15
-    v17 = arg1 + v16
-    v18 = tl.load(v17, mask=mask0)
+    v12 = v9 * v0
+    v13 = tl.full((256,), v12, tl.int32)
+    v14 = v11 + v13
+    v15 = tl.full((256,), v10, tl.int32)
+    v16 = v14 < v15
+    v17 = arg1 + v14
+    v18 = tl.load(v17, mask=v16)
     v19 = tl.full((256,), v7, tl.int32)
     v20 = v18 & v19
     v21 = tl.full((256,), v6, tl.int32)
@@ -69,8 +68,8 @@ def launch_hecbench_master_relu_vmaxs4_kernel(arg0, arg1, arg2, BLOCK: tl.conste
     v60 = v59 & v19
     v61 = v60 << v52
     v62 = v51 | v61
-    v63 = arg2 + v16
-    tl.store(v63, v62, mask=mask0)
+    v63 = arg2 + v14
+    tl.store(v63, v62, mask=v16)
 
 def launch_hecbench_master_relu_vmaxs4(arg0, arg1, arg2):
     v0 = 256

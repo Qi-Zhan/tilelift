@@ -18,24 +18,23 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i1, dense<8> : ve
     %1 = arith.index_cast %0 : i32 to index
     %2 = arith.index_cast %arg1 : i64 to index
     %3 = tt.make_range 0 to 256 : tensor<256xindex>
-    %4 = tt.splat %2 : index -> tensor<256xindex>
-    %5 = tt.splat %1 : index -> tensor<256xindex>
-    %6 = tt.mask "(d0)[s0, s1] : (-d0 - s1 * 256 + s0 - 1 >= 0)"(%3, %4, %5) : (tensor<256xindex>, tensor<256xindex>, tensor<256xindex>) -> tensor<256xi1>
-    %7 = arith.muli %1, %c256 : index
-    %8 = tt.splat %7 : index -> tensor<256xindex>
-    %9 = arith.addi %3, %8 : tensor<256xindex>
-    %10 = tt.addptr %arg0, %9 : !tt.ptr<i64>, tensor<256xindex> -> tensor<256x!tt.ptr<i64>>
-    %11 = tt.load %10 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<i64>> -> tensor<256xi64>
-    %12 = tt.splat %arg3 : i64 -> tensor<256xi64>
-    %13 = arith.remsi %11, %12 : tensor<256xi64>
-    %14 = arith.addi %3, %4 : tensor<256xindex>
-    %15 = arith.addi %14, %8 : tensor<256xindex>
-    %16 = tt.addptr %arg0, %15 : !tt.ptr<i64>, tensor<256xindex> -> tensor<256x!tt.ptr<i64>>
-    tt.store %16, %13 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<i64>>, tensor<256xi64>
-    %17 = arith.divsi %11, %12 : tensor<256xi64>
-    %18 = tt.splat %arg2 : i64 -> tensor<256xi64>
-    %19 = arith.remsi %17, %18 : tensor<256xi64>
-    tt.store %10, %19 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<i64>>, tensor<256xi64>
+    %4 = arith.muli %1, %c256 : index
+    %5 = tt.splat %4 : index -> tensor<256xindex>
+    %6 = arith.addi %3, %5 : tensor<256xindex>
+    %7 = tt.splat %2 : index -> tensor<256xindex>
+    %8 = arith.cmpi slt, %6, %7 : tensor<256xindex>
+    %9 = tt.addptr %arg0, %6 : !tt.ptr<i64>, tensor<256xindex> -> tensor<256x!tt.ptr<i64>>
+    %10 = tt.load %9 mask %8 : tensor<256xi1> : tensor<256x!tt.ptr<i64>> -> tensor<256xi64>
+    %11 = tt.splat %arg3 : i64 -> tensor<256xi64>
+    %12 = arith.remsi %10, %11 : tensor<256xi64>
+    %13 = arith.addi %3, %7 : tensor<256xindex>
+    %14 = arith.addi %13, %5 : tensor<256xindex>
+    %15 = tt.addptr %arg0, %14 : !tt.ptr<i64>, tensor<256xindex> -> tensor<256x!tt.ptr<i64>>
+    tt.store %15, %12 mask %8 : tensor<256xi1> : tensor<256x!tt.ptr<i64>>, tensor<256xi64>
+    %16 = arith.divsi %10, %11 : tensor<256xi64>
+    %17 = tt.splat %arg2 : i64 -> tensor<256xi64>
+    %18 = arith.remsi %16, %17 : tensor<256xi64>
+    tt.store %9, %18 mask %8 : tensor<256xi1> : tensor<256x!tt.ptr<i64>>, tensor<256xi64>
     return
   }
 }

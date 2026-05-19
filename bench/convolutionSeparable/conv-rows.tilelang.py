@@ -23,54 +23,57 @@ def launch_hecbench_master_convolution_separable_rows_f32(arg0: T.Tensor((D0_0,)
         v8 = 15
         v9 = 8
         v10 = 144
-        v11 = 160
-        v12 = -16
-        v13 = 4
-        v14 = 128
-        v15 = 16
-        v16 = 0.0
-        v17 = block_x
-        v18 = block_y
-        v19 = T.alloc_shared((640,), T.float32)
-        for v20 in T.serial(1, 9):
-            v24 = v20 * v15
-            # v25 = ptr(v19, _52)
-            v26 = T.cast(v17, T.int32)
-            v27 = v26 * v14
-            v28 = T.cast(v18, T.int32)
-            v29 = v28 * v13
-            v30 = T.cast(arg3, T.int32)
-            # v32 = ptr(arg1, _68)
+        v11 = -129
+        v12 = 0
+        v13 = 160
+        v14 = -16
+        v15 = 4
+        v16 = 128
+        v17 = 16
+        v18 = 0.0
+        v19 = block_x
+        v20 = block_y
+        v21 = T.alloc_shared((640,), T.float32)
+        for v22 in T.serial(1, 9):
+            v26 = v22 * v17
+            # v27 = ptr(v21, _54)
+            v28 = T.cast(v19, T.int32)
+            v29 = v28 * v16
+            v30 = T.cast(v20, T.int32)
+            v31 = v30 * v15
+            v32 = T.cast(arg3, T.int32)
+            # v34 = ptr(arg1, _70)
             for i0 in T.Parallel(64):
-                v19[((((0 + i0) >> (4)) * (160)) + (((0 + i0) & (15)) + (v24)))] = (arg1[(((((v24) + ((0 + i0) & (15))) + (v27)) + ((((0 + i0) >> (4)) + (v29)) * (v30))) + (-16))])
-        # v36 = ptr(v19, _10)
-        v37 = T.cast(v17, T.int32)
-        v38 = v37 * v14
-        v39 = T.cast(v18, T.int32)
-        v40 = v39 * v13
-        v41 = T.cast(arg3, T.int32)
-        # v43 = ptr(arg1, _27)
+                v21[((((0 + i0) & (15)) + (((0 + i0) >> (4)) * (160))) + (v26))] = (arg1[(((((v26) + ((0 + i0) & (15))) + (v29)) + ((((0 + i0) >> (4)) + (v31)) * (v32))) + (-16))])
+        # v38 = ptr(v21, _10)
+        v40 = T.cast(v19, T.int32)
+        v41 = v40 * v16
+        v43 = T.cast(v20, T.int32)
+        v44 = v43 * v15
+        v45 = T.cast(arg3, T.int32)
+        # v46 = ptr(arg1, _28)
         for i0 in T.Parallel(64):
-            v19[((((0 + i0) >> (4)) * (160)) + ((0 + i0) & (15)))] = (T.if_then_else((((0 + i0) & (15)) + (v37) * 128 - 16 >= 0), (T.if_then_else((((0 + i0) & (15)) + (v37) * 128 - 16 >= 0), arg1[(((((0 + i0) & (15)) + (v38)) + ((((0 + i0) >> (4)) + (v40)) * (v41))) + (-16))], 0)), (0.0)))
-        # v46 = ptr(v19, _34)
-        # v48 = ptr(arg1, _38)
+            v21[(((0 + i0) & (15)) + (((0 + i0) >> (4)) * (160)))] = (T.if_then_else(((0) <= ((((0 + i0) & (15)) + (v41)) + (-16))), (T.if_then_else(((0) <= ((((0 + i0) & (15)) + (v41)) + (-16))), arg1[(((((0 + i0) & (15)) + (v41)) + ((((0 + i0) >> (4)) + (v44)) * (v45))) + (-16))], 0)), (0.0)))
+        # v49 = ptr(v21, _34)
+        v50 = v45 + v11
+        # v52 = ptr(arg1, _40)
         for i0 in T.Parallel(64):
-            v19[((((0 + i0) >> (4)) * (160)) + (((0 + i0) & (15)) + (144)))] = (T.if_then_else((-((0 + i0) & (15)) - (v37) * 128 + (v41) - 129 >= 0), (T.if_then_else((-((0 + i0) & (15)) - (v37) * 128 + (v41) - 129 >= 0), arg1[(((((0 + i0) & (15)) + (v38)) + ((((0 + i0) >> (4)) + (v40)) * (v41))) + (128))], 0)), (0.0)))
-        for v49 in T.serial(1, 9):
-            v50 = v49 * v15
-            # v51 = ptr(arg0, _47)
-            v53 = T.alloc_fragment((64,), T.float32)
+            v21[((((0 + i0) & (15)) + (((0 + i0) >> (4)) * (160))) + (144))] = (T.if_then_else(((((0 + i0) & (15)) + (v41)) <= (v50)), (T.if_then_else(((((0 + i0) & (15)) + (v41)) <= (v50)), arg1[(((((0 + i0) & (15)) + (v41)) + ((((0 + i0) >> (4)) + (v44)) * (v45))) + (128))], 0)), (0.0)))
+        for v53 in T.serial(1, 9):
+            v54 = v53 * v17
+            # v55 = ptr(arg0, _49)
+            v57 = T.alloc_fragment((64,), T.float32)
             for i0 in T.Parallel(64):
-                v53[i0] = (0.0)
-            for v52 in T.serial(-8, 9):
-                v54 = v9 - v52
-                # v55 = ptr(arg2, v54)
-                v56 = arg2[v54]
-                # v57 = ptr(v19, _57)
+                v57[i0] = (0.0)
+            for v56 in T.serial(-8, 9):
+                v58 = v9 - v56
+                # v59 = ptr(arg2, v58)
+                v60 = arg2[v58]
+                # v61 = ptr(v21, _58)
                 for i0 in T.Parallel(64):
-                    v53[i0] = (v53[i0] + ((v56) * (v19[((((0 + i0) >> (4)) * (160)) + ((((0 + i0) & (15)) + (v52)) + (v50)))])))
+                    v57[i0] = (v57[i0] + ((v60) * (v21[(((((0 + i0) & (15)) + (((0 + i0) >> (4)) * (160))) + (v56)) + (v54))])))
             for i0 in T.Parallel(64):
-                arg0[(((((v50) + ((0 + i0) & (15))) + (v38)) + ((((0 + i0) >> (4)) + (v40)) * (v41))) + (-16))] = v53[i0]
+                arg0[(((((v54) + ((0 + i0) & (15))) + (v41)) + ((((0 + i0) >> (4)) + (v44)) * (v45))) + (-16))] = v57[i0]
 
 _compiled_launch_hecbench_master_convolution_separable_rows_f32 = None
 def run(*args):

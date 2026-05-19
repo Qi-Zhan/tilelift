@@ -18,47 +18,48 @@ def launch_hecbench_master_cross_entropy_loss_bwd_f32(arg0: T.Tensor((D0_0,), T.
     with T.Kernel(137, 128, threads=64) as (block_x, block_y):
         v0 = 707292
         v1 = True
-        v2 = 64
-        v3 = 8732
-        v4 = 707292
-        v5 = 0
-        v6 = 8732
-        v7 = 64
-        v8 = block_x
-        v9 = T.cast(v8, T.int32)
-        v10 = block_y
-        v11 = T.cast(v10, T.int32)
-        v12 = v8 * v7
-        v13 = v10 * v4
-        v14 = v11 * v3
-        v15 = v9 * v2
-        # v16 = ptr(arg3, _17)
-        # v18 = ptr(arg5, _17)
-        # v20 = ptr(arg1, _17)
-        # v21 = ptr(arg2, _17)
-        # v23 = ptr(arg4, _17)
-        v24 = T.alloc_fragment((64,), T.float32)
-        for i0 in T.Parallel(64):
-            v24[i0] = (T.if_then_else(((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0)), (-((T.if_then_else(((-(0 + i0) - (v9) * 64 + 8731 >= 0) & ((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0))), arg1[(((0 + i0) + (v14)) + (v15))], 0)) + (T.if_then_else(((-(0 + i0) - (v9) * 64 + 8731 >= 0) & ((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0))), arg2[(((0 + i0) + (v14)) + (v15))], 0)))), (-(T.if_then_else(((-(0 + i0) - (v9) * 64 + 8731 >= 0) & (((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0)) != (True))), arg1[(((0 + i0) + (v14)) + (v15))], 0))))) * (T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg4[(((0 + i0) + (v14)) + (v15))], 0))
-        # v25 = ptr(arg0, _46)
+        v2 = 8732
+        v3 = 8731
+        v4 = 64
+        v5 = 707292
+        v6 = 0
+        v7 = 8732
+        v8 = 64
+        v9 = block_x
+        v10 = T.cast(v9, T.int32)
+        v11 = block_y
+        v12 = T.cast(v11, T.int32)
+        v13 = v9 * v8
+        v14 = v11 * v5
+        v15 = v10 * v4
+        v17 = v12 * v2
+        # v18 = ptr(arg3, _18)
+        # v20 = ptr(arg5, _18)
+        # v22 = ptr(arg1, _18)
+        # v23 = ptr(arg2, _18)
+        # v25 = ptr(arg4, _18)
         v26 = T.alloc_fragment((64,), T.float32)
+        for i0 in T.Parallel(64):
+            v26[i0] = (T.if_then_else(((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg5[(((0 + i0) + (v17)) + (v15))], 0)) != (0)), (-((T.if_then_else(((((0 + i0) + (v15)) <= (8731)) & ((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg5[(((0 + i0) + (v17)) + (v15))], 0)) != (0))), arg1[(((0 + i0) + (v17)) + (v15))], 0)) + (T.if_then_else(((((0 + i0) + (v15)) <= (8731)) & ((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg5[(((0 + i0) + (v17)) + (v15))], 0)) != (0))), arg2[(((0 + i0) + (v17)) + (v15))], 0)))), (-(T.if_then_else(((((0 + i0) + (v15)) <= (8731)) & (((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg5[(((0 + i0) + (v17)) + (v15))], 0)) != (0)) != (True))), arg1[(((0 + i0) + (v17)) + (v15))], 0))))) * (T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg4[(((0 + i0) + (v17)) + (v15))], 0))
+        # v27 = ptr(arg0, _47)
+        v28 = T.alloc_fragment((64,), T.float32)
         for i0 in T.serial(0, 64):
-            if (-(0 + i0) - (v9) * 64 + 8731 >= 0):
-                v26[i0] = arg0[(T.cast((((v13) + ((T.reinterpret(T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg3[(((0 + i0) + (v14)) + (v15))], 0)), T.uint32), T.int32)) * (8732))) + ((v12) + (T.cast((0 + i0), T.int32)))), T.int32))]
+            if (((0 + i0) + (v15)) <= (8731)):
+                v28[i0] = arg0[(T.cast((((v14) + ((T.reinterpret(T.cast((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg3[(((0 + i0) + (v17)) + (v15))], 0)), T.uint32), T.int32)) * (8732))) + ((v13) + (T.cast((0 + i0), T.int32)))), T.int32))]
             else:
-                v26[i0] = 0
-        for v27 in T.serial(0, 81):
-            v28 = T.cast(v27, T.int32)
-            v29 = v27 * v3
-            v30 = v11 * v0
-            # v31 = ptr(arg0, _57)
-            v32 = T.alloc_fragment((64,), T.float32)
+                v28[i0] = 0
+        for v29 in T.serial(0, 81):
+            v30 = T.cast(v29, T.int32)
+            v31 = v12 * v0
+            v32 = v29 * v2
+            # v33 = ptr(arg0, _58)
+            v34 = T.alloc_fragment((64,), T.float32)
             for i0 in T.Parallel(64):
-                v32[i0] = (T.__exp((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg0[((((0 + i0) + (v29)) + (v30)) + (v15))], 0)))) * (v24[i0] * v26[i0])
-            # v33 = ptr(arg6, _57)
+                v34[i0] = (T.__exp((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg0[((((0 + i0) + (v31)) + (v15)) + (v32))], 0)))) * (v26[i0] * v28[i0])
+            # v35 = ptr(arg6, _58)
             for i0 in T.Parallel(64):
-                if (-(0 + i0) - (v9) * 64 + 8731 >= 0):
-                    arg6[((((0 + i0) + (v29)) + (v30)) + (v15))] = (T.if_then_else(((v28) == (T.reinterpret(T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg3[(((0 + i0) + (v14)) + (v15))], 0)), T.uint32), T.int32))), (v24[i0] - v32[i0]), (-v32[i0])))
+                if (((0 + i0) + (v15)) <= (8731)):
+                    arg6[((((0 + i0) + (v31)) + (v15)) + (v32))] = (T.if_then_else(((v30) == (T.reinterpret(T.cast((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg3[(((0 + i0) + (v17)) + (v15))], 0)), T.uint32), T.int32))), (v26[i0] - v34[i0]), (-v34[i0])))
 
 _compiled_launch_hecbench_master_cross_entropy_loss_bwd_f32 = None
 def run(*args):

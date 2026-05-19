@@ -30,10 +30,10 @@ def launch_hecbench_maxpool3d(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
         v16 = 6
         v17 = 3
         v18 = 7
-        v19 = 8
-        v20 = 4
-        v21 = 16
-        v22 = 2
+        v19 = 4
+        v20 = 16
+        v21 = 2
+        v22 = 8
         v23 = 0.0
         v24 = True
         v25 = 4
@@ -43,11 +43,11 @@ def launch_hecbench_maxpool3d(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
         v29 = block_y
         v30 = block_z
         v32 = T.cast(v28, T.int32)
-        v33 = v32 * v19
+        v33 = v32 * v22
         v35 = T.cast(v29, T.int32)
-        v36 = v35 * v19
+        v36 = v35 * v22
         v38 = T.cast(v30, T.int32)
-        v39 = v38 * v20
+        v39 = v38 * v19
         v40 = T.truncdiv(arg3, v27)
         v41 = T.cast(v40, T.int32)
         v42 = T.truncdiv(arg2, v27)
@@ -61,21 +61,21 @@ def launch_hecbench_maxpool3d(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
             for i0 in T.Parallel(256):
                 v49[i0] = v47[i0]
             for v48 in T.serial(0, 2):
-                v51 = v32 * v21
-                v52 = v35 * v21
+                v51 = v32 * v20
+                v52 = v35 * v20
                 v53 = T.cast(arg3, T.int32)
                 v54 = T.cast(arg2, T.int32)
-                # v55 = ptr(arg0, _75)
+                # v55 = ptr(arg0, _74)
                 v57 = v29 * v26
                 v58 = v30 * v25
                 for i0 in T.Parallel(256):
-                    v49[i0] = (T.max(v49[i0], (T.if_then_else(((T.if_then_else((T.if_then_else((((0 + i0) & (7)) + (v32) * 8 - (v43) >= 0), (True), (((v57) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v58) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)), arg0[((((v48) + (((0 + i0) & (7)) * (2))) + (v51)) + (((((v46) + ((((0 + i0) >> (3)) & (7)) * (2))) + (v52)) + ((((0 + i0) >> (6)) + (v39)) * (v53))) * (v54)))], 0))))
+                    v49[i0] = (T.max(v49[i0], (T.if_then_else(((T.if_then_else((T.if_then_else(((v43) <= (((0 + i0) & (7)) + (v33))), (True), (((v57) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v58) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)), arg0[((((v48) + (((0 + i0) & (7)) * (2))) + (v51)) + (((((v46) + ((((0 + i0) >> (3)) & (7)) * (2))) + (v52)) + ((((0 + i0) >> (6)) + (v39)) * (v53))) * (v54)))], 0))))
             for i0 in T.Parallel(256):
                 v47[i0] = v49[i0]
         v60 = v29 * v26
         v61 = v30 * v25
         for i0 in T.Parallel(256):
-            if ((T.if_then_else((T.if_then_else((((0 + i0) & (7)) + (v32) * 8 - (v43) >= 0), (True), (((v60) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v61) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)):
+            if ((T.if_then_else((T.if_then_else(((v43) <= (((0 + i0) & (7)) + (v33))), (True), (((v60) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v61) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)):
                 arg1[((((0 + i0) & (7)) + (v33)) + ((((((0 + i0) >> (3)) & (7)) + (v36)) + ((((0 + i0) >> (6)) + (v39)) * (v41))) * (v43)))] = v47[i0]
 
 _compiled_launch_hecbench_maxpool3d = None

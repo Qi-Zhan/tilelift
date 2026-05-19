@@ -15,8 +15,8 @@ def launch_hecbench_master_convolution1d_conv1d_f32(arg0: T.Tensor((D0_0,), T.fl
     v1 = T.truncdiv(arg3, v0)
     v2 = T.cast(v1, T.int32)
     with T.Kernel(v2, threads=1024) as block_x:
-        v3 = 1024
-        v4 = -1
+        v3 = -1
+        v4 = 1024
         v5 = 0.0
         v6 = 2
         v7 = block_x
@@ -29,15 +29,16 @@ def launch_hecbench_master_convolution1d_conv1d_f32(arg0: T.Tensor((D0_0,), T.fl
         for i0 in T.Parallel(1024):
             v15[i0] = (0.0)
         for v14 in T.serial(0, v12):
-            v16 = v11 * v4
-            v17 = v8 * v3
-            # v18 = ptr(arg0, _24)
-            # v19 = ptr(arg2, v14)
+            v16 = v8 * v4
+            v17 = v11 + v9
+            v18 = v11 * v3
+            # v19 = ptr(arg0, _28)
+            # v20 = ptr(arg2, v14)
             for i0 in T.Parallel(1024):
-                v15[i0] = (v15[i0] + (T.if_then_else((((v14) + (0 + i0) + (v8) * 1024 - (v11) >= 0) and (-(v14) - (0 + i0) - (v8) * 1024 + (v11) + (v9) - 1 >= 0)), ((T.if_then_else((((v14) + (0 + i0) + (v8) * 1024 - (v11) >= 0) and (-(v14) - (0 + i0) - (v8) * 1024 + (v11) + (v9) - 1 >= 0)), arg0[((((v14) + (0 + i0)) + (v16)) + (v17))], 0)) * (T.if_then_else((((v14) + (0 + i0) + (v8) * 1024 - (v11) >= 0) and (-(v14) - (0 + i0) - (v8) * 1024 + (v11) + (v9) - 1 >= 0)), arg2[v14], 0))), (0.0))))
-        v21 = v8 * v3
-        # v22 = ptr(arg1, _11)
-        T.copy(v15, arg1[v21:v21 + 1024])
+                v15[i0] = (v15[i0] + (T.if_then_else((((v11) <= (((0 + i0) + (v16)) + (v14))) & ((((0 + i0) + (v16)) + (v14)) < (v17))), ((T.if_then_else((((v11) <= (((0 + i0) + (v16)) + (v14))) & ((((0 + i0) + (v16)) + (v14)) < (v17))), arg0[((((0 + i0) + (v18)) + (v16)) + (v14))], 0)) * (T.if_then_else((((v11) <= (((0 + i0) + (v16)) + (v14))) & ((((0 + i0) + (v16)) + (v14)) < (v17))), arg2[v14], 0))), (0.0))))
+        v22 = v8 * v4
+        # v23 = ptr(arg1, _11)
+        T.copy(v15, arg1[v22:v22 + 1024])
 
 _compiled_launch_hecbench_master_convolution1d_conv1d_f32 = None
 def run(*args):

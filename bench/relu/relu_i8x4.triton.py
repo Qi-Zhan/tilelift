@@ -15,14 +15,13 @@ def launch_hecbench_master_relu_i8x4_kernel(arg0, arg1, arg2, BLOCK: tl.constexp
     v7 = v6
     v8 = arg0
     v9 = tl.arange(0, 256)
-    v10 = tl.full((256,), v8, tl.int32)
-    v11 = tl.full((256,), v7, tl.int32)
-    mask0 = -v9 - v11 * 256 + v10 - 1 >= 0
-    v12 = v7 * v0
-    v13 = tl.full((256,), v12, tl.int32)
-    v14 = v9 + v13
-    v15 = arg1 + v14
-    v16 = tl.load(v15, mask=mask0)
+    v10 = v7 * v0
+    v11 = tl.full((256,), v10, tl.int32)
+    v12 = v9 + v11
+    v13 = tl.full((256,), v8, tl.int32)
+    v14 = v12 < v13
+    v15 = arg1 + v12
+    v16 = tl.load(v15, mask=v14)
     v17 = tl.full((256,), v5, tl.int32)
     v18 = v16 & v17
     v19 = v18.to(tl.int8)
@@ -53,8 +52,8 @@ def launch_hecbench_master_relu_i8x4_kernel(arg0, arg1, arg2, BLOCK: tl.constexp
     v44 = v36 << v20
     v45 = v43 | v44
     v46 = v45 | v34
-    v47 = arg2 + v14
-    tl.store(v47, v46, mask=mask0)
+    v47 = arg2 + v12
+    tl.store(v47, v46, mask=v14)
 
 def launch_hecbench_master_relu_i8x4(arg0, arg1, arg2):
     v0 = 256

@@ -23,11 +23,11 @@ def launch_hecbench_master_unfold_backward_i32_direct(arg0: T.Tensor((D0_0,), T.
         v8 = T.cast(v7, T.int32)
         v9 = T.cast(arg3, T.int32)
         v10 = v8 * v6
-        # v11 = ptr(arg1, _9)
-        # v12 = ptr(arg0, _9)
+        # v11 = ptr(arg1, _6)
+        # v12 = ptr(arg0, _6)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0):
-                arg0[((0 + i0) + (v10))] = ((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v10))], 0)) + (T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg1[((0 + i0) + (v10))], 0)))
+            if (((0 + i0) + (v10)) < (v9)):
+                arg0[((0 + i0) + (v10))] = ((T.if_then_else((((0 + i0) + (v10)) < (v9)), arg0[((0 + i0) + (v10))], 0)) + (T.if_then_else((((0 + i0) + (v10)) < (v9)), arg1[((0 + i0) + (v10))], 0)))
 
 _compiled_launch_hecbench_master_unfold_backward_i32_direct = None
 def run(*args):

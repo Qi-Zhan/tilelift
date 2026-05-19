@@ -20,20 +20,19 @@ def launch_hecbench_master_adam_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, B
     v12 = arg4
     v13 = arg5
     v14 = tl.arange(0, 256)
-    v15 = tl.full((256,), v12, tl.int32)
-    v16 = tl.full((256,), v11, tl.int32)
-    mask0 = -v14 - v16 * 256 + v15 - 1 >= 0
-    v17 = v11 * v0
-    v18 = tl.full((256,), v17, tl.int32)
-    v19 = v14 + v18
-    v20 = arg3 + v19
-    v21 = tl.load(v20, mask=mask0)
-    v22 = arg1 + v19
-    v23 = tl.load(v22, mask=mask0)
-    v24 = arg2 + v19
-    v25 = tl.load(v24, mask=mask0)
-    v26 = arg0 + v19
-    v27 = tl.load(v26, mask=mask0)
+    v15 = v11 * v0
+    v16 = tl.full((256,), v15, tl.int32)
+    v17 = v14 + v16
+    v18 = tl.full((256,), v12, tl.int32)
+    v19 = v17 < v18
+    v20 = arg3 + v17
+    v21 = tl.load(v20, mask=v19)
+    v22 = arg1 + v17
+    v23 = tl.load(v22, mask=v19)
+    v24 = arg2 + v17
+    v25 = tl.load(v24, mask=v19)
+    v26 = arg0 + v17
+    v27 = tl.load(v26, mask=v19)
     v29 = v23
     v30 = v25
     v31 = v27
@@ -46,14 +45,14 @@ def launch_hecbench_master_adam_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, B
         v37 = tl.full((256,), v1, tl.float32)
         v38 = v34 * v37
         v39 = v36 + v38
-        v40 = tl.where(mask0, v39, v29)
+        v40 = tl.where(v19, v39, v29)
         v41 = tl.full((256,), v8, tl.float32)
         v42 = v30 * v41
         v43 = tl.full((256,), v2, tl.float32)
         v44 = v34 * v43
         v45 = v44 * v34
         v46 = v42 + v45
-        v47 = tl.where(mask0, v46, v30)
+        v47 = tl.where(v19, v46, v30)
         v48 = v32.to(tl.float32)
         v49 = tl.exp(v48 * tl.log(v9))
         v50 = v3 - v49
@@ -73,13 +72,13 @@ def launch_hecbench_master_adam_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, B
         v64 = tl.full((256,), v5, tl.float32)
         v65 = v63 * v64
         v66 = v31 - v65
-        v67 = tl.where(mask0, v66, v31)
+        v67 = tl.where(v19, v66, v31)
         v29 = v40
         v30 = v47
         v31 = v67
-    tl.store(v22, v29, mask=mask0)
-    tl.store(v24, v30, mask=mask0)
-    tl.store(v26, v31, mask=mask0)
+    tl.store(v22, v29, mask=v19)
+    tl.store(v24, v30, mask=v19)
+    tl.store(v26, v31, mask=v19)
 
 def launch_hecbench_master_adam_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 256

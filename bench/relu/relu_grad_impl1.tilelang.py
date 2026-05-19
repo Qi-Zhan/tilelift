@@ -25,14 +25,14 @@ def launch_hecbench_master_relu_grad_impl1(arg0: T.Tensor((D0_0,), T.float16), a
         v10 = 0.0
         v11 = block_x
         v12 = T.cast(v11, T.int32)
-        v13 = T.cast(arg3, T.int32)
-        v14 = v12 * v9
-        # v15 = ptr(arg2, _6)
-        # v16 = ptr(arg1, _6)
-        # v18 = ptr(arg0, _6)
+        v13 = v12 * v9
+        # v14 = ptr(arg2, _5)
+        # v15 = ptr(arg1, _5)
+        v16 = T.cast(arg3, T.int32)
+        # v18 = ptr(arg0, _5)
         for i0 in T.Parallel(512):
-            if (((0 + i0) + (v14)) < (v13)):
-                arg2[((0 + i0) + (v14))] = (T.if_then_else(((T.if_then_else((((0 + i0) + (v14)) < (v13)), arg1[((0 + i0) + (v14))], 0)) > (0.0)), (T.if_then_else((((0 + i0) + (v14)) < (v13)), arg0[((0 + i0) + (v14))], 0)), (0.0)))
+            if (((0 + i0) + (v13)) < (v16)):
+                arg2[((0 + i0) + (v13))] = (T.if_then_else(((T.if_then_else((((0 + i0) + (v13)) < (v16)), arg1[((0 + i0) + (v13))], 0)) > (0.0)), (T.if_then_else((((0 + i0) + (v13)) < (v16)), arg0[((0 + i0) + (v13))], 0)), (0.0)))
 
 _compiled_launch_hecbench_master_relu_grad_impl1 = None
 def run(*args):

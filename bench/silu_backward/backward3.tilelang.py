@@ -21,11 +21,11 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
     v7 = T.cast(v6, T.int32)
     with T.Kernel(v7, threads=256) as block_x:
         v8 = 4
-        v9 = 256
-        v10 = 255
-        v11 = -256
-        v12 = -4
-        v13 = -1
+        v9 = 255
+        v10 = -256
+        v11 = -4
+        v12 = -1
+        v13 = 256
         v14 = 4
         v15 = 256
         v16 = 4
@@ -37,35 +37,35 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
         v22 = T.cast(arg3, T.int32)
         v23 = T.cast(T.cast(T.reinterpret(T.cast(v18, T.uint32), T.int32), T.uint32), T.uint64)
         v24 = v23 * v15
-        # v27 = ptr(arg0, _25)
-        v28 = T.alloc_fragment((256, 4), T.float32)
+        v25 = v19 * v13
+        # v28 = ptr(arg0, _27)
+        v29 = T.alloc_fragment((256, 4), T.float32)
         for i0, i1 in T.Parallel(256, 4):
-            v28[i0, i1] = ((1.0))
-        # v29 = ptr(arg1, _25)
-        v30 = T.alloc_fragment((256, 4), T.float32)
-        for i0, i1 in T.Parallel(256, 4):
-            if (((-(0 + i0) - (v19) * 256 + (v21) - 1 >= 0))):
-                v30[i0, i1] = arg1[(((((T.cast((T.cast(((v24) + (T.cast(T.cast(T.reinterpret(T.cast((T.cast((0 + i0), T.int32)), T.uint32), T.int32), T.uint32), T.uint64))), T.int32)), T.int32)) * (4)))) + (((0 + i1))))]
-            else:
-                v30[i0, i1] = 0
+            v29[i0, i1] = ((1.0))
+        # v30 = ptr(arg1, _27)
         v31 = T.alloc_fragment((256, 4), T.float32)
         for i0, i1 in T.Parallel(256, 4):
-            v31[i0, i1] = v28[i0, i1] / ((T.exp((-v30[i0, i1]))) + v28[i0, i1])
-        # v32 = ptr(arg2, _25)
+            if (((((0 + i0) + (v25)) < (v21)))):
+                v31[i0, i1] = arg1[(((((T.cast((T.cast(((v24) + (T.cast(T.cast(T.reinterpret(T.cast((T.cast((0 + i0), T.int32)), T.uint32), T.int32), T.uint32), T.uint64))), T.int32)), T.int32)) * (4)))) + (((0 + i1))))]
+            else:
+                v31[i0, i1] = 0
+        v32 = T.alloc_fragment((256, 4), T.float32)
         for i0, i1 in T.Parallel(256, 4):
-            if (((-(0 + i0) - (v19) * 256 + (v21) - 1 >= 0))):
-                arg2[(((((T.cast((T.cast(((v24) + (T.cast(T.cast(T.reinterpret(T.cast((T.cast((0 + i0), T.int32)), T.uint32), T.int32), T.uint32), T.uint64))), T.int32)), T.int32)) * (4)))) + (((0 + i1))))] = ((T.if_then_else((((-(0 + i0) - (v19) * 256 + (v21) - 1 >= 0))), arg0[(((((T.cast((T.cast(((v24) + (T.cast(T.cast(T.reinterpret(T.cast((T.cast((0 + i0), T.int32)), T.uint32), T.int32), T.uint32), T.uint64))), T.int32)), T.int32)) * (4)))) + (((0 + i1))))], 0)) * (v31[i0, i1] * ((v30[i0, i1] * (v28[i0, i1] - v31[i0, i1])) + v28[i0, i1])))
-        for v33 in T.serial(0, 1):
-            v35 = v21 * v12
-            v36 = v19 * v11
-            v39 = v33 * v9
-            v40 = v21 * v8
-            v41 = v19 * v9
+            v32[i0, i1] = v29[i0, i1] / ((T.exp((-v31[i0, i1]))) + v29[i0, i1])
+        # v33 = ptr(arg2, _27)
+        for i0, i1 in T.Parallel(256, 4):
+            if (((((0 + i0) + (v25)) < (v21)))):
+                arg2[(((((T.cast((T.cast(((v24) + (T.cast(T.cast(T.reinterpret(T.cast((T.cast((0 + i0), T.int32)), T.uint32), T.int32), T.uint32), T.uint64))), T.int32)), T.int32)) * (4)))) + (((0 + i1))))] = ((T.if_then_else((((((0 + i0) + (v25)) < (v21)))), arg0[(((((T.cast((T.cast(((v24) + (T.cast(T.cast(T.reinterpret(T.cast((T.cast((0 + i0), T.int32)), T.uint32), T.int32), T.uint32), T.uint64))), T.int32)), T.int32)) * (4)))) + (((0 + i1))))], 0)) * (v32[i0, i1] * ((v31[i0, i1] * (v29[i0, i1] - v32[i0, i1])) + v29[i0, i1])))
+        for v34 in T.serial(0, 1):
+            v36 = v21 * v11
+            v37 = v19 * v10
+            v40 = v34 * v13
+            v41 = v21 * v8
             # v42 = ptr(arg1, _68)
             v43 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                if ((v33) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)), (256)))):
-                    v43[i0] = arg1[((((v39) + (0 + i0)) + (v40)) + (v41))]
+                if ((v34) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v36)) + (v37)) + (255)), (256)))):
+                    v43[i0] = arg1[((((0 + i0) + (v40)) + (v25)) + (v41))]
                 else:
                     v43[i0] = 0
             v44 = T.alloc_fragment((256,), T.float32)
@@ -74,8 +74,8 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
             # v45 = ptr(arg0, _68)
             # v46 = ptr(arg2, _68)
             for i0 in T.Parallel(256):
-                if ((v33) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)), (256)))):
-                    arg2[((((v39) + (0 + i0)) + (v40)) + (v41))] = ((T.if_then_else(((v33) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)), (256)))), arg0[((((v39) + (0 + i0)) + (v40)) + (v41))], 0)) * (v44[i0] * ((v43[i0] * ((1.0) - v44[i0])) + (1.0))))
+                if ((v34) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v36)) + (v37)) + (255)), (256)))):
+                    arg2[((((0 + i0) + (v40)) + (v25)) + (v41))] = ((T.if_then_else(((v34) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v36)) + (v37)) + (255)), (256)))), arg0[((((0 + i0) + (v40)) + (v25)) + (v41))], 0)) * (v44[i0] * ((v43[i0] * ((1.0) - v44[i0])) + (1.0))))
 
 _compiled_launch_hecbench_master_silu_backward3 = None
 def run(*args):

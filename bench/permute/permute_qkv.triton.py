@@ -73,38 +73,35 @@ def launch_hecbench_master_permute_qkv_f32_kernel(arg0, arg1, arg2, arg3, arg4, 
     v65 = v40 // v53
     v66 = v65 * v60
     v67 = v66
-    v68 = tl.full((256,), v24, tl.int32)
-    v69 = tl.full((256,), v7, tl.int32)
-    mask0 = -v27 - v69 * 256 + v68 - 1 >= 0
-    v70 = v39 + v64
-    v71 = v70 + v67
-    v72 = v71 + v59
-    v73 = arg1 + v72
-    v74 = tl.load(v73, mask=mask0)
-    v75 = v7 * v0
-    v76 = tl.full((256,), v75, tl.int32)
-    v77 = v27 + v76
-    v78 = arg0 + v77
-    tl.store(v78, v74, mask=mask0)
+    v68 = v7 * v0
+    v69 = tl.full((256,), v68, tl.int32)
+    v70 = v27 + v69
+    v71 = tl.full((256,), v24, tl.int32)
+    v72 = v70 < v71
+    v73 = v39 + v64
+    v74 = v73 + v67
+    v75 = v74 + v59
+    v76 = arg1 + v75
+    v77 = tl.load(v76, mask=v72)
+    v78 = arg0 + v70
+    tl.store(v78, v77, mask=v72)
     v79 = tl.full((256,), v20, tl.int32)
-    v80 = v72 + v79
+    v80 = v75 + v79
     v81 = arg1 + v80
-    v82 = tl.load(v81, mask=mask0)
+    v82 = tl.load(v81, mask=v72)
     v83 = tl.full((256,), v11, tl.int32)
-    v84 = v27 + v83
-    v85 = v84 + v76
-    v86 = arg0 + v85
-    tl.store(v86, v82, mask=mask0)
-    v87 = tl.full((256,), v25, tl.int32)
-    v88 = v71 + v87
-    v89 = v88 + v52
-    v90 = arg1 + v89
-    v91 = tl.load(v90, mask=mask0)
-    v92 = tl.full((256,), v15, tl.int32)
-    v93 = v27 + v92
-    v94 = v93 + v76
-    v95 = arg0 + v94
-    tl.store(v95, v91, mask=mask0)
+    v84 = v70 + v83
+    v85 = arg0 + v84
+    tl.store(v85, v82, mask=v72)
+    v86 = tl.full((256,), v25, tl.int32)
+    v87 = v74 + v86
+    v88 = v87 + v52
+    v89 = arg1 + v88
+    v90 = tl.load(v89, mask=v72)
+    v91 = tl.full((256,), v15, tl.int32)
+    v92 = v70 + v91
+    v93 = arg0 + v92
+    tl.store(v93, v90, mask=v72)
 
 def launch_hecbench_master_permute_qkv_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 255

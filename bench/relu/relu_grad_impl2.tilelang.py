@@ -21,14 +21,14 @@ def launch_hecbench_master_relu_grad_impl2(arg0: T.Tensor((D0_0,), T.float16), a
         v6 = 0.0
         v7 = block_x
         v8 = T.cast(v7, T.int32)
-        v9 = T.cast(arg3, T.int32)
-        v10 = v8 * v5
-        # v11 = ptr(arg2, _6)
-        # v12 = ptr(arg1, _6)
-        # v14 = ptr(arg0, _6)
+        v9 = v8 * v5
+        # v10 = ptr(arg2, _5)
+        # v11 = ptr(arg1, _5)
+        v12 = T.cast(arg3, T.int32)
+        # v14 = ptr(arg0, _5)
         for i0 in T.Parallel(2048):
-            if (((0 + i0) + (v10)) < (v9)):
-                arg2[((0 + i0) + (v10))] = (T.if_then_else(((T.if_then_else((((0 + i0) + (v10)) < (v9)), arg1[((0 + i0) + (v10))], 0)) > (0.0)), (T.if_then_else((((0 + i0) + (v10)) < (v9)), arg0[((0 + i0) + (v10))], 0)), (0.0)))
+            if (((0 + i0) + (v9)) < (v12)):
+                arg2[((0 + i0) + (v9))] = (T.if_then_else(((T.if_then_else((((0 + i0) + (v9)) < (v12)), arg1[((0 + i0) + (v9))], 0)) > (0.0)), (T.if_then_else((((0 + i0) + (v9)) < (v12)), arg0[((0 + i0) + (v9))], 0)), (0.0)))
 
 _compiled_launch_hecbench_master_relu_grad_impl2 = None
 def run(*args):

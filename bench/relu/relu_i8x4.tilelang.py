@@ -26,11 +26,11 @@ def launch_hecbench_master_relu_i8x4(arg0: T.int32, arg1: T.Tensor((D1_0,), T.in
         v12 = T.cast(v11, T.int32)
         v13 = T.cast(arg0, T.int32)
         v14 = v12 * v5
-        # v15 = ptr(arg1, _9)
-        # v21 = ptr(arg2, _9)
+        # v15 = ptr(arg1, _6)
+        # v21 = ptr(arg2, _6)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v12) * 256 + (v13) - 1 >= 0):
-                arg2[((0 + i0) + (v14))] = (((((T.max((T.cast(T.reinterpret(T.cast(((((((((T.if_then_else((-(0 + i0) - (v12) * 256 + (v13) - 1 >= 0), arg1[((0 + i0) + (v14))], 0)) >> (24)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))) << (24)) | ((T.max((T.cast(T.reinterpret(T.cast(((((((((T.if_then_else((-(0 + i0) - (v12) * 256 + (v13) - 1 >= 0), arg1[((0 + i0) + (v14))], 0)) >> (16)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))) << (16))) | ((T.max((T.cast(T.reinterpret(T.cast(((((((((T.if_then_else((-(0 + i0) - (v12) * 256 + (v13) - 1 >= 0), arg1[((0 + i0) + (v14))], 0)) >> (8)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))) << (8))) | (T.max((T.cast(T.reinterpret(T.cast((((((((T.if_then_else((-(0 + i0) - (v12) * 256 + (v13) - 1 >= 0), arg1[((0 + i0) + (v14))], 0)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))))
+            if (((0 + i0) + (v14)) < (v13)):
+                arg2[((0 + i0) + (v14))] = (((((T.max((T.cast(T.reinterpret(T.cast(((((((((T.if_then_else((((0 + i0) + (v14)) < (v13)), arg1[((0 + i0) + (v14))], 0)) >> (24)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))) << (24)) | ((T.max((T.cast(T.reinterpret(T.cast(((((((((T.if_then_else((((0 + i0) + (v14)) < (v13)), arg1[((0 + i0) + (v14))], 0)) >> (16)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))) << (16))) | ((T.max((T.cast(T.reinterpret(T.cast(((((((((T.if_then_else((((0 + i0) + (v14)) < (v13)), arg1[((0 + i0) + (v14))], 0)) >> (8)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))) << (8))) | (T.max((T.cast(T.reinterpret(T.cast((((((((T.if_then_else((((0 + i0) + (v14)) < (v13)), arg1[((0 + i0) + (v14))], 0)) & (255))) & (255)))) & (255)), T.uint8), T.int8), T.int32)), (0))))
 
 _compiled_launch_hecbench_master_relu_i8x4 = None
 def run(*args):

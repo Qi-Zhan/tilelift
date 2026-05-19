@@ -24,20 +24,19 @@ def launch_hecbench_master_tensor_accessor_raw(arg0: T.Tensor((D0_0,), T.float32
         v9 = T.cast(v8, T.int32)
         v10 = T.cast(arg3, T.int32)
         v11 = T.cast(arg4, T.int32)
-        v14 = T.alloc_fragment((256,), T.float32)
+        v12 = v9 * v6
+        v15 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
-            v14[i0] = (0.0)
-        for v13 in T.serial(0, v11):
-            v15 = v9 * v6
-            # v16 = ptr(arg1, _20)
-            # v17 = ptr(arg2, v13)
+            v15[i0] = (0.0)
+        for v14 in T.serial(0, v11):
+            # v16 = ptr(arg1, _16)
+            # v17 = ptr(arg2, v14)
             for i0 in T.Parallel(256):
-                v14[i0] = (v14[i0] + ((T.if_then_else((-(0 + i0) - (v9) * 256 + (v10) - 1 >= 0), arg1[((v13) + (((0 + i0) + (v15)) * (v11)))], 0)) * (T.if_then_else((-(0 + i0) - (v9) * 256 + (v10) - 1 >= 0), arg2[v13], 0))))
-        v19 = v9 * v6
-        # v20 = ptr(arg0, _12)
+                v15[i0] = (v15[i0] + ((T.if_then_else((((0 + i0) + (v12)) < (v10)), arg1[((v14) + (((0 + i0) + (v12)) * (v11)))], 0)) * (T.if_then_else((((0 + i0) + (v12)) < (v10)), arg2[v14], 0))))
+        # v19 = ptr(arg0, _7)
         for i0 in T.Parallel(256):
-            if (-(0 + i0) - (v9) * 256 + (v10) - 1 >= 0):
-                arg0[((0 + i0) + (v19))] = v14[i0]
+            if (((0 + i0) + (v12)) < (v10)):
+                arg0[((0 + i0) + (v12))] = v15[i0]
 
 _compiled_launch_hecbench_master_tensor_accessor_raw = None
 def run(*args):

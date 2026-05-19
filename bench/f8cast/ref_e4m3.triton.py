@@ -20,14 +20,13 @@ def launch_hecbench_master_f8cast_ref_e4m3_f32_u8_kernel(arg0, arg1, arg2, BLOCK
     v12 = v11
     v13 = arg2
     v14 = tl.arange(0, 256)
-    v15 = tl.full((256,), v13, tl.int32)
-    v16 = tl.full((256,), v12, tl.int32)
-    mask0 = -v14 - v16 * 256 + v15 - 1 >= 0
-    v17 = v12 * v1
-    v18 = tl.full((256,), v17, tl.int32)
-    v19 = v14 + v18
-    v20 = arg1 + v19
-    v21 = tl.load(v20, mask=mask0)
+    v15 = v12 * v1
+    v16 = tl.full((256,), v15, tl.int32)
+    v17 = v14 + v16
+    v18 = tl.full((256,), v13, tl.int32)
+    v19 = v17 < v18
+    v20 = arg1 + v17
+    v21 = tl.load(v20, mask=v19)
     v22 = v21.to(tl.int32, bitcast=True)
     v23 = tl.full((256,), v9, tl.int32)
     v24 = v22 & v23
@@ -61,8 +60,8 @@ def launch_hecbench_master_f8cast_ref_e4m3_f32_u8_kernel(arg0, arg1, arg2, BLOCK
     v52 = v24 >> v51
     v53 = v52.to(tl.int8)
     v54 = v50 | v53
-    v55 = arg0 + v19
-    tl.store(v55, v54, mask=mask0)
+    v55 = arg0 + v17
+    tl.store(v55, v54, mask=v19)
 
 def launch_hecbench_master_f8cast_ref_e4m3_f32_u8(arg0, arg1, arg2):
     v0 = 256

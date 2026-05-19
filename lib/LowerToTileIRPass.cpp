@@ -23,8 +23,10 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <optional>
+#include <string>
 
 using namespace mlir;
 
@@ -53,6 +55,17 @@ struct LoweredAffineBound {
   SmallVector<Value, 4> Operands;
   AffineMap RuntimeMap;
   SmallVector<Value, 4> RuntimeOperands;
+};
+
+struct LinearIndexTerm {
+  Value Val;
+  int64_t Coeff = 0;
+  bool Varying = false;
+};
+
+struct LinearIndexForm {
+  SmallVector<LinearIndexTerm, 4> Terms;
+  int64_t Constant = 0;
 };
 
 static bool isTileScalarType(Type Ty) { return !isa<ShapedType>(Ty); }
@@ -1725,43 +1738,180 @@ private:
       Rhs = coerceToShape(Loc, Rhs, Shape, ErrorOp);
   }
 
-  Value emitMask(Location Loc, IntegerSet Set, ValueRange Operands,
-                 Operation &ErrorOp) {
-    SmallVector<Value, 4> Inputs;
-    SmallVector<int64_t, 4> Shape = currentThreadShape();
-    Type MaskTy = RankedTensorType::get(Shape, Builder.getI1Type());
-    Type IndexTensorTy = RankedTensorType::get(Shape, Builder.getIndexType());
-    for (Value Operand : Operands) {
-      Value Materialized = materializeOperand(Operand, ErrorOp);
-      Inputs.push_back(coerceValueToType(Loc, Materialized, IndexTensorTy,
-                                         ErrorOp));
-    }
+  LinearIndexForm normalizeLinearForm(LinearIndexForm Form) {
+    llvm::sort(Form.Terms, [](const LinearIndexTerm &Lhs,
+                              const LinearIndexTerm &Rhs) {
+      if (Lhs.Varying != Rhs.Varying)
+        return Lhs.Varying;
+      bool LhsShaped = isa<ShapedType>(Lhs.Val.getType());
+      bool RhsShaped = isa<ShapedType>(Rhs.Val.getType());
+      if (LhsShaped != RhsShaped)
+        return LhsShaped;
+      return Lhs.Val.getAsOpaquePointer() < Rhs.Val.getAsOpaquePointer();
+    });
 
-    Value Mask;
-    for (unsigned I = 0, E = Set.getNumConstraints(); I < E; ++I) {
-      Value Constraint =
-          emitAffineExpr(Loc, Set.getConstraint(I), Inputs, Set.getNumDims(),
-                         ErrorOp);
-      Value Zero = Builder.create<arith::ConstantIndexOp>(Loc, 0);
-      coerceBinaryOperands(Loc, Constraint, Zero, ErrorOp);
-
-      arith::CmpIPredicate Predicate =
-          Set.isEq(I) ? arith::CmpIPredicate::eq : arith::CmpIPredicate::sge;
-      Value ConstraintMask =
-          Builder.create<arith::CmpIOp>(Loc, Predicate, Constraint, Zero);
-      Mask = Mask ? Builder.create<arith::AndIOp>(Loc, Mask, ConstraintMask)
-                  : ConstraintMask;
+    SmallVector<LinearIndexTerm, 4> Terms;
+    for (const LinearIndexTerm &Term : Form.Terms) {
+      if (Term.Coeff == 0)
+        continue;
+      if (!Terms.empty() && Terms.back().Val == Term.Val) {
+        Terms.back().Coeff += Term.Coeff;
+        Terms.back().Varying |= Term.Varying;
+        if (Terms.back().Coeff == 0)
+          Terms.pop_back();
+        continue;
+      }
+      Terms.push_back(Term);
     }
-
-    if (!Mask) {
-      Value True = Builder.create<arith::ConstantIntOp>(Loc, 1, 1);
-      Mask = coerceValueToType(Loc, True, MaskTy, ErrorOp);
-    }
-    return Mask;
+    Form.Terms = std::move(Terms);
+    return Form;
   }
 
-  Value emitAffineExpr(Location Loc, AffineExpr Expr, ValueRange MapOperands,
+  LinearIndexForm addLinearForms(LinearIndexForm Lhs, LinearIndexForm Rhs) {
+    Lhs.Constant += Rhs.Constant;
+    llvm::append_range(Lhs.Terms, Rhs.Terms);
+    return normalizeLinearForm(std::move(Lhs));
+  }
+
+  LinearIndexForm scaleLinearForm(LinearIndexForm Form, int64_t Scale) {
+    Form.Constant *= Scale;
+    for (LinearIndexTerm &Term : Form.Terms)
+      Term.Coeff *= Scale;
+    return normalizeLinearForm(std::move(Form));
+  }
+
+  bool isConstantLinearForm(const LinearIndexForm &Form) const {
+    return Form.Terms.empty();
+  }
+
+  LinearIndexForm linearFormForValue(Value Val) {
+    auto It = LinearValueForms.find(Val);
+    if (It != LinearValueForms.end())
+      return It->second;
+    LinearIndexForm Form;
+    Form.Terms.push_back({Val, 1});
+    return Form;
+  }
+
+  LinearIndexForm linearFormForAffineOperand(Value Old, Operation &ErrorOp) {
+    Value Materialized = materializeOperand(Old, ErrorOp);
+    auto It = LinearValueForms.find(Materialized);
+    if (It != LinearValueForms.end())
+      return It->second;
+
+    LinearIndexForm Form;
+    Form.Terms.push_back({Materialized, 1, isa<ShapedType>(Materialized.getType())});
+    return Form;
+  }
+
+  std::optional<LinearIndexForm>
+  affineExprLinearForm(AffineExpr Expr, ValueRange MapOperands,
                        unsigned NumDims, Operation &ErrorOp) {
+    if (auto Constant = Expr.dyn_cast<AffineConstantExpr>()) {
+      LinearIndexForm Form;
+      Form.Constant = Constant.getValue();
+      return Form;
+    }
+
+    if (auto Dim = Expr.dyn_cast<AffineDimExpr>()) {
+      if (Dim.getPosition() >= NumDims || Dim.getPosition() >= MapOperands.size())
+        fail(ErrorOp, "tilelift lower affine dim out of range");
+      return linearFormForAffineOperand(MapOperands[Dim.getPosition()],
+                                        ErrorOp);
+    }
+
+    if (auto Symbol = Expr.dyn_cast<AffineSymbolExpr>()) {
+      unsigned OperandIndex = NumDims + Symbol.getPosition();
+      if (OperandIndex >= MapOperands.size())
+        fail(ErrorOp, "tilelift lower affine symbol out of range");
+      return linearFormForAffineOperand(MapOperands[OperandIndex], ErrorOp);
+    }
+
+    auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>();
+    if (!Binary)
+      return std::nullopt;
+
+    std::optional<LinearIndexForm> Lhs =
+        affineExprLinearForm(Binary.getLHS(), MapOperands, NumDims, ErrorOp);
+    std::optional<LinearIndexForm> Rhs =
+        affineExprLinearForm(Binary.getRHS(), MapOperands, NumDims, ErrorOp);
+    if (!Lhs || !Rhs)
+      return std::nullopt;
+
+    switch (Expr.getKind()) {
+    case AffineExprKind::Add:
+      return addLinearForms(std::move(*Lhs), std::move(*Rhs));
+    case AffineExprKind::Mul:
+      if (isConstantLinearForm(*Lhs))
+        return scaleLinearForm(std::move(*Rhs), Lhs->Constant);
+      if (isConstantLinearForm(*Rhs))
+        return scaleLinearForm(std::move(*Lhs), Rhs->Constant);
+      return std::nullopt;
+    default:
+      return std::nullopt;
+    }
+  }
+
+  std::string linearFormKey(const LinearIndexForm &Input) {
+    LinearIndexForm Form = normalizeLinearForm(Input);
+    std::string Storage;
+    llvm::raw_string_ostream OS(Storage);
+    OS << Builder.getInsertionBlock() << ":c" << Form.Constant;
+    for (const LinearIndexTerm &Term : Form.Terms)
+      OS << ":" << Term.Val.getAsOpaquePointer() << "*" << Term.Coeff << ":"
+         << (Term.Varying ? "v" : "u");
+    return Storage;
+  }
+
+  Value emitIntegerConstant(Location Loc, int64_t Value) {
+    return Builder.create<arith::ConstantIndexOp>(Loc, Value).getResult();
+  }
+
+  Value lowerLinearForm(Location Loc, LinearIndexForm Form,
+                        Operation &ErrorOp) {
+    Form = normalizeLinearForm(std::move(Form));
+    std::string Key = linearFormKey(Form);
+    auto Cached = LinearValueCache.find(Key);
+    if (Cached != LinearValueCache.end())
+      return Cached->second;
+
+    Value Result;
+    for (const LinearIndexTerm &Term : Form.Terms) {
+      Value TermValue = Term.Val;
+      if (Term.Coeff != 1) {
+        Value Coeff = emitIntegerConstant(Loc, Term.Coeff);
+        coerceBinaryOperands(Loc, TermValue, Coeff, ErrorOp);
+        TermValue =
+            Builder.create<arith::MulIOp>(Loc, TermValue, Coeff).getResult();
+      }
+
+      if (!Result) {
+        Result = TermValue;
+      } else {
+        coerceBinaryOperands(Loc, Result, TermValue, ErrorOp);
+        Result =
+            Builder.create<arith::AddIOp>(Loc, Result, TermValue).getResult();
+      }
+    }
+
+    if (Form.Constant != 0 || !Result) {
+      Value Constant = emitIntegerConstant(Loc, Form.Constant);
+      if (!Result) {
+        Result = Constant;
+      } else {
+        coerceBinaryOperands(Loc, Result, Constant, ErrorOp);
+        Result = Builder.create<arith::AddIOp>(Loc, Result, Constant).getResult();
+      }
+    }
+
+    LinearValueCache.emplace(std::move(Key), Result);
+    LinearValueForms[Result] = Form;
+    return Result;
+  }
+
+  Value emitAffineExprFallback(Location Loc, AffineExpr Expr,
+                               ValueRange MapOperands, unsigned NumDims,
+                               Operation &ErrorOp) {
     if (auto Constant = Expr.dyn_cast<AffineConstantExpr>())
       return Builder.create<arith::ConstantIndexOp>(Loc, Constant.getValue())
           .getResult();
@@ -1783,10 +1933,10 @@ private:
     if (!Binary)
       fail(ErrorOp, "tilelift lower unsupported affine expression");
 
-    Value LhsValue =
-        emitAffineExpr(Loc, Binary.getLHS(), MapOperands, NumDims, ErrorOp);
-    Value RhsValue =
-        emitAffineExpr(Loc, Binary.getRHS(), MapOperands, NumDims, ErrorOp);
+    Value LhsValue = emitAffineExprFallback(Loc, Binary.getLHS(), MapOperands,
+                                            NumDims, ErrorOp);
+    Value RhsValue = emitAffineExprFallback(Loc, Binary.getRHS(), MapOperands,
+                                            NumDims, ErrorOp);
 
     coerceBinaryOperands(Loc, LhsValue, RhsValue, ErrorOp);
 
@@ -1804,6 +1954,98 @@ private:
     default:
       fail(ErrorOp, "tilelift lower unsupported affine binary op");
     }
+  }
+
+  LinearIndexForm positiveTerms(const LinearIndexForm &Form) {
+    LinearIndexForm Result;
+    for (const LinearIndexTerm &Term : Form.Terms) {
+      if (Term.Coeff > 0)
+        Result.Terms.push_back(Term);
+    }
+    Result.Constant = Form.Constant;
+    return normalizeLinearForm(std::move(Result));
+  }
+
+  LinearIndexForm negativeTermsAsPositive(const LinearIndexForm &Form) {
+    LinearIndexForm Result;
+    for (const LinearIndexTerm &Term : Form.Terms) {
+      if (Term.Coeff < 0)
+        Result.Terms.push_back({Term.Val, -Term.Coeff, Term.Varying});
+    }
+    return normalizeLinearForm(std::move(Result));
+  }
+
+  Value emitAffineConstraintMask(Location Loc, AffineExpr Constraint, bool IsEq,
+                                 ValueRange Operands, unsigned NumDims,
+                                 Operation &ErrorOp) {
+    std::optional<LinearIndexForm> Form =
+        affineExprLinearForm(Constraint, Operands, NumDims, ErrorOp);
+    if (!Form)
+      return {};
+    *Form = normalizeLinearForm(std::move(*Form));
+
+    LinearIndexForm Lhs = negativeTermsAsPositive(*Form);
+    LinearIndexForm Rhs = positiveTerms(*Form);
+    arith::CmpIPredicate Predicate = arith::CmpIPredicate::sle;
+    if (IsEq) {
+      Predicate = arith::CmpIPredicate::eq;
+    } else if (Rhs.Constant == -1) {
+      Predicate = arith::CmpIPredicate::slt;
+      Rhs.Constant = 0;
+    }
+
+    Value LhsValue = lowerLinearForm(Loc, std::move(Lhs), ErrorOp);
+    Value RhsValue = lowerLinearForm(Loc, std::move(Rhs), ErrorOp);
+    coerceBinaryOperands(Loc, LhsValue, RhsValue, ErrorOp);
+    return Builder.create<arith::CmpIOp>(Loc, Predicate, LhsValue, RhsValue);
+  }
+
+  Value emitMask(Location Loc, IntegerSet Set, ValueRange Operands,
+                 Operation &ErrorOp) {
+    SmallVector<Value, 4> Inputs;
+    SmallVector<int64_t, 4> Shape = currentThreadShape();
+    Type MaskTy = RankedTensorType::get(Shape, Builder.getI1Type());
+    for (Value Operand : Operands) {
+      Value Materialized = materializeOperand(Operand, ErrorOp);
+      Inputs.push_back(Materialized);
+    }
+
+    Value Mask;
+    for (unsigned I = 0, E = Set.getNumConstraints(); I < E; ++I) {
+      Value ConstraintMask = emitAffineConstraintMask(
+          Loc, Set.getConstraint(I), Set.isEq(I), Inputs, Set.getNumDims(),
+          ErrorOp);
+      if (!ConstraintMask) {
+        Value Constraint =
+            emitAffineExprFallback(Loc, Set.getConstraint(I), Inputs,
+                                   Set.getNumDims(), ErrorOp);
+        Value Zero = Builder.create<arith::ConstantIndexOp>(Loc, 0);
+        coerceBinaryOperands(Loc, Constraint, Zero, ErrorOp);
+
+        arith::CmpIPredicate Predicate =
+            Set.isEq(I) ? arith::CmpIPredicate::eq : arith::CmpIPredicate::sge;
+        ConstraintMask =
+            Builder.create<arith::CmpIOp>(Loc, Predicate, Constraint, Zero);
+      }
+      Mask = Mask ? Builder.create<arith::AndIOp>(Loc, Mask, ConstraintMask)
+                  : ConstraintMask;
+    }
+
+    if (!Mask) {
+      Value True = Builder.create<arith::ConstantIntOp>(Loc, 1, 1);
+      Mask = coerceValueToType(Loc, True, MaskTy, ErrorOp);
+    }
+    Mask = coerceValueToType(Loc, Mask, MaskTy, ErrorOp);
+    return Mask;
+  }
+
+  Value emitAffineExpr(Location Loc, AffineExpr Expr, ValueRange MapOperands,
+                       unsigned NumDims, Operation &ErrorOp) {
+    std::optional<LinearIndexForm> Form =
+        affineExprLinearForm(Expr, MapOperands, NumDims, ErrorOp);
+    if (Form)
+      return lowerLinearForm(Loc, std::move(*Form), ErrorOp);
+    return emitAffineExprFallback(Loc, Expr, MapOperands, NumDims, ErrorOp);
   }
 
   SmallVector<Value, 4> emitAffineIndices(Location Loc, AffineMap Map,
@@ -1824,22 +2066,12 @@ private:
       return Builder.create<arith::ConstantIndexOp>(Loc, 0).getResult();
 
     int64_t Stride = 1;
-    Value Offset;
+    LinearIndexForm Offset;
     for (int64_t Dim = OffsetShape.size() - 1; Dim >= 0; --Dim) {
-      Value Term = FullIndices[Dim];
-      if (Stride != 1) {
-        Value StrideValue =
-            Builder.create<arith::ConstantIndexOp>(Loc, Stride).getResult();
-        coerceBinaryOperands(Loc, Term, StrideValue, ErrorOp);
-        Term = Builder.create<arith::MulIOp>(Loc, Term, StrideValue).getResult();
-      }
-
-      if (!Offset) {
-        Offset = Term;
-      } else {
-        coerceBinaryOperands(Loc, Term, Offset, ErrorOp);
-        Offset = Builder.create<arith::AddIOp>(Loc, Term, Offset).getResult();
-      }
+      LinearIndexForm Term = linearFormForValue(FullIndices[Dim]);
+      if (Stride != 1)
+        Term = scaleLinearForm(std::move(Term), Stride);
+      Offset = addLinearForms(std::move(Offset), std::move(Term));
 
       if (Dim == 0)
         continue;
@@ -1853,7 +2085,7 @@ private:
       if (!ShapedType::isDynamic(DimSizeConst))
         Stride *= DimSizeConst;
     }
-    return Offset;
+    return lowerLinearForm(Loc, std::move(Offset), ErrorOp);
   }
 
   Value emitElementOffset(Location Loc, Value MemRef, ArrayRef<Value> Indices,
@@ -2215,6 +2447,8 @@ private:
   func::FuncOp Func;
   OpBuilder Builder;
   DenseMap<Value, Value> ValueMap;
+  DenseMap<Value, LinearIndexForm> LinearValueForms;
+  std::map<std::string, Value> LinearValueCache;
   SmallVector<ThreadContext, 4> ContextStack;
   std::optional<Value> CurrentMask;
   SmallVector<Operation *, 8> EraseRoots;
