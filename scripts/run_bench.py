@@ -705,8 +705,15 @@ def run_impl(
     }
 
 
-def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat: int) -> dict[str, Any]:
-    log(f"[case] {cfg.name}")
+def run_case(
+    cfg: CaseConfig,
+    backends: list[str],
+    only_impl: str | None,
+    repeat: int,
+    log_case: bool = True,
+) -> dict[str, Any]:
+    if log_case:
+        log(f"[case] {cfg.name}")
     implementations = []
     for impl in cfg.implementations:
         if only_impl is not None and impl.name != only_impl:
@@ -854,7 +861,7 @@ def run_reports(path: Path, backends: list[str], only_impl: str | None, repeat: 
             torch = torch_module
         torch.set_grad_enabled(False)
         for case_dir in discover_cases(path):
-            reports.append(run_case(load_case(case_dir), backends, only_impl, repeat))
+            reports.append(run_case(load_case(case_dir), backends, only_impl, repeat, log_case=False))
         return reports
 
     for case_dir in discover_cases(path):
