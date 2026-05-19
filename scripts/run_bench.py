@@ -155,6 +155,8 @@ def cuda_signature(impl: ImplConfig) -> list[dict[str, Any]]:
 def torch_check(dtype: str) -> str:
     if dtype == "float32":
         return "torch::kFloat32"
+    if dtype == "float64":
+        return "torch::kFloat64"
     if dtype == "float16":
         return "torch::kHalf"
     if dtype == "bfloat16":
@@ -175,6 +177,8 @@ def torch_check(dtype: str) -> str:
 def data_ptr_expr(name: str, dtype: str) -> str:
     if dtype == "float32":
         return f"{name}.data_ptr<float>()"
+    if dtype == "float64":
+        return f"{name}.data_ptr<double>()"
     if dtype == "float16":
         return f"reinterpret_cast<half *>({name}.data_ptr<at::Half>())"
     if dtype == "bfloat16":
@@ -306,6 +310,8 @@ def build_cuda_baseline(cfg: CaseConfig, impl: ImplConfig) -> Any:
 def torch_dtype(name: str) -> torch.dtype:
     if name == "float32":
         return torch.float32
+    if name == "float64":
+        return torch.float64
     if name == "float16":
         return torch.float16
     if name == "bfloat16":
@@ -443,7 +449,7 @@ def random_tensor(
     high: int | None = None,
 ) -> torch.Tensor:
     dtype = torch_dtype(dtype_name)
-    if dtype_name in ("float32", "float16", "bfloat16"):
+    if dtype_name in ("float32", "float64", "float16", "bfloat16"):
         if low is not None or high is not None:
             min_value = 0.0 if low is None else float(low)
             max_value = 1.0 if high is None else float(high)
