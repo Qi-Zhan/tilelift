@@ -60,7 +60,7 @@ def launch_hecbench_master_rmsnorm_two_scan_f32(arg0: T.Tensor((D0_0,), T.float3
         for i0 in T.Parallel(256):
             v41[i0] = v30[i0] + (0.0)
         v42 = T.alloc_fragment((1,), T.float32)
-        T.annotate_layout({v41: TL.Fragment([256], forward_fn=lambda q: (q % 256, q // 256)), v42: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=256)})
+        T.annotate_layout({v41: TL.Fragment([256], forward_fn=lambda q: (q, 0)), v42: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=256)})
         T.reduce_sum(v41, v42, dim=0, clear=True)
         v43 = v42[0] / v19
         v44 = v43 + arg5

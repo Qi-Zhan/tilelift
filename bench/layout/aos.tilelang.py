@@ -11,9 +11,9 @@ D1_0 = T.dynamic("D1_0")
 @T.prim_func
 def launch_hecbench_master_layout_aos_i32(arg0: T.Tensor((D0_0,), T.int32), arg1: T.Tensor((D1_0,), T.int32), arg2: T.int32, arg3: T.int32, arg4: T.int32):
     v0 = 64
-    v1 = arg2 // v0
+    v1 = T.truncdiv(arg2, v0)
     v2 = T.cast(v1, T.int32)
-    with T.Kernel(v2, threads=128) as block_x:
+    with T.Kernel(v2, threads=256) as block_x:
         v3 = 4096
         v4 = 64
         v5 = 0

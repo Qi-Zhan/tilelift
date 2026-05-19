@@ -14,7 +14,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f64, dense<64> : 
     }
     return
   }
-  func.func @launch_hecbench_master_glu_f32_block(%arg0: i32, %arg1: i32, %arg2: i32, %arg3: !tt.ptr<f32>, %arg4: !tt.ptr<f32>) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_glu_f32} {
+  func.func @launch_hecbench_master_glu_f32_block(%arg0: i32, %arg1: i32, %arg2: i32, %arg3: !tt.ptr<f32>, %arg4: !tt.ptr<f32>) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_glu_f32} {
     %c256_i32 = arith.constant 256 : i32
     %c0 = arith.constant 0 : index
     %c2_i32 = arith.constant 2 : i32

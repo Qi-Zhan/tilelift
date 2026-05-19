@@ -15,9 +15,9 @@ def launch_hecbench_master_convolution3d_s1_f32(arg0: T.Tensor((D0_0,), T.float3
     v1 = arg7 - arg8
     v2 = arg6 - arg8
     v3 = v2 + v0
-    v4 = v3 // v0
+    v4 = T.truncdiv(v3, v0)
     v5 = v1 + v0
-    v6 = v5 // v0
+    v6 = T.truncdiv(v5, v0)
     v7 = v6 * v4
     v8 = T.cast(arg3, T.int32)
     v9 = T.cast(arg5, T.int32)
@@ -37,7 +37,7 @@ def launch_hecbench_master_convolution3d_s1_f32(arg0: T.Tensor((D0_0,), T.float3
         v22 = arg6 - arg8
         v23 = v22 + v13
         v24 = v22 + v12
-        v25 = v24 // v12
+        v25 = T.truncdiv(v24, v12)
         v26 = T.cast(arg6, T.int32)
         v27 = T.cast(arg7, T.int32)
         v28 = v14 * arg4

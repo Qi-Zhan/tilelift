@@ -12,7 +12,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i16, dense<16> : 
     }
     return
   }
-  func.func @launch_hecbench_master_f8cast_ref_e4m3_f32_u8_block(%arg0: !tt.ptr<i8>, %arg1: !tt.ptr<f32>, %arg2: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_f8cast_ref_e4m3_f32_u8} {
+  func.func @launch_hecbench_master_f8cast_ref_e4m3_f32_u8_block(%arg0: !tt.ptr<i8>, %arg1: !tt.ptr<f32>, %arg2: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_f8cast_ref_e4m3_f32_u8} {
     %cst = arith.constant 1.638400e+04 : f32
     %c256 = arith.constant 256 : index
     %c-1182793728_i32 = arith.constant -1182793728 : i32

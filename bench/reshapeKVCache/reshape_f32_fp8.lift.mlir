@@ -14,7 +14,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr, dense<
     }
     return
   }
-  func.func @launch_hecbench_master_reshape_kv_cache_f32_fp8_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: !tt.ptr<i8>, %arg3: !tt.ptr<i8>, %arg4: !tt.ptr<i64>, %arg5: i32, %arg6: i32, %arg7: i32, %arg8: i32, %arg9: i32, %arg10: f32, %arg11: f32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_reshape_kv_cache_f32_fp8} {
+  func.func @launch_hecbench_master_reshape_kv_cache_f32_fp8_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: !tt.ptr<i8>, %arg3: !tt.ptr<i8>, %arg4: !tt.ptr<i64>, %arg5: i32, %arg6: i32, %arg7: i32, %arg8: i32, %arg9: i32, %arg10: f32, %arg11: f32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 512>, tile.block_threads = 512 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_reshape_kv_cache_f32_fp8} {
     %cst = arith.constant 1.638400e+04 : f32
     %c4096 = arith.constant 4096 : index
     %c8 = arith.constant 8 : index

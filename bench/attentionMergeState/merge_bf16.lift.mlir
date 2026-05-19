@@ -20,7 +20,7 @@ module {
     }
     return
   }
-  func.func @launch_hecbench_master_attention_merge_bf16_block(%arg0: !tt.ptr<bf16>, %arg1: !tt.ptr<bf16>, %arg2: !tt.ptr<bf16>, %arg3: !tt.ptr<f32>, %arg4: !tt.ptr<f32>, %arg5: !tt.ptr<f32>, %arg6: i32, %arg7: i32, %arg8: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_attention_merge_bf16} {
+  func.func @launch_hecbench_master_attention_merge_bf16_block(%arg0: !tt.ptr<bf16>, %arg1: !tt.ptr<bf16>, %arg2: !tt.ptr<bf16>, %arg3: !tt.ptr<f32>, %arg4: !tt.ptr<f32>, %arg5: !tt.ptr<f32>, %arg6: i32, %arg7: i32, %arg8: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 128>, tile.block_threads = 128 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_attention_merge_bf16} {
     %cst = arith.constant 0xFF800000 : f32
     %c128_i32 = arith.constant 128 : i32
     %c8_i32 = arith.constant 8 : i32

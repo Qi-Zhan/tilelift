@@ -13,9 +13,9 @@ def launch_hecbench_master_relu_vmaxs4(arg0: T.int32, arg1: T.Tensor((D1_0,), T.
     v0 = 256
     v1 = 255
     v2 = arg0 + v1
-    v3 = v2 // v0
+    v3 = T.truncdiv(v2, v0)
     v4 = T.cast(v3, T.int32)
-    with T.Kernel(v4, threads=128) as block_x:
+    with T.Kernel(v4, threads=256) as block_x:
         v5 = 256
         v6 = 24
         v7 = 16

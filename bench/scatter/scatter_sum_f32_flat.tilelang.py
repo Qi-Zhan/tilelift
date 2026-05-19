@@ -14,9 +14,9 @@ def launch_hecbench_master_scatter_sum_f32_flat(arg0: T.Tensor((D0_0,), T.float3
     v0 = 256
     v1 = 255
     v2 = arg6 + v1
-    v3 = v2 // v0
+    v3 = T.truncdiv(v2, v0)
     v4 = T.cast(v3, T.int32)
-    with T.Kernel(v4, threads=128) as block_x:
+    with T.Kernel(v4, threads=256) as block_x:
         v5 = 256
         v6 = 256
         v7 = block_x
@@ -31,7 +31,7 @@ def launch_hecbench_master_scatter_sum_f32_flat(arg0: T.Tensor((D0_0,), T.float3
         # v16 = ptr(arg2, _31)
         for i0 in T.Parallel(256):
             if (-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0):
-                T.atomic_add(arg2[(((T.cast((((v12) + (T.cast((0 + i0), T.int32))) % (arg4)), T.int32)) + (T.cast(((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg1[((0 + i0) + (v13))], 0)) * (v11)), T.int32))) + (T.cast((((((v12) + (T.cast((0 + i0), T.int32))) // (v10)) * (arg5)) * (arg4)), T.int32)))], (T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v13))], 0)), return_prev=False)
+                T.atomic_add(arg2[(((T.cast((T.truncmod(((v12) + (T.cast((0 + i0), T.int32))), (arg4))), T.int32)) + (T.cast(((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg1[((0 + i0) + (v13))], 0)) * (v11)), T.int32))) + (T.cast((((T.truncdiv(((v12) + (T.cast((0 + i0), T.int32))), (v10))) * (arg5)) * (arg4)), T.int32)))], (T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v13))], 0)), return_prev=False)
 
 _compiled_launch_hecbench_master_scatter_sum_f32_flat = None
 def run(*args):

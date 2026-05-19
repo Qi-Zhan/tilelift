@@ -14,10 +14,10 @@ def launch_hecbench_master_vadd_vectorized_f16(arg0: T.Tensor((D0_0,), T.float16
     v0 = 2048
     v1 = 2047
     v2 = arg3 + v1
-    v3 = v2 // v0
+    v3 = T.truncdiv(v2, v0)
     v4 = T.reinterpret(T.cast(v3, T.uint32), T.int32)
     v5 = T.cast(v4, T.int32)
-    with T.Kernel(v5, threads=128) as block_x:
+    with T.Kernel(v5, threads=256) as block_x:
         v6 = 2048
         v7 = block_x
         v8 = T.cast(v7, T.int32)

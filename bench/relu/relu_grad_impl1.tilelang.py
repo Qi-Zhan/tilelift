@@ -16,11 +16,11 @@ def launch_hecbench_master_relu_grad_impl1(arg0: T.Tensor((D0_0,), T.float16), a
     v2 = 255
     v3 = 256
     v4 = arg3 + v0
-    v5 = v4 // v1
+    v5 = T.truncdiv(v4, v1)
     v6 = v5 + v2
-    v7 = v6 // v3
+    v7 = T.truncdiv(v6, v3)
     v8 = T.cast(v7, T.int32)
-    with T.Kernel(v8, threads=128) as block_x:
+    with T.Kernel(v8, threads=256) as block_x:
         v9 = 512
         v10 = 0.0
         v11 = block_x

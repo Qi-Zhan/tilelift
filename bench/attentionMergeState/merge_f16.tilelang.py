@@ -17,11 +17,11 @@ def launch_hecbench_master_attention_merge_f16(arg0: T.Tensor((D0_0,), T.float16
     v0 = 8
     v1 = 127
     v2 = 128
-    v3 = arg8 // v0
+    v3 = T.truncdiv(arg8, v0)
     v4 = arg6 * arg7
     v5 = v4 * v3
     v6 = v5 + v1
-    v7 = v6 // v2
+    v7 = T.truncdiv(v6, v2)
     v8 = T.cast(v7, T.int32)
     with T.Kernel(v8, threads=128) as block_x:
         v9 = -float("inf")
@@ -32,7 +32,7 @@ def launch_hecbench_master_attention_merge_f16(arg0: T.Tensor((D0_0,), T.float16
         v14 = 0
         v15 = block_x
         v16 = T.cast(v15, T.int32)
-        v17 = arg8 // v11
+        v17 = T.truncdiv(arg8, v11)
         v18 = arg6 * arg7
         v19 = v18 * v17
         v20 = T.cast(v19, T.int32)
@@ -41,14 +41,14 @@ def launch_hecbench_master_attention_merge_f16(arg0: T.Tensor((D0_0,), T.float16
         v25 = T.alloc_fragment((128,), T.float32)
         for i0 in T.Parallel(128):
             if (-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0):
-                v25[i0] = arg4[((T.cast((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) // (arg7)) * (arg7)), T.int32)) + (T.cast(((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) % (arg7)), T.int32)))]
+                v25[i0] = arg4[((T.cast(((T.truncdiv((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg7)), T.int32)) + (T.cast((T.truncmod((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))), T.int32)))]
             else:
                 v25[i0] = 0
         # v26 = ptr(arg5, _33)
         v27 = T.alloc_fragment((128,), T.float32)
         for i0 in T.Parallel(128):
             if (-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0):
-                v27[i0] = arg5[((T.cast((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) // (arg7)) * (arg7)), T.int32)) + (T.cast(((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) % (arg7)), T.int32)))]
+                v27[i0] = arg5[((T.cast(((T.truncdiv((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg7)), T.int32)) + (T.cast((T.truncmod((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))), T.int32)))]
             else:
                 v27[i0] = 0
         v30 = T.alloc_fragment((128,), T.float32)
@@ -73,12 +73,12 @@ def launch_hecbench_master_attention_merge_f16(arg0: T.Tensor((D0_0,), T.float16
         # v38 = ptr(arg1, _69)
         # v39 = ptr(arg2, _69)
         for i0, i1 in T.Parallel(128, 8):
-            if ((((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & (((((v21) + (T.cast((0 + i0), T.int32))) % (v17)) * (8)) < (arg8))))):
-                arg0[((((((0 + i1))) + ((((T.cast((((v21) + (T.cast((0 + i0), T.int32))) % (v17)), T.int32)) * (8))))) + (((T.cast(((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) // (arg7)) * (arg7)) * (arg8)), T.int32))))) + (((T.cast((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) % (arg7)) * (arg8)), T.int32)))))] = (T.cast((((T.cast((T.if_then_else(((((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & (((((v21) + (T.cast((0 + i0), T.int32))) % (v17)) * (8)) < (arg8))))), arg1[((((((0 + i1))) + ((((T.cast((((v21) + (T.cast((0 + i0), T.int32))) % (v17)), T.int32)) * (8))))) + (((T.cast(((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) // (arg7)) * (arg7)) * (arg8)), T.int32))))) + (((T.cast((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) % (arg7)) * (arg8)), T.int32)))))], 0)), T.float32)) * (((v33[i0] / v35[i0])))) + ((T.cast((T.if_then_else(((((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & (((((v21) + (T.cast((0 + i0), T.int32))) % (v17)) * (8)) < (arg8))))), arg2[((((((0 + i1))) + ((((T.cast((((v21) + (T.cast((0 + i0), T.int32))) % (v17)), T.int32)) * (8))))) + (((T.cast(((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) // (arg7)) * (arg7)) * (arg8)), T.int32))))) + (((T.cast((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) % (arg7)) * (arg8)), T.int32)))))], 0)), T.float32)) * (((v34[i0] / v35[i0]))))), T.float16))
+            if ((((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & (((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))) * (8)) < (arg8))))):
+                arg0[((((((0 + i1))) + ((((T.cast((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))), T.int32)) * (8))))) + (((T.cast((((T.truncdiv((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg7)) * (arg8)), T.int32))))) + (((T.cast(((T.truncmod((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg8)), T.int32)))))] = (T.cast((((T.cast((T.if_then_else(((((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & (((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))) * (8)) < (arg8))))), arg1[((((((0 + i1))) + ((((T.cast((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))), T.int32)) * (8))))) + (((T.cast((((T.truncdiv((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg7)) * (arg8)), T.int32))))) + (((T.cast(((T.truncmod((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg8)), T.int32)))))], 0)), T.float32)) * (((v33[i0] / v35[i0])))) + ((T.cast((T.if_then_else(((((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & (((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))) * (8)) < (arg8))))), arg2[((((((0 + i1))) + ((((T.cast((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))), T.int32)) * (8))))) + (((T.cast((((T.truncdiv((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg7)) * (arg8)), T.int32))))) + (((T.cast(((T.truncmod((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg8)), T.int32)))))], 0)), T.float32)) * (((v34[i0] / v35[i0]))))), T.float16))
         # v40 = ptr(arg3, _33)
         for i0 in T.Parallel(128):
-            if ((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & ((((v21) + (T.cast((0 + i0), T.int32))) % (v17)) == (0))):
-                arg3[((T.cast((((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) // (arg7)) * (arg7)), T.int32)) + (T.cast(((((v21) + (T.cast((0 + i0), T.int32))) // (v17)) % (arg7)), T.int32)))] = ((T.log(v35[i0])) + v32[i0])
+            if ((-(0 + i0) - (v16) * 128 + (v20) - 1 >= 0) & ((T.truncmod(((v21) + (T.cast((0 + i0), T.int32))), (v17))) == (0))):
+                arg3[((T.cast(((T.truncdiv((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))) * (arg7)), T.int32)) + (T.cast((T.truncmod((T.truncdiv(((v21) + (T.cast((0 + i0), T.int32))), (v17))), (arg7))), T.int32)))] = ((T.log(v35[i0])) + v32[i0])
 
 _compiled_launch_hecbench_master_attention_merge_f16 = None
 def run(*args):

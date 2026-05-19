@@ -12,7 +12,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     }
     return
   }
-  func.func @launch_hecbench_master_softmax_naive_f32_block(%arg0: i32, %arg1: i32, %arg2: !tt.ptr<f32>, %arg3: !tt.ptr<f32>) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_softmax_naive_f32} {
+  func.func @launch_hecbench_master_softmax_naive_f32_block(%arg0: i32, %arg1: i32, %arg2: !tt.ptr<f32>, %arg3: !tt.ptr<f32>) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_softmax_naive_f32} {
     %c256 = arith.constant 256 : index
     %cst = arith.constant 0.000000e+00 : f32
     %0 = tt.get_program_id x : i32

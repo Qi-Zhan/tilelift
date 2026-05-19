@@ -12,7 +12,7 @@ module {
     }
     return
   }
-  func.func @launch_hecbench_master_cross_entropy_loss_bwd_f16_block(%arg0: !tt.ptr<f16>, %arg1: !tt.ptr<f16>, %arg2: !tt.ptr<f16>, %arg3: !tt.ptr<i64>, %arg4: !tt.ptr<f16>, %arg5: !tt.ptr<i64>, %arg6: !tt.ptr<f16>) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_cross_entropy_loss_bwd_f16} {
+  func.func @launch_hecbench_master_cross_entropy_loss_bwd_f16_block(%arg0: !tt.ptr<f16>, %arg1: !tt.ptr<f16>, %arg2: !tt.ptr<f16>, %arg3: !tt.ptr<i64>, %arg4: !tt.ptr<f16>, %arg5: !tt.ptr<i64>, %arg6: !tt.ptr<f16>) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 64>, tile.block_threads = 64 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_cross_entropy_loss_bwd_f16} {
     %c707292 = arith.constant 707292 : index
     %true = arith.constant true
     %c64 = arith.constant 64 : index

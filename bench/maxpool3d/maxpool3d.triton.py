@@ -5,8 +5,8 @@ from triton.language.extra import libdevice
 
 @triton.jit
 def launch_hecbench_maxpool3d_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: tl.constexpr):
-    v0 = 3
-    v1 = 5
+    v0 = 6
+    v1 = 3
     v2 = 7
     v3 = 8
     v4 = 4
@@ -29,13 +29,13 @@ def launch_hecbench_maxpool3d_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: 
     v21 = v17 + v20
     v22 = tl.full((256,), v1, tl.int32)
     v23 = v15 >> v22
-    v24 = v13
-    v25 = v24 * v3
-    v26 = tl.full((256,), v25, tl.int32)
-    v27 = v23 + v26
-    v28 = tl.full((256,), v0, tl.int32)
-    v29 = v15 >> v28
-    v30 = v29 & v28
+    v24 = v23 & v16
+    v25 = v13
+    v26 = v25 * v3
+    v27 = tl.full((256,), v26, tl.int32)
+    v28 = v24 + v27
+    v29 = tl.full((256,), v0, tl.int32)
+    v30 = v15 >> v29
     v31 = v14
     v32 = v31 * v4
     v33 = tl.full((256,), v32, tl.int32)
@@ -44,7 +44,7 @@ def launch_hecbench_maxpool3d_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: 
     v36 = v35
     v37 = tl.full((256,), v36, tl.int32)
     v38 = v34 * v37
-    v39 = v27 + v38
+    v39 = v28 + v38
     v40 = arg2 // v11
     v41 = v40
     v42 = tl.full((256,), v41, tl.int32)
@@ -64,9 +64,9 @@ def launch_hecbench_maxpool3d_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: 
             v56 = tl.full((256,), v55, tl.int32)
             v57 = v54 + v56
             v58 = tl.full((256,), v47, tl.int32)
-            v59 = v23 * v52
+            v59 = v24 * v52
             v60 = v58 + v59
-            v61 = v24 * v5
+            v61 = v25 * v5
             v62 = tl.full((256,), v61, tl.int32)
             v63 = v60 + v62
             v64 = arg3
@@ -83,7 +83,7 @@ def launch_hecbench_maxpool3d_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: 
             v74 = tl.full((256,), v8, tl.int1)
             v75 = v13 * v10
             v76 = tl.full((256,), v75, tl.int32)
-            v77 = v23
+            v77 = v24
             v78 = v76 + v77
             v79 = tl.full((256,), v35, tl.int32)
             v80 = v78 >= v79
@@ -105,7 +105,7 @@ def launch_hecbench_maxpool3d_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: 
     v93 = tl.full((256,), v8, tl.int1)
     v94 = v13 * v10
     v95 = tl.full((256,), v94, tl.int32)
-    v96 = v23
+    v96 = v24
     v97 = v95 + v96
     v98 = tl.full((256,), v35, tl.int32)
     v99 = v97 >= v98

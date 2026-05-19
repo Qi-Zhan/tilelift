@@ -9,7 +9,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i64, dense<64> : 
     }
     return
   }
-  func.func @launch_hecbench_master_gelu_base_half_type_repaired_block(%arg0: !tt.ptr<f16>, %arg1: !tt.ptr<f16>, %arg2: i32, %arg3: i32, %arg4: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_gelu_base_half_type_repaired} {
+  func.func @launch_hecbench_master_gelu_base_half_type_repaired_block(%arg0: !tt.ptr<f16>, %arg1: !tt.ptr<f16>, %arg2: i32, %arg3: i32, %arg4: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 512>, tile.block_threads = 512 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_gelu_base_half_type_repaired} {
     %c5184 = arith.constant 5184 : index
     %c512 = arith.constant 512 : index
     %c5695 = arith.constant 5695 : index

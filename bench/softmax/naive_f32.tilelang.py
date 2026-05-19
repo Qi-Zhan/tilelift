@@ -13,9 +13,9 @@ def launch_hecbench_master_softmax_naive_f32(arg0: T.int32, arg1: T.int32, arg2:
     v0 = 256
     v1 = 255
     v2 = arg0 + v1
-    v3 = v2 // v0
+    v3 = T.truncdiv(v2, v0)
     v4 = T.cast(v3, T.int32)
-    with T.Kernel(v4, threads=128) as block_x:
+    with T.Kernel(v4, threads=256) as block_x:
         v5 = 256
         v6 = 0.0
         v7 = block_x

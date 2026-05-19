@@ -13,9 +13,9 @@ D2_0 = T.dynamic("D2_0")
 def launch_hecbench_master_convolution_separable_cols_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.Tensor((D2_0,), T.float32), arg3: T.int32, arg4: T.int32, arg5: T.int32):
     v0 = 16
     v1 = 8
-    v2 = arg3 // v0
-    v3 = arg4 // v1
-    v4 = v3 // v1
+    v2 = T.truncdiv(arg3, v0)
+    v3 = T.truncdiv(arg4, v1)
+    v4 = T.truncdiv(v3, v1)
     v5 = T.cast(v2, T.int32)
     v6 = T.cast(v4, T.int32)
     with T.Kernel(v5, v6, threads=128) as (block_x, block_y):
@@ -71,7 +71,6 @@ def launch_hecbench_master_convolution_separable_cols_f32(arg0: T.Tensor((D0_0,)
             for v59 in T.serial(-8, 9):
                 v61 = v16 - v59
                 # v62 = ptr(arg2, v61)
-                v63 = T.alloc_fragment((), T.float32)
                 v63 = arg2[v61]
                 v64 = v53 * v16
                 # v65 = ptr(v20, _72)

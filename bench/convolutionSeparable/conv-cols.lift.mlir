@@ -15,7 +15,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<!llvm.ptr, dense<
     }
     return
   }
-  func.func @launch_hecbench_master_convolution_separable_cols_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: !tt.ptr<f32>, %arg3: i32, %arg4: i32, %arg5: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_convolution_separable_cols_f32} {
+  func.func @launch_hecbench_master_convolution_separable_cols_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: !tt.ptr<f32>, %arg3: i32, %arg4: i32, %arg5: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 16, 8>, tile.block_threads = 128 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_convolution_separable_cols_f32} {
     %c4 = arith.constant 4 : index
     %c15 = arith.constant 15 : index
     %c7 = arith.constant 7 : index

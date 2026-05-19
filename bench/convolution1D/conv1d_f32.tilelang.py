@@ -12,9 +12,9 @@ D2_0 = T.dynamic("D2_0")
 @T.prim_func
 def launch_hecbench_master_convolution1d_conv1d_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.Tensor((D2_0,), T.float32), arg3: T.int32, arg4: T.int32, arg5: T.int32):
     v0 = 1024
-    v1 = arg3 // v0
+    v1 = T.truncdiv(arg3, v0)
     v2 = T.cast(v1, T.int32)
-    with T.Kernel(v2, threads=128) as block_x:
+    with T.Kernel(v2, threads=1024) as block_x:
         v3 = 1024
         v4 = -1
         v5 = 0.0
@@ -22,7 +22,7 @@ def launch_hecbench_master_convolution1d_conv1d_f32(arg0: T.Tensor((D0_0,), T.fl
         v7 = block_x
         v8 = T.cast(v7, T.int32)
         v9 = T.cast(arg3, T.int32)
-        v10 = arg4 // v6
+        v10 = T.truncdiv(arg4, v6)
         v11 = T.cast(v10, T.int32)
         v12 = T.cast(arg4, T.int32)
         v15 = T.alloc_fragment((1024,), T.float32)

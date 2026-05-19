@@ -15,7 +15,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i8, dense<8> : ve
     }
     return
   }
-  func.func @launch_hecbench_master_silu_forward2_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i64) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_silu_forward2} {
+  func.func @launch_hecbench_master_silu_forward2_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i64) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_silu_forward2} {
     %c4 = arith.constant 4 : index
     %c256 = arith.constant 256 : index
     %c255 = arith.constant 255 : index

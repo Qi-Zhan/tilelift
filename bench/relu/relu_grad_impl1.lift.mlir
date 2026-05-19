@@ -17,7 +17,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     }
     return
   }
-  func.func @launch_hecbench_master_relu_grad_impl1_block(%arg0: !tt.ptr<f16>, %arg1: !tt.ptr<f16>, %arg2: !tt.ptr<f16>, %arg3: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_relu_grad_impl1} {
+  func.func @launch_hecbench_master_relu_grad_impl1_block(%arg0: !tt.ptr<f16>, %arg1: !tt.ptr<f16>, %arg2: !tt.ptr<f16>, %arg3: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_relu_grad_impl1} {
     %c512 = arith.constant 512 : index
     %cst = arith.constant 0.000000e+00 : f16
     %0 = tt.get_program_id x : i32

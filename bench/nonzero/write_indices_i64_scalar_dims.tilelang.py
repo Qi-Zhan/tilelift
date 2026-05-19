@@ -12,10 +12,10 @@ def launch_hecbench_master_nonzero_write_indices_i64_scalar_dims(arg0: T.Tensor(
     v0 = 255
     v1 = 256
     v2 = arg1 + v0
-    v3 = v2 // v1
+    v3 = T.truncdiv(v2, v1)
     v4 = T.reinterpret(T.cast(v3, T.uint32), T.int32)
     v5 = T.cast(v4, T.int32)
-    with T.Kernel(v5, threads=128) as block_x:
+    with T.Kernel(v5, threads=256) as block_x:
         v6 = 256
         v7 = block_x
         v8 = T.cast(v7, T.int32)
@@ -25,10 +25,10 @@ def launch_hecbench_master_nonzero_write_indices_i64_scalar_dims(arg0: T.Tensor(
         # v12 = ptr(arg0, _15)
         for i0 in T.Parallel(256):
             if (-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0):
-                arg0[(((0 + i0) + (v9)) + (v10))] = ((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v10))], 0)) % (arg3))
+                arg0[(((0 + i0) + (v9)) + (v10))] = (T.truncmod((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v10))], 0)), (arg3)))
         for i0 in T.Parallel(256):
             if (-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0):
-                arg0[((0 + i0) + (v10))] = (((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v10))], 0)) // (arg3)) % (arg2))
+                arg0[((0 + i0) + (v10))] = (T.truncmod((T.truncdiv((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[((0 + i0) + (v10))], 0)), (arg3))), (arg2)))
 
 _compiled_launch_hecbench_master_nonzero_write_indices_i64_scalar_dims = None
 def run(*args):

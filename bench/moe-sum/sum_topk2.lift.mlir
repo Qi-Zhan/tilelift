@@ -8,7 +8,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i1, dense<8> : ve
     }
     return
   }
-  func.func @launch_hecbench_master_moe_sum_topk2_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_moe_sum_topk2_f32} {
+  func.func @launch_hecbench_master_moe_sum_topk2_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 1024>, tile.block_threads = 1024 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_moe_sum_topk2_f32} {
     %c12288 = arith.constant 12288 : index
     %c12288_i32 = arith.constant 12288 : i32
     %c1024 = arith.constant 1024 : index

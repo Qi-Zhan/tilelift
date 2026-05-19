@@ -14,9 +14,9 @@ def launch_hecbench_master_convolution_separable_rows_f32(arg0: T.Tensor((D0_0,)
     v0 = 16
     v1 = 4
     v2 = 8
-    v3 = arg3 // v2
-    v4 = v3 // v0
-    v5 = arg4 // v1
+    v3 = T.truncdiv(arg3, v2)
+    v4 = T.truncdiv(v3, v0)
+    v5 = T.truncdiv(arg4, v1)
     v6 = T.cast(v4, T.int32)
     v7 = T.cast(v5, T.int32)
     with T.Kernel(v6, v7, threads=128) as (block_x, block_y):
@@ -65,7 +65,6 @@ def launch_hecbench_master_convolution_separable_rows_f32(arg0: T.Tensor((D0_0,)
             for v52 in T.serial(-8, 9):
                 v54 = v9 - v52
                 # v55 = ptr(arg2, v54)
-                v56 = T.alloc_fragment((), T.float32)
                 v56 = arg2[v54]
                 # v57 = ptr(v19, _57)
                 for i0 in T.Parallel(64):

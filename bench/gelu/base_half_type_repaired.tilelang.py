@@ -12,7 +12,7 @@ D1_0 = T.dynamic("D1_0")
 def launch_hecbench_master_gelu_base_half_type_repaired(arg0: T.Tensor((D0_0,), T.float16), arg1: T.Tensor((D1_0,), T.float16), arg2: T.int32, arg3: T.int32, arg4: T.int32):
     v0 = T.cast(arg3, T.int32)
     v1 = T.cast(arg2, T.int32)
-    with T.Kernel(v0, v1, threads=128) as (block_x, block_y):
+    with T.Kernel(v0, v1, threads=512) as (block_x, block_y):
         v2 = 5184
         v3 = 512
         v4 = 5695
@@ -35,9 +35,9 @@ def launch_hecbench_master_gelu_base_half_type_repaired(arg0: T.Tensor((D0_0,), 
             # v24 = ptr(arg1, _16)
             v25 = T.alloc_fragment((512,), T.float32)
             for i0 in T.Parallel(512):
-                v25[i0] = T.cast(((T.if_then_else(((v15) < ((((0 + i0) * (-1)) + (5695)) // (512))), arg0[((((0 + i0) + (v19)) + (v20)) + (v22))], 0)) + (T.if_then_else(((v15) < ((((0 + i0) * (-1)) + (5695)) // (512))), arg1[((0 + i0) + (v19))], 0))), T.float32)
+                v25[i0] = T.cast(((T.if_then_else(((v15) < (T.truncdiv((((0 + i0) * (-1)) + (5695)), (512)))), arg0[((((0 + i0) + (v19)) + (v20)) + (v22))], 0)) + (T.if_then_else(((v15) < (T.truncdiv((((0 + i0) * (-1)) + (5695)), (512)))), arg1[((0 + i0) + (v19))], 0))), T.float32)
             for i0 in T.Parallel(512):
-                if ((v15) < ((((0 + i0) * (-1)) + (5695)) // (512))):
+                if ((v15) < (T.truncdiv((((0 + i0) * (-1)) + (5695)), (512)))):
                     arg0[((((0 + i0) + (v19)) + (v20)) + (v22))] = (T.cast(((v25[i0] * (0.5)) * ((T.tanh(((v25[i0] + (((v25[i0] * (0.0447149985)) * v25[i0]) * v25[i0])) * (0.797884583)))) + (1.0))), T.float16))
 
 _compiled_launch_hecbench_master_gelu_base_half_type_repaired = None

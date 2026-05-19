@@ -14,9 +14,9 @@ def launch_hecbench_master_attention_kernel3_f32(arg0: T.Tensor((D0_0,), T.float
     v0 = 255
     v1 = 256
     v2 = arg4 + v0
-    v3 = v2 // v1
+    v3 = T.truncdiv(v2, v1)
     v4 = T.cast(v3, T.int32)
-    with T.Kernel(v4, threads=128) as block_x:
+    with T.Kernel(v4, threads=256) as block_x:
         v5 = 256
         v6 = 0.0
         v7 = block_x

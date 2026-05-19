@@ -14,12 +14,12 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
     v0 = 255
     v1 = 256
     v2 = 4
-    v3 = arg3 // v2
+    v3 = T.truncdiv(arg3, v2)
     v4 = v3 + v0
-    v5 = v4 // v1
+    v5 = T.truncdiv(v4, v1)
     v6 = T.reinterpret(T.cast(v5, T.uint32), T.int32)
     v7 = T.cast(v6, T.int32)
-    with T.Kernel(v7, threads=128) as block_x:
+    with T.Kernel(v7, threads=256) as block_x:
         v8 = 4
         v9 = 256
         v10 = 255
@@ -32,7 +32,7 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
         v17 = 1.0
         v18 = block_x
         v19 = T.cast(v18, T.int32)
-        v20 = arg3 // v14
+        v20 = T.truncdiv(arg3, v14)
         v21 = T.cast(v20, T.int32)
         v22 = T.cast(arg3, T.int32)
         v23 = T.cast(T.cast(T.reinterpret(T.cast(v18, T.uint32), T.int32), T.uint32), T.uint64)
@@ -64,7 +64,7 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
             # v42 = ptr(arg1, _68)
             v43 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                if ((v33) < (((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)) // (256))):
+                if ((v33) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)), (256)))):
                     v43[i0] = arg1[((((v39) + (0 + i0)) + (v40)) + (v41))]
                 else:
                     v43[i0] = 0
@@ -74,8 +74,8 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
             # v45 = ptr(arg0, _68)
             # v46 = ptr(arg2, _68)
             for i0 in T.Parallel(256):
-                if ((v33) < (((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)) // (256))):
-                    arg2[((((v39) + (0 + i0)) + (v40)) + (v41))] = ((T.if_then_else(((v33) < (((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)) // (256))), arg0[((((v39) + (0 + i0)) + (v40)) + (v41))], 0)) * (v44[i0] * ((v43[i0] * ((1.0) - v44[i0])) + (1.0))))
+                if ((v33) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)), (256)))):
+                    arg2[((((v39) + (0 + i0)) + (v40)) + (v41))] = ((T.if_then_else(((v33) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v35)) + (v36)) + (255)), (256)))), arg0[((((v39) + (0 + i0)) + (v40)) + (v41))], 0)) * (v44[i0] * ((v43[i0] * ((1.0) - v44[i0])) + (1.0))))
 
 _compiled_launch_hecbench_master_silu_backward3 = None
 def run(*args):

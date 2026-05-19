@@ -7,7 +7,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     }
     return
   }
-  func.func @launch_hecbench_master_qkv_add_bias_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32, %arg4: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_qkv_add_bias_f32} {
+  func.func @launch_hecbench_master_qkv_add_bias_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32, %arg4: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_qkv_add_bias_f32} {
     %c256 = arith.constant 256 : index
     %c0 = arith.constant 0 : index
     %c256_i32 = arith.constant 256 : i32

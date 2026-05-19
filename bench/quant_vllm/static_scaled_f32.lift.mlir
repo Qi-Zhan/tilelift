@@ -8,7 +8,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     }
     return
   }
-  func.func @launch_hecbench_master_quant_vllm_static_scaled_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<i8>, %arg2: i32, %arg3: i32, %arg4: f32) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_quant_vllm_static_scaled_f32} {
+  func.func @launch_hecbench_master_quant_vllm_static_scaled_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<i8>, %arg2: i32, %arg3: i32, %arg4: f32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 1024>, tile.block_threads = 1024 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_quant_vllm_static_scaled_f32} {
     %c5137 = arith.constant 5137 : index
     %c1024 = arith.constant 1024 : index
     %c6160 = arith.constant 6160 : index

@@ -15,7 +15,7 @@ D6_0 = T.dynamic("D6_0")
 
 @T.prim_func
 def launch_hecbench_master_cross_entropy_loss_bwd_f16(arg0: T.Tensor((D0_0,), T.float16), arg1: T.Tensor((D1_0,), T.float16), arg2: T.Tensor((D2_0,), T.float16), arg3: T.Tensor((D3_0,), T.int64), arg4: T.Tensor((D4_0,), T.float16), arg5: T.Tensor((D5_0,), T.int64), arg6: T.Tensor((D6_0,), T.float16)):
-    with T.Kernel(137, 128, threads=128) as (block_x, block_y):
+    with T.Kernel(137, 128, threads=64) as (block_x, block_y):
         v0 = 707292
         v1 = True
         v2 = 64
@@ -41,18 +41,24 @@ def launch_hecbench_master_cross_entropy_loss_bwd_f16(arg0: T.Tensor((D0_0,), T.
         for i0 in T.Parallel(64):
             v24[i0] = (T.if_then_else(((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0)), (-((T.if_then_else(((-(0 + i0) - (v9) * 64 + 8731 >= 0) & ((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0))), arg1[(((0 + i0) + (v14)) + (v15))], 0)) + (T.if_then_else(((-(0 + i0) - (v9) * 64 + 8731 >= 0) & ((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0))), arg2[(((0 + i0) + (v14)) + (v15))], 0)))), (-(T.if_then_else(((-(0 + i0) - (v9) * 64 + 8731 >= 0) & (((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg5[(((0 + i0) + (v14)) + (v15))], 0)) != (0)) != (True))), arg1[(((0 + i0) + (v14)) + (v15))], 0))))) * (T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg4[(((0 + i0) + (v14)) + (v15))], 0))
         # v25 = ptr(arg0, _46)
-        for v26 in T.serial(0, 81):
-            v27 = T.cast(v26, T.int32)
-            v28 = v26 * v3
-            v29 = v11 * v0
-            # v30 = ptr(arg0, _59)
-            v31 = T.alloc_fragment((64,), T.float32)
+        v26 = T.alloc_fragment((64,), T.float16)
+        for i0 in T.serial(0, 64):
+            if (-(0 + i0) - (v9) * 64 + 8731 >= 0):
+                v26[i0] = arg0[(T.cast((((v13) + ((T.reinterpret(T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg3[(((0 + i0) + (v14)) + (v15))], 0)), T.uint32), T.int32)) * (8732))) + ((v12) + (T.cast((0 + i0), T.int32)))), T.int32))]
+            else:
+                v26[i0] = 0
+        for v27 in T.serial(0, 81):
+            v28 = T.cast(v27, T.int32)
+            v29 = v27 * v3
+            v30 = v11 * v0
+            # v31 = ptr(arg0, _59)
+            v32 = T.alloc_fragment((64,), T.float32)
             for i0 in T.Parallel(64):
-                v31[i0] = (T.cast((T.cast((T.__exp((T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg0[((((0 + i0) + (v28)) + (v29)) + (v15))], 0)), T.float32)))), T.float16)), T.float32)) * (T.cast((v24[i0] * (T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg0[(T.cast((((v13) + ((T.reinterpret(T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg3[(((0 + i0) + (v14)) + (v15))], 0)), T.uint32), T.int32)) * (8732))) + ((v12) + (T.cast((0 + i0), T.int32)))), T.int32))], 0))), T.float32))
-            # v32 = ptr(arg6, _59)
+                v32[i0] = (T.cast((T.cast((T.__exp((T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg0[((((0 + i0) + (v29)) + (v30)) + (v15))], 0)), T.float32)))), T.float16)), T.float32)) * (T.cast((v24[i0] * v26[i0]), T.float32))
+            # v33 = ptr(arg6, _59)
             for i0 in T.Parallel(64):
                 if (-(0 + i0) - (v9) * 64 + 8731 >= 0):
-                    arg6[((((0 + i0) + (v28)) + (v29)) + (v15))] = (T.cast((T.if_then_else(((v27) == (T.reinterpret(T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg3[(((0 + i0) + (v14)) + (v15))], 0)), T.uint32), T.int32))), ((T.cast(v24[i0], T.float32)) - v31[i0]), (-v31[i0]))), T.float16))
+                    arg6[((((0 + i0) + (v29)) + (v30)) + (v15))] = (T.cast((T.if_then_else(((v28) == (T.reinterpret(T.cast((T.if_then_else((-(0 + i0) - (v9) * 64 + 8731 >= 0), arg3[(((0 + i0) + (v14)) + (v15))], 0)), T.uint32), T.int32))), ((T.cast(v24[i0], T.float32)) - v32[i0]), (-v32[i0]))), T.float16))
 
 _compiled_launch_hecbench_master_cross_entropy_loss_bwd_f16 = None
 def run(*args):

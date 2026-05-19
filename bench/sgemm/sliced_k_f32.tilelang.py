@@ -14,9 +14,9 @@ def launch_sgemm_sliced_k_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
     v0 = 32
     v1 = 31
     v2 = arg4 + v1
-    v3 = v2 // v0
+    v3 = T.truncdiv(v2, v0)
     v4 = arg3 + v1
-    v5 = v4 // v0
+    v5 = T.truncdiv(v4, v0)
     v6 = T.cast(v3, T.int32)
     v7 = T.cast(v5, T.int32)
     with T.Kernel(v6, v7, threads=128) as (block_x, block_y):
@@ -31,7 +31,7 @@ def launch_sgemm_sliced_k_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
         v16 = T.cast(v15, T.int32)
         v17 = T.cast(arg4, T.int32)
         v18 = arg5 + v11
-        v19 = v18 // v12
+        v19 = T.truncdiv(v18, v12)
         v20 = T.cast(v19, T.int32)
         v24 = T.alloc_fragment((32, 32), T.float32)
         for i0, i1 in T.Parallel(32, 32):
@@ -56,7 +56,7 @@ def launch_sgemm_sliced_k_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
         v33 = v16 * v10
         # v34 = ptr(arg2, _29)
         for i0, i1 in T.Parallel(32, 32):
-            arg2[((((((0 + i0))) + (v31)) + (((((0 + i0))) // (32)) * (-32))) + ((((((0 + i1))) + (v33)) + ((((0 + i0))) // (32))) * (v17)))] = v24[i0, i1]
+            arg2[((((((0 + i0))) + (v31)) + ((T.truncdiv((((0 + i0))), (32))) * (-32))) + ((((((0 + i1))) + (v33)) + (T.truncdiv((((0 + i0))), (32)))) * (v17)))] = v24[i0, i1]
 
 _compiled_launch_sgemm_sliced_k_f32 = None
 def run(*args):

@@ -11,7 +11,7 @@ D1_0 = T.dynamic("D1_0")
 @T.prim_func
 def launch_hecbench_master_moe_sum_topk2_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.int32, arg3: T.int32):
     v0 = T.cast(arg3, T.int32)
-    with T.Kernel(v0, threads=128) as block_x:
+    with T.Kernel(v0, threads=1024) as block_x:
         v1 = 12288
         v2 = 12288
         v3 = 1024

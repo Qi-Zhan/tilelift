@@ -12,7 +12,7 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i1, dense<8> : ve
     }
     return
   }
-  func.func @launch_hecbench_master_nonzero_write_indices_i64_scalar_dims_block(%arg0: !tt.ptr<i64>, %arg1: i64, %arg2: i64, %arg3: i64) attributes {llvm.linkage = #llvm.linkage<external>, tile.extracted_block, tile.source_func = @launch_hecbench_master_nonzero_write_indices_i64_scalar_dims} {
+  func.func @launch_hecbench_master_nonzero_write_indices_i64_scalar_dims_block(%arg0: !tt.ptr<i64>, %arg1: i64, %arg2: i64, %arg3: i64) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 256>, tile.block_threads = 256 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_nonzero_write_indices_i64_scalar_dims} {
     %c256 = arith.constant 256 : index
     %0 = tt.get_program_id x : i32
     %1 = arith.index_cast %0 : i32 to index

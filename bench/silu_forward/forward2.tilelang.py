@@ -13,12 +13,12 @@ def launch_hecbench_master_silu_forward2(arg0: T.Tensor((D0_0,), T.float32), arg
     v0 = 255
     v1 = 256
     v2 = 4
-    v3 = arg2 // v2
+    v3 = T.truncdiv(arg2, v2)
     v4 = v3 + v0
-    v5 = v4 // v1
+    v5 = T.truncdiv(v4, v1)
     v6 = T.reinterpret(T.cast(v5, T.uint32), T.int32)
     v7 = T.cast(v6, T.int32)
-    with T.Kernel(v7, threads=128) as block_x:
+    with T.Kernel(v7, threads=256) as block_x:
         v8 = 4
         v9 = 256
         v10 = 255
@@ -31,7 +31,7 @@ def launch_hecbench_master_silu_forward2(arg0: T.Tensor((D0_0,), T.float32), arg
         v17 = 1.0
         v18 = block_x
         v19 = T.cast(v18, T.int32)
-        v20 = arg2 // v14
+        v20 = T.truncdiv(arg2, v14)
         v21 = T.cast(v20, T.int32)
         v22 = T.cast(arg2, T.int32)
         v23 = T.cast(T.cast(T.reinterpret(T.cast(v18, T.uint32), T.int32), T.uint32), T.uint64)
@@ -56,13 +56,13 @@ def launch_hecbench_master_silu_forward2(arg0: T.Tensor((D0_0,), T.float32), arg
             # v39 = ptr(arg0, _61)
             v40 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                if ((v30) < (((((((0 + i0) * (-1)) + (v22)) + (v32)) + (v33)) + (255)) // (256))):
+                if ((v30) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v32)) + (v33)) + (255)), (256)))):
                     v40[i0] = arg0[((((v36) + (0 + i0)) + (v37)) + (v38))]
                 else:
                     v40[i0] = 0
             # v41 = ptr(arg1, _61)
             for i0 in T.Parallel(256):
-                if ((v30) < (((((((0 + i0) * (-1)) + (v22)) + (v32)) + (v33)) + (255)) // (256))):
+                if ((v30) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v32)) + (v33)) + (255)), (256)))):
                     arg1[((((v36) + (0 + i0)) + (v37)) + (v38))] = (v40[i0] / ((T.exp((-v40[i0]))) + (1.0)))
 
 _compiled_launch_hecbench_master_silu_forward2 = None

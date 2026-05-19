@@ -13,10 +13,10 @@ def launch_hecbench_master_silu_forward(arg0: T.Tensor((D0_0,), T.float32), arg1
     v0 = 256
     v1 = 255
     v2 = arg2 + v1
-    v3 = v2 // v0
+    v3 = T.truncdiv(v2, v0)
     v4 = T.reinterpret(T.cast(v3, T.uint32), T.int32)
     v5 = T.cast(v4, T.int32)
-    with T.Kernel(v5, threads=128) as block_x:
+    with T.Kernel(v5, threads=256) as block_x:
         v6 = 256
         v7 = 1.0
         v8 = block_x
