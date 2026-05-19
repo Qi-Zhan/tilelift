@@ -89,13 +89,6 @@ constantParallelBounds(affine::AffineParallelOp Parallel) {
   return Bounds;
 }
 
-static std::string integerSetText(IntegerSet Set) {
-  std::string Text;
-  llvm::raw_string_ostream OS(Text);
-  Set.print(OS);
-  return Text;
-}
-
 class TileLowerer {
 public:
   explicit TileLowerer(func::FuncOp Func) : Func(Func), Builder(Func) {}
@@ -1743,10 +1736,28 @@ private:
       Inputs.push_back(coerceValueToType(Loc, Materialized, IndexTensorTy,
                                          ErrorOp));
     }
-    return Builder
-        .create<tile::MaskOp>(Loc, MaskTy, Builder.getStringAttr(integerSetText(Set)),
-                              Inputs)
-        .getResult();
+
+    Value Mask;
+    for (unsigned I = 0, E = Set.getNumConstraints(); I < E; ++I) {
+      Value Constraint =
+          emitAffineExpr(Loc, Set.getConstraint(I), Inputs, Set.getNumDims(),
+                         ErrorOp);
+      Value Zero = Builder.create<arith::ConstantIndexOp>(Loc, 0);
+      coerceBinaryOperands(Loc, Constraint, Zero, ErrorOp);
+
+      arith::CmpIPredicate Predicate =
+          Set.isEq(I) ? arith::CmpIPredicate::eq : arith::CmpIPredicate::sge;
+      Value ConstraintMask =
+          Builder.create<arith::CmpIOp>(Loc, Predicate, Constraint, Zero);
+      Mask = Mask ? Builder.create<arith::AndIOp>(Loc, Mask, ConstraintMask)
+                  : ConstraintMask;
+    }
+
+    if (!Mask) {
+      Value True = Builder.create<arith::ConstantIntOp>(Loc, 1, 1);
+      Mask = coerceValueToType(Loc, True, MaskTy, ErrorOp);
+    }
+    return Mask;
   }
 
   Value emitAffineExpr(Location Loc, AffineExpr Expr, ValueRange MapOperands,

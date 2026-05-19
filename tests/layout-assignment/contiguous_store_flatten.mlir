@@ -6,8 +6,6 @@
 // CHECK: tt.load {{.*}} mask {{.*}} : tensor<32xi1> : tensor<32x!tt.ptr<f16>> -> tensor<32xf16>
 // CHECK: arith.addf {{.*}} : tensor<32xf16>
 // CHECK: tt.store {{.*}} mask {{.*}} : tensor<32xi1> : tensor<32x!tt.ptr<f16>>, tensor<32xf16>
-#set = affine_set<(d0, d1)[s0] : (-d0 - d1 * 4 + s0 - 1 >= 0)>
-
 func.func @contiguous_store_flatten(%a: !tt.ptr<f16>, %b: !tt.ptr<f16>, %c: !tt.ptr<f16>) {
   %rows = tt.make_range 0 to 8 : tensor<8xindex>
   %lanes = tt.make_range 0 to 4 : tensor<4xindex>
@@ -21,7 +19,7 @@ func.func @contiguous_store_flatten(%a: !tt.ptr<f16>, %b: !tt.ptr<f16>, %c: !tt.
   %off = arith.addi %row_base, %lanes_b : tensor<8x4xindex>
   %limit = arith.constant 32 : index
   %limits = tt.splat %limit : index -> tensor<8x4xindex>
-  %mask = tt.mask "(d0, d1)[s0] : (-d0 - d1 * 4 + s0 - 1 >= 0)"(%lanes_b, %rows_b, %limits) : (tensor<8x4xindex>, tensor<8x4xindex>, tensor<8x4xindex>) -> tensor<8x4xi1>
+  %mask = arith.cmpi slt, %off, %limits : tensor<8x4xindex>
   %ap = tt.addptr %a, %off : !tt.ptr<f16>, tensor<8x4xindex> -> tensor<8x4x!tt.ptr<f16>>
   %av = tt.load %ap mask %mask : tensor<8x4xi1> : tensor<8x4x!tt.ptr<f16>> -> tensor<8x4xf16>
   %bp = tt.addptr %b, %off : !tt.ptr<f16>, tensor<8x4xindex> -> tensor<8x4x!tt.ptr<f16>>

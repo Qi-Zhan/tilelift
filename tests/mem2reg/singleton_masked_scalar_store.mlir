@@ -13,7 +13,8 @@ module {
     %idx = tt.make_range 0 to 4 : tensor<4xindex>
     %c0 = arith.constant 0 : index
     %value = arith.constant 4.200000e+00 : f32
-    %mask = tt.mask "(d0) : (d0 == 0)"(%idx) : (tensor<4xindex>) -> tensor<4xi1>
+    %c0s = tt.splat %c0 : index -> tensor<4xindex>
+    %mask = arith.cmpi eq, %idx, %c0s : tensor<4xindex>
     %local_scalar = tt.addptr %local, %c0 : !tt.ptr<f32>, index -> !tt.ptr<f32>
     %local_tile = tt.splat %local_scalar : !tt.ptr<f32> -> tensor<4x!tt.ptr<f32>>
     %tile_value = tt.splat %value : f32 -> tensor<4xf32>

@@ -189,8 +189,8 @@ static bool isLoopSLPClonable(Operation *Op) {
     return false;
   if (isa<tile::StoreOp, tile::MakePtrOp>(Op))
     return false;
-  if (isa<tile::LoadOp, tile::AddPtrOp, tile::MaskOp, tile::SplatOp,
-          tile::MakeRangeOp, tile::ExpandDimsOp, tile::BroadcastOp>(Op))
+  if (isa<tile::LoadOp, tile::AddPtrOp, tile::SplatOp, tile::MakeRangeOp,
+          tile::ExpandDimsOp, tile::BroadcastOp>(Op))
     return true;
   if (auto Constant = dyn_cast<arith::ConstantOp>(Op))
     return !rankedTensor(Constant.getResult().getType());

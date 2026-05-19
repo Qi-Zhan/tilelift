@@ -1136,8 +1136,6 @@ private:
       return printExtract(Extract, Indent);
     if (auto Insert = dyn_cast<tile::InsertOp>(Op))
       return printInsert(Insert, Indent);
-    if (auto Mask = dyn_cast<tile::MaskOp>(Op))
-      return printMask(Mask, Indent);
     if (auto Splat = dyn_cast<tile::SplatOp>(Op))
       return printSplat(Splat, Indent);
     if (auto ExpandDims = dyn_cast<tile::ExpandDimsOp>(Op))
@@ -1503,57 +1501,6 @@ private:
       return exprAt(Dest, Indices);
     });
     return true;
-  }
-
-  bool printMask(tile::MaskOp Op, StringRef Indent) {
-    tensorAssign(Op.getResult(), Indent, [=](ArrayRef<std::string> Indices) {
-      return integerSetPredicate(Op, Indices);
-    });
-    return true;
-  }
-
-  std::string integerSetPredicate(tile::MaskOp Op,
-                                  ArrayRef<std::string> Indices) {
-    std::string Text = Op.getPredicate().str();
-    size_t Colon = Text.find(':');
-    unsigned NumDims = 0;
-    if (Colon != std::string::npos) {
-      StringRef Header(Text.data(), Colon);
-      for (unsigned I = 0; I < 8; ++I) {
-        std::string Dim = "d" + std::to_string(I);
-        if (Header.contains(Dim))
-          NumDims = I + 1;
-      }
-      Text = Text.substr(Colon + 1);
-    }
-    Text = llvm::StringRef(Text).trim().str();
-    if (!Text.empty() && Text.front() == '(' && Text.back() == ')')
-      Text = Text.substr(1, Text.size() - 2);
-
-    SmallVector<std::string, 4> Parts;
-    llvm::SmallVector<StringRef, 4> RawParts;
-    llvm::StringRef(Text).split(RawParts, ',');
-    for (StringRef Part : RawParts)
-      Parts.push_back(Part.trim().str());
-
-    ValueRange Operands = Op.getInputs();
-    for (std::string &Part : Parts) {
-      for (unsigned I = 0; I < 8; ++I) {
-        std::string Replacement = I < Operands.size()
-                                      ? exprAt(Operands[I], Indices)
-                                      : ("i" + std::to_string(I));
-        replaceTokenInPlace(Part, "d" + std::to_string(I), Replacement);
-      }
-      for (auto It : llvm::enumerate(Operands.drop_front(NumDims))) {
-        std::string Symbol = "s" + std::to_string(It.index());
-        replaceTokenInPlace(Part, Symbol, exprAt(It.value(), Indices));
-      }
-      replaceAllInPlace(Part, " mod ", " % ");
-      replaceAllInPlace(Part, " floordiv ", " // ");
-    }
-    if (Parts.size() == 1)
-      return Parts.front();
-    return "(" + llvm::join(Parts, ") and (") + ")";
   }
 
   bool printSplat(tile::SplatOp Op, StringRef Indent) {

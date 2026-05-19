@@ -271,16 +271,6 @@ def Tile_AtomicRMWOp : Tile_Op<"atomic_rmw"> {
 // Mask and shape ops
 //===----------------------------------------------------------------------===//
 
-def Tile_MaskOp : Tile_Op<"mask", [Pure]> {
-  let summary = "tile-level lane mask";
-  let arguments = (ins
-    StrAttr:$predicate,
-    Variadic<Tile_IntLike>:$inputs
-  );
-  let results = (outs AnyType:$result);
-  let assemblyFormat = "$predicate `(` $inputs `)` attr-dict `:` functional-type($inputs, results)";
-}
-
 def Tile_SplatOp : Tile_Op<"splat", [Pure]> {
   let summary = "splat a scalar into a tile value";
   let arguments = (ins Tile_Type:$src);

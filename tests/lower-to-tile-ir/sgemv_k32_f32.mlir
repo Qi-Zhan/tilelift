@@ -11,7 +11,7 @@
 // CHECK: %[[COL_1D:[0-9]+]] = tt.make_range 0 to 4 : tensor<4xindex>
 // CHECK: %[[COL_EXP:[0-9]+]] = tt.expand_dims %[[COL_1D]], 0 : tensor<4xindex> -> tensor<1x4xindex>
 // CHECK: %[[COL:[0-9]+]] = tt.broadcast %[[COL_EXP]] : tensor<1x4xindex> -> tensor<32x4xindex>
-// CHECK: %[[BOUND:[0-9]+]] = tt.mask "(d0)[s0, s1] : (-d0 - s1 * 4 + s0 - 1 >= 0)"(%[[COL]], {{.*}}, {{.*}}) : (tensor<32x4xindex>, tensor<32x4xindex>, tensor<32x4xindex>) -> tensor<32x4xi1>
+// CHECK: %[[BOUND:[0-9]+]] = arith.cmpi sge, {{.*}} : tensor<32x4xindex>
 // CHECK: %[[A_PTR:[0-9]+]] = tt.addptr %[[A]], {{.*}} : !tt.ptr<f32>, tensor<32x4xindex> -> tensor<32x4x!tt.ptr<f32>>
 // CHECK: %[[A_VAL:[0-9]+]] = tt.load %[[A_PTR]] mask %[[BOUND]] : tensor<32x4xi1> : tensor<32x4x!tt.ptr<f32>> -> tensor<32x4xf32>
 // CHECK: %[[X_PTR:[0-9]+]] = tt.addptr %[[X]], {{.*}} : !tt.ptr<f32>, tensor<32x4xindex> -> tensor<32x4x!tt.ptr<f32>>
@@ -24,7 +24,7 @@
 // CHECK: } : (tensor<32x4xf32>) -> tensor<4xf32>
 // CHECK: %[[REDUCE_EXP:[0-9]+]] = tt.expand_dims %[[REDUCE]], 0 : tensor<4xf32> -> tensor<1x4xf32>
 // CHECK: %[[REDUCE_BCAST:[0-9]+]] = tt.broadcast %[[REDUCE_EXP]] : tensor<1x4xf32> -> tensor<32x4xf32>
-// CHECK: %[[LANE_MASK:[0-9]+]] = tt.mask "(d0) : (d0 mod 32 == 0)"(%[[LANE]]) : (tensor<32x4xindex>) -> tensor<32x4xi1>
+// CHECK: %[[LANE_MASK:[0-9]+]] = arith.cmpi eq, {{.*}} : tensor<32x4xindex>
 // CHECK: %[[STORE_MASK:[0-9]+]] = arith.andi %[[BOUND]], %[[LANE_MASK]] : tensor<32x4xi1>
 // CHECK: %[[Y_PTR:[0-9]+]] = tt.addptr %[[Y]], {{.*}} : !tt.ptr<f32>, tensor<32x4xindex> -> tensor<32x4x!tt.ptr<f32>>
 // CHECK: tt.store %[[Y_PTR]], %[[REDUCE_BCAST]] mask %[[STORE_MASK]] : tensor<32x4xi1> : tensor<32x4x!tt.ptr<f32>>, tensor<32x4xf32>

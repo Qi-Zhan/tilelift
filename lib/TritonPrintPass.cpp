@@ -251,43 +251,6 @@ private:
     return "min(" + llvm::join(Results, ", ") + ")";
   }
 
-  std::string integerSetPredicate(StringRef Predicate, ValueRange Operands) {
-    std::string Text = Predicate.str();
-    size_t Colon = Text.find(':');
-    unsigned NumDims = 0;
-    if (Colon != std::string::npos) {
-      StringRef Header(Text.data(), Colon);
-      for (unsigned I = 0; I < 8; ++I) {
-        std::string Dim = "d" + std::to_string(I);
-        if (Header.contains(Dim))
-          NumDims = I + 1;
-      }
-    }
-    if (Colon != std::string::npos)
-      Text = Text.substr(Colon + 1);
-    Text = llvm::StringRef(Text).trim().str();
-    if (!Text.empty() && Text.front() == '(' && Text.back() == ')')
-      Text = Text.substr(1, Text.size() - 2);
-
-    for (unsigned I = 0; I < 8; ++I) {
-      std::string Replacement = I < Operands.size()
-                                    ? name(Operands[I])
-                                    : ("lane" + std::to_string(I));
-      replaceAllInPlace(Text, "d" + std::to_string(I), Replacement);
-    }
-    for (auto It : llvm::enumerate(Operands.drop_front(NumDims))) {
-      std::string Symbol = "s" + std::to_string(It.index());
-      replaceAllInPlace(Text, Symbol, name(It.value()));
-    }
-    replaceAllInPlace(Text, " mod ", " % ");
-    replaceAllInPlace(Text, " floordiv ", " // ");
-    if (Text.find(',') != std::string::npos) {
-      replaceAllInPlace(Text, ",", ") & (");
-      Text = "(" + Text + ")";
-    }
-    return Text;
-  }
-
   std::string binaryKind(StringRef Kind) {
     return llvm::StringSwitch<std::string>(Kind)
         .Case("arith.addf", "+")
@@ -878,10 +841,6 @@ private:
       printTileAddPtrIndented(AddPtr, Indent);
       return true;
     }
-    if (auto Mask = dyn_cast<tile::MaskOp>(Op)) {
-      printTileMaskIndented(Mask, Indent);
-      return true;
-    }
     if (auto Splat = dyn_cast<tile::SplatOp>(Op)) {
       printTileSplatIndented(Splat, Indent);
       return true;
@@ -1028,18 +987,6 @@ private:
     bind(Op.getResult(), Result);
     OS << Indent << Result << " = " << name(Op.getPtr()) << " + "
        << name(Op.getOffset()) << "\n";
-  }
-
-  void printTileMask(tile::MaskOp Op) {
-    printTileMaskIndented(Op, "    ");
-  }
-
-  void printTileMaskIndented(tile::MaskOp Op, StringRef Indent) {
-    std::string Result = freshMask();
-    bind(Op.getResult(), Result);
-    std::string Predicate =
-        integerSetPredicate(Op.getPredicate(), Op.getInputs());
-    OS << Indent << Result << " = " << Predicate << "\n";
   }
 
   void printTileSplat(tile::SplatOp Op) { printTileSplatIndented(Op, "    "); }

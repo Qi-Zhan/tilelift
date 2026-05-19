@@ -2,13 +2,11 @@
 
 #include "TileLift/TileIR.h"
 
-#include "mlir/AsmParser/AsmParser.h"
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/IR/BuiltinOps.h"
-#include "mlir/IR/IntegerSet.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/PatternMatch.h"
@@ -526,7 +524,6 @@ private:
   func::FuncOp Func;
   DenseMap<Value, Value> Flattened;
   DenseMap<Value, Value> Projected;
-  DenseMap<Value, Value> MaskOffsets;
   llvm::SmallPtrSet<Value, 32> DryVisited;
   llvm::SmallPtrSet<Value, 32> DryFlatValues;
   llvm::SmallPtrSet<Value, 32> ProjectDryVisited;
@@ -766,14 +763,11 @@ private:
 
     Flattened.clear();
     Projected.clear();
-    MaskOffsets.clear();
     DryVisited.clear();
     DryFlatValues.clear();
     ProjectDryVisited.clear();
     DeadCandidates.clear();
     DeadRegionCandidates.clear();
-    if (Store.getMask())
-      MaskOffsets[Store.getMask()] = StorePtr.getOffset();
     if (!canFlattenValue(Store.getPtr(), Shape, Axes) ||
         !canFlattenValue(Store.getValue(), Shape, Axes) ||
         (Store.getMask() && !canFlattenValue(Store.getMask(), Shape, Axes)))
@@ -973,19 +967,9 @@ private:
     if (auto Load = V.getDefiningOp<tile::LoadOp>()) {
       if (Load.getOther())
         return false;
-      if (Load.getMask()) {
-        auto LoadPtr = Load.getPtr().getDefiningOp<tile::AddPtrOp>();
-        if (!LoadPtr)
-          return false;
-        MaskOffsets[Load.getMask()] = LoadPtr.getOffset();
-      }
       return canFlattenValue(Load.getPtr(), Shape, Axes) &&
              (!Load.getMask() || canFlattenValue(Load.getMask(), Shape, Axes));
     }
-
-    if (auto Mask = V.getDefiningOp<tile::MaskOp>())
-      return canBuildFlatMask(Mask, Shape, Axes) ||
-             canCloneFlatMask(Mask, Shape, Axes);
 
     if (auto Broadcast = V.getDefiningOp<tile::BroadcastOp>())
       return canFlattenBroadcast(Broadcast, Shape, Axes);
@@ -1043,10 +1027,6 @@ private:
     } else if (auto Load = V.getDefiningOp<tile::LoadOp>()) {
       if (Load.getOther())
         return {};
-      if (Load.getMask()) {
-        if (auto LoadPtr = Load.getPtr().getDefiningOp<tile::AddPtrOp>())
-          MaskOffsets[Load.getMask()] = LoadPtr.getOffset();
-      }
       Value Ptr = flattenValue(Builder, Load.getPtr(), Shape, Axes);
       Value Mask = Load.getMask()
                        ? flattenValue(Builder, Load.getMask(), Shape, Axes)
@@ -1074,12 +1054,6 @@ private:
       DeadCandidates.insert(Def);
     } else if (auto For = V.getDefiningOp<affine::AffineForOp>()) {
       Result = flattenAffineFor(Builder, For, V, Shape, Axes);
-      if (!Result)
-        return {};
-    } else if (auto Mask = V.getDefiningOp<tile::MaskOp>()) {
-      Result = canBuildFlatMask(Mask, Shape, Axes)
-                   ? buildFlatMask(Builder, Mask, Shape, Axes)
-                   : cloneFlatMask(Builder, Mask, Shape, Axes);
       if (!Result)
         return {};
     } else if (auto Splat = V.getDefiningOp<tile::SplatOp>()) {
@@ -1318,15 +1292,6 @@ private:
               canProjectValue(Load.getMask(), TargetShape, RemovedAxis, Axes));
     }
 
-    if (auto Mask = V.getDefiningOp<tile::MaskOp>()) {
-      for (Value Input : Mask.getInputs()) {
-        if (rankedTensor(Input.getType()) &&
-            !canProjectValue(Input, TargetShape, RemovedAxis, Axes))
-          return false;
-      }
-      return true;
-    }
-
     if (V.getDefiningOp<tile::SplatOp>())
       return true;
 
@@ -1398,21 +1363,6 @@ private:
                                     Load.getIsVolatileAttr())
               .getResult();
       DeadCandidates.insert(Load.getOperation());
-    } else if (auto Mask = V.getDefiningOp<tile::MaskOp>()) {
-      SmallVector<Value, 4> Inputs;
-      for (Value Input : Mask.getInputs()) {
-        Value ProjectedInput =
-            projectValue(Builder, Input, TargetShape, RemovedAxis, Axes);
-        if (!ProjectedInput)
-          return {};
-        Inputs.push_back(ProjectedInput);
-      }
-      Type ResultTy = RankedTensorType::get({*numElements(TargetShape)},
-                                            Builder.getI1Type());
-      Result = Builder
-                   .create<tile::MaskOp>(Mask.getLoc(), ResultTy,
-                                         Mask.getPredicateAttr(), Inputs)
-                   .getResult();
     } else if (auto Splat = V.getDefiningOp<tile::SplatOp>()) {
       Type ResultTy =
           flattenedTypeForShape(Splat.getResult().getType(), TargetShape);
@@ -1777,28 +1727,6 @@ private:
     return Builder.create<arith::AddIOp>(Loc, Range, BaseSplat).getResult();
   }
 
-  Value buildFlatMask(OpBuilder &Builder, tile::MaskOp Mask,
-                      ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
-    std::optional<unsigned> BoundOperand =
-        flatMaskBoundOperand(Mask, Shape, Axes);
-    if (!BoundOperand)
-      return {};
-
-    Value Offset = MaskOffsets.lookup(Mask.getResult());
-    Value FlatOffset = buildFlatOffset(Builder, Offset, Shape, Axes);
-    Value Bound = Linear.splatScalar(Mask.getInputs()[*BoundOperand]);
-    if (!FlatOffset || !Bound)
-      return {};
-    Type OffsetTy = FlatOffset.getType();
-    Value BoundSplat =
-        Builder.create<tile::SplatOp>(Mask.getLoc(), OffsetTy, Bound)
-            .getResult();
-    return Builder
-        .create<arith::CmpIOp>(Mask.getLoc(), arith::CmpIPredicate::slt,
-                               FlatOffset, BoundSplat)
-        .getResult();
-  }
-
   bool canBuildFlatOffset(Value Offset, ArrayRef<int64_t> Shape,
                           ArrayRef<unsigned> Axes) {
     auto Tensor = rankedTensor(Offset.getType());
@@ -1821,143 +1749,6 @@ private:
     if (canBuildFlatOffset(Offset, Shape, Axes))
       return buildFlatOffset(Builder, Offset, Shape, Axes);
     return flattenValue(Builder, Offset, Shape, Axes);
-  }
-
-  bool canBuildFlatMask(tile::MaskOp Mask, ArrayRef<int64_t> Shape,
-                        ArrayRef<unsigned> Axes) {
-    return flatMaskBoundOperand(Mask, Shape, Axes).has_value();
-  }
-
-  bool canCloneFlatMask(tile::MaskOp Mask, ArrayRef<int64_t> Shape,
-                        ArrayRef<unsigned> Axes) {
-    for (Value Input : Mask.getInputs()) {
-      if (rankedTensor(Input.getType()) &&
-          !canFlattenValue(Input, Shape, Axes))
-        return false;
-    }
-    return true;
-  }
-
-  Value cloneFlatMask(OpBuilder &Builder, tile::MaskOp Mask,
-                      ArrayRef<int64_t> Shape, ArrayRef<unsigned> Axes) {
-    SmallVector<Value, 4> Inputs;
-    for (Value Input : Mask.getInputs()) {
-      Value FlatInput = rankedTensor(Input.getType())
-                            ? flattenValue(Builder, Input, Shape, Axes)
-                            : materializeScalar(Builder, Input);
-      if (!FlatInput)
-        return {};
-      Inputs.push_back(FlatInput);
-    }
-    Type ResultTy = flattenedType(Mask.getResult().getType());
-    if (!ResultTy)
-      return {};
-    return Builder
-        .create<tile::MaskOp>(Mask.getLoc(), ResultTy,
-                              Mask.getPredicateAttr(), Inputs)
-        .getResult();
-  }
-
-  std::optional<unsigned> flatMaskBoundOperand(tile::MaskOp Mask,
-                                               ArrayRef<int64_t> Shape,
-                                               ArrayRef<unsigned> Axes) {
-    auto OffsetIt = MaskOffsets.find(Mask.getResult());
-    if (OffsetIt == MaskOffsets.end())
-      return std::nullopt;
-
-    Value Offset = OffsetIt->second;
-    std::optional<Value> Base = Linear.baseForAxes(Offset, Shape, Axes);
-    if (!Base)
-      return std::nullopt;
-
-    IntegerSet Set = parseIntegerSet(Mask.getPredicate(), Mask->getContext());
-    if (!Set || Set.getNumConstraints() != 1 || Set.isEq(0) ||
-        Set.getNumInputs() != Mask.getInputs().size())
-      return std::nullopt;
-
-    SmallVector<int64_t, 8> InputCoeffs(Set.getNumInputs(), 0);
-    int64_t Constant = 0;
-    if (!collectAffineCoefficients(Set.getConstraint(0), Set.getNumDims(),
-                                   InputCoeffs, Constant) ||
-        Constant != -1)
-      return std::nullopt;
-
-    SmallVector<int64_t, 4> TileCoeffs(Shape.size(), 0);
-    int BoundOperand = -1;
-    int BaseOperand = -1;
-    int64_t BaseScale = 0;
-    for (auto It : llvm::enumerate(Mask.getInputs())) {
-      int64_t Coeff = InputCoeffs[It.index()];
-      if (Coeff == 0)
-        continue;
-      auto Form = Linear.form(It.value(), Shape.size());
-      if (!Form)
-        return std::nullopt;
-      for (auto CoeffIt : llvm::enumerate(Form->Coeffs))
-        TileCoeffs[CoeffIt.index()] += Coeff * CoeffIt.value();
-      if (!isZero(Form->Coeffs))
-        continue;
-
-      Value Scalar = Linear.splatScalar(It.value());
-      if (!Scalar)
-        return std::nullopt;
-      if (Coeff == 1 && BoundOperand == -1) {
-        BoundOperand = static_cast<int>(It.index());
-        continue;
-      }
-      if (*Base && BaseOperand == -1 &&
-          scalarIsScaledValue(*Base, Scalar, -Coeff)) {
-        BaseOperand = static_cast<int>(It.index());
-        BaseScale = -Coeff;
-        continue;
-      }
-      return std::nullopt;
-    }
-
-    SmallVector<int64_t, 4> Expected = Linear.flattenCoeffsForAxes(Shape, Axes);
-    for (int64_t &Coeff : Expected)
-      Coeff = -Coeff;
-    if (!sameCoeffs(TileCoeffs, Expected) || BoundOperand < 0)
-      return std::nullopt;
-    if (*Base && (BaseOperand < 0 || BaseScale == 0))
-      return std::nullopt;
-    if (!*Base && BaseOperand >= 0)
-      return std::nullopt;
-    return static_cast<unsigned>(BoundOperand);
-  }
-
-  bool collectAffineCoefficients(AffineExpr Expr, unsigned NumDims,
-                                 SmallVectorImpl<int64_t> &InputCoeffs,
-                                 int64_t &Constant, int64_t Scale = 1) {
-    if (auto ConstantExpr = Expr.dyn_cast<AffineConstantExpr>()) {
-      Constant += Scale * ConstantExpr.getValue();
-      return true;
-    }
-    if (auto Dim = Expr.dyn_cast<AffineDimExpr>()) {
-      InputCoeffs[Dim.getPosition()] += Scale;
-      return true;
-    }
-    if (auto Sym = Expr.dyn_cast<AffineSymbolExpr>()) {
-      InputCoeffs[NumDims + Sym.getPosition()] += Scale;
-      return true;
-    }
-    if (auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>()) {
-      if (Binary.getKind() == AffineExprKind::Add)
-        return collectAffineCoefficients(Binary.getLHS(), NumDims, InputCoeffs,
-                                         Constant, Scale) &&
-               collectAffineCoefficients(Binary.getRHS(), NumDims, InputCoeffs,
-                                         Constant, Scale);
-      if (Binary.getKind() != AffineExprKind::Mul)
-        return false;
-      if (auto C = Binary.getLHS().dyn_cast<AffineConstantExpr>())
-        return collectAffineCoefficients(Binary.getRHS(), NumDims, InputCoeffs,
-                                         Constant, Scale * C.getValue());
-      if (auto C = Binary.getRHS().dyn_cast<AffineConstantExpr>())
-        return collectAffineCoefficients(Binary.getLHS(), NumDims, InputCoeffs,
-                                         Constant, Scale * C.getValue());
-      return false;
-    }
-    return false;
   }
 
   bool scalarIsScaledValue(Value Scaled, Value Scalar, int64_t Scale) {

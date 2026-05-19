@@ -4,7 +4,7 @@
 
 // CHECK-LABEL: func.func @masked_store_block
 // CHECK: tt.make_range 0 to 256 : tensor<256xindex>
-// CHECK: tt.mask
+// CHECK: arith.cmpi sge
 // CHECK: tt.addptr
 // CHECK: tt.store {{.*}} mask {{.*}} : tensor<256xi1>
 
