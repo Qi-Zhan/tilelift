@@ -1,4 +1,6 @@
-#include "TileLift/Passes.h"
+#include "TileLift/TileLangEmitAnalysis.h"
+#include "TileLift/TileLangPrinter.h"
+#include "TileLift/TileLangPrintUtils.h"
 #include "TileLift/TileIR.h"
 
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
@@ -11,9 +13,9 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringMap.h"
-#include "llvm/Support/raw_ostream.h"
 
 #include <cmath>
 #include <functional>
@@ -25,64 +27,16 @@ using namespace mlir;
 namespace tile_lift {
 namespace {
 
-static std::string attrToString(Attribute Attr) {
-  std::string Result;
-  llvm::raw_string_ostream OS(Result);
-  Attr.print(OS);
-  return Result;
-}
-
-static std::string sanitize(StringRef Name) {
-  std::string Result;
-  Result.reserve(Name.size());
-  for (char C : Name) {
-    if (llvm::isAlnum(C) || C == '_')
-      Result.push_back(C);
-    else
-      Result.push_back('_');
-  }
-  if (Result.empty() || llvm::isDigit(Result.front()))
-    Result.insert(Result.begin(), '_');
-  return Result;
-}
-
-static void replaceAllInPlace(std::string &Text, StringRef From, StringRef To) {
-  if (From.empty())
-    return;
-  size_t Pos = 0;
-  while ((Pos = Text.find(From.str(), Pos)) != std::string::npos) {
-    Text.replace(Pos, From.size(), To.str());
-    Pos += To.size();
-  }
-}
-
-static bool isIdentChar(char C) { return llvm::isAlnum(C) || C == '_'; }
-
-static void replaceTokenInPlace(std::string &Text, StringRef From,
-                                StringRef To) {
-  if (From.empty())
-    return;
-  size_t Pos = 0;
-  std::string FromText = From.str();
-  while ((Pos = Text.find(FromText, Pos)) != std::string::npos) {
-    bool BeforeOk = Pos == 0 || !isIdentChar(Text[Pos - 1]);
-    size_t End = Pos + From.size();
-    bool AfterOk = End >= Text.size() || !isIdentChar(Text[End]);
-    if (BeforeOk && AfterOk) {
-      Text.replace(Pos, From.size(), To.str());
-      Pos += To.size();
-      continue;
-    }
-    Pos = End;
-  }
-}
-
-static std::string valueLiteral(Value V) {
-  std::string Result;
-  llvm::raw_string_ostream OS(Result);
-  V.printAsOperand(OS, OpPrintingFlags().skipRegions());
-  return sanitize(Result);
-}
+using tilelang::attrToString;
+using tilelang::elementType;
+using tilelang::indexList;
+using tilelang::replaceAllInPlace;
+using tilelang::replaceTokenInPlace;
+using tilelang::sanitize;
+using tilelang::shape;
+using tilelang::shapeTuple;
+using tilelang::tileLangType;
+using tilelang::valueLiteral;
 
 class TileLangPrinter {
 public:
@@ -108,6 +62,7 @@ public:
 private:
   ModuleOp Module;
   raw_ostream &OS;
+  TileLangEmitAnalysis EmitAnalysis;
   DenseMap<Value, std::string> Names;
   DenseMap<Value, std::function<std::string(ArrayRef<std::string>)>>
       TensorExprs;
@@ -161,37 +116,6 @@ private:
     return Result;
   }
 
-  Type elementType(Type Ty) {
-    if (auto Shaped = dyn_cast<ShapedType>(Ty))
-      return Shaped.getElementType();
-    if (auto Ptr = dyn_cast<tile::PointerType>(Ty))
-      return Ptr.getPointeeType();
-    return Ty;
-  }
-
-  std::string tileLangType(Type Ty) {
-    Ty = elementType(Ty);
-    if (Ty.isIndex() || Ty.isInteger(32))
-      return "T.int32";
-    if (Ty.isInteger(64))
-      return "T.int64";
-    if (Ty.isInteger(1))
-      return "T.bool";
-    if (Ty.isInteger(8))
-      return "T.int8";
-    if (Ty.isInteger(16))
-      return "T.int16";
-    if (Ty.isF32())
-      return "T.float32";
-    if (Ty.isF64())
-      return "T.float64";
-    if (Ty.isF16())
-      return "T.float16";
-    if (Ty.isBF16())
-      return "T.bfloat16";
-    return "T.int32";
-  }
-
   std::string tensorAnnotation(MemRefType Ty,
                                ArrayRef<std::string> DynamicDims) {
     SmallVector<std::string, 4> Dims;
@@ -212,44 +136,6 @@ private:
     if (auto MemRef = dyn_cast<MemRefType>(Ty))
       return tensorAnnotation(MemRef, {});
     return tileLangType(Ty);
-  }
-
-  SmallVector<int64_t, 4> shape(Type Ty) {
-    SmallVector<int64_t, 4> Result;
-    if (auto Shaped = dyn_cast<ShapedType>(Ty)) {
-      for (int64_t Dim : Shaped.getShape())
-        Result.push_back(Dim);
-    }
-    return Result;
-  }
-
-  std::string shapeTuple(Type Ty) {
-    SmallVector<std::string, 4> Dims;
-    for (int64_t Dim : shape(Ty))
-      Dims.push_back(Dim == ShapedType::kDynamic ? "N" : std::to_string(Dim));
-    if (Dims.empty())
-      return "()";
-    if (Dims.size() == 1)
-      return "(" + Dims.front() + ",)";
-    return "(" + llvm::join(Dims, ", ") + ")";
-  }
-
-  std::optional<int64_t> staticFlatShape(DenseI64ArrayAttr ShapeAttr) {
-    if (!ShapeAttr)
-      return std::nullopt;
-    int64_t Size = 1;
-    for (int64_t Dim : ShapeAttr.asArrayRef()) {
-      if (ShapedType::isDynamic(Dim) || Dim <= 0)
-        return std::nullopt;
-      Size *= Dim;
-    }
-    return Size;
-  }
-
-  std::string indexList(ArrayRef<std::string> Indices) {
-    if (Indices.empty())
-      return "";
-    return llvm::join(Indices, ", ");
   }
 
   bool isZero(StringRef Expr) { return Expr == "0"; }
@@ -474,8 +360,11 @@ private:
   }
 
   std::string constantLiteral(Attribute Value) {
-    if (auto Int = dyn_cast<IntegerAttr>(Value))
+    if (auto Int = dyn_cast<IntegerAttr>(Value)) {
+      if (Int.getType().isInteger(1))
+        return Int.getValue().isZero() ? "False" : "True";
       return std::to_string(Int.getInt());
+    }
     if (auto Float = dyn_cast<FloatAttr>(Value)) {
       const APFloat &APF = Float.getValue();
       if (APF.isInfinity())
@@ -672,28 +561,10 @@ private:
                          ArrayRef<int64_t> TileShape, StringRef BaseOffset,
                          ArrayRef<std::string> Strides) {
     std::string Base = pointerBaseExpr(Ptr);
-    if (TileShape.size() == 1 && Strides.size() == 1 && isOne(Strides[0])) {
-      std::string Extent = std::to_string(TileShape[0]);
-      return Base + "[" + BaseOffset.str() + ":" + BaseOffset.str() + " + " +
-             Extent + "]";
-    }
-
-    if (TileShape.size() != 2 || Strides.size() != 2 || !isOne(Strides[1]))
-      return "";
-
-    std::string FlatLength = flatLengthForBase(Base);
-    if (FlatLength.empty())
-      return "";
-
-    std::string Major = Strides[0];
-    std::string Row = "((" + BaseOffset.str() + ") // " + Major + ")";
-    std::string Col = "((" + BaseOffset.str() + ") % " + Major + ")";
-    std::string ViewShape =
-        "(T.ceildiv(" + FlatLength + ", " + Major + "), " + Major + ")";
-    std::string View = "T.Tensor(" + ViewShape + ", " +
-                       tileLangType(ElementType) + ", " + Base + ".data)";
-    return View + "[" + Row + ":" + Row + " + " + std::to_string(TileShape[0]) +
-           ", " + Col + ":" + Col + " + " + std::to_string(TileShape[1]) + "]";
+    TileLangCopyRegionPlan Plan = EmitAnalysis.analyzeFlatCopyRegion(
+        Base, flatLengthForBase(Base), ElementType, TileShape, BaseOffset,
+        Strides);
+    return Plan.Supported ? Plan.Region : "";
   }
 
   void emitParallel(ArrayRef<int64_t> Shape, StringRef Indent,
@@ -714,6 +585,30 @@ private:
     OS << Indent << "for " << llvm::join(Indices, ", ") << " in T.Parallel("
        << llvm::join(Extents, ", ") << "):\n";
     Body(Indices, Indent.str() + "    ");
+  }
+
+  void emitSerial(ArrayRef<int64_t> Shape, StringRef Indent,
+                  function_ref<void(ArrayRef<std::string>, StringRef)> Body) {
+    SmallVector<std::string, 4> Indices;
+    emitSerialRecursive(Shape, Indent, Body, Indices, 0);
+  }
+
+  void emitSerialRecursive(
+      ArrayRef<int64_t> Shape, StringRef Indent,
+      function_ref<void(ArrayRef<std::string>, StringRef)> Body,
+      SmallVectorImpl<std::string> &Indices, unsigned Dim) {
+    if (Dim == Shape.size()) {
+      Body(Indices, Indent);
+      return;
+    }
+    std::string Index = "i" + std::to_string(Dim);
+    std::string Extent =
+        Shape[Dim] == ShapedType::kDynamic ? "N" : std::to_string(Shape[Dim]);
+    OS << Indent << "for " << Index << " in T.serial(0, " << Extent
+       << "):\n";
+    Indices.push_back(Index);
+    emitSerialRecursive(Shape, Indent.str() + "    ", Body, Indices, Dim + 1);
+    Indices.pop_back();
   }
 
   void allocFragment(Value Result, StringRef Indent) {
@@ -1048,7 +943,14 @@ private:
       }
       return WalkResult::interrupt();
     });
-    return Result.wasInterrupted() ? Size : 128;
+    int64_t Fallback = Result.wasInterrupted() ? Size : 128;
+    if (auto Shape =
+            BlockFunc->getAttrOfType<DenseI64ArrayAttr>("tile.block_shape")) {
+      ArrayRef<int64_t> Dims = Shape.asArrayRef();
+      if (Dims.size() == 1 && Dims.front() > 0)
+        return Dims.front();
+    }
+    return Fallback;
   }
 
   bool printOperation(Operation &Op, StringRef Indent) {
@@ -1101,9 +1003,16 @@ private:
     if (auto Mul = dyn_cast<arith::MulFOp>(Op))
       return printBinary(Mul.getResult(), Mul.getLhs(), "*", Mul.getRhs(),
                          Indent);
-    if (auto Div = dyn_cast<arith::DivSIOp>(Op))
-      return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
-                         Indent);
+    if (auto Div = dyn_cast<arith::DivSIOp>(Op)) {
+      TileLangBinaryCallPlan Plan = EmitAnalysis.analyzeSignedDiv(Div);
+      if (!Plan.supported()) {
+        Div.emitError(Plan.Diagnostic);
+        Failed = true;
+        return true;
+      }
+      return printCallBinary(Div.getResult(), Plan.Callee, Div.getLhs(),
+                             Div.getRhs(), Indent);
+    }
     if (auto Div = dyn_cast<arith::DivUIOp>(Op))
       return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
                          Indent);
@@ -1113,9 +1022,16 @@ private:
     if (auto Div = dyn_cast<arith::DivFOp>(Op))
       return printBinary(Div.getResult(), Div.getLhs(), "/", Div.getRhs(),
                          Indent);
-    if (auto Rem = dyn_cast<arith::RemSIOp>(Op))
-      return printBinary(Rem.getResult(), Rem.getLhs(), "%", Rem.getRhs(),
-                         Indent);
+    if (auto Rem = dyn_cast<arith::RemSIOp>(Op)) {
+      TileLangBinaryCallPlan Plan = EmitAnalysis.analyzeSignedRem(Rem);
+      if (!Plan.supported()) {
+        Rem.emitError(Plan.Diagnostic);
+        Failed = true;
+        return true;
+      }
+      return printCallBinary(Rem.getResult(), Plan.Callee, Rem.getLhs(),
+                             Rem.getRhs(), Indent);
+    }
     if (auto Rem = dyn_cast<arith::RemUIOp>(Op))
       return printBinary(Rem.getResult(), Rem.getLhs(), "%", Rem.getRhs(),
                          Indent);
@@ -1125,9 +1041,16 @@ private:
     if (auto Or = dyn_cast<arith::OrIOp>(Op))
       return printBinary(Or.getResult(), Or.getLhs(), "|", Or.getRhs(),
                          Indent);
-    if (auto XOr = dyn_cast<arith::XOrIOp>(Op))
-      return printBinary(XOr.getResult(), XOr.getLhs(), "^", XOr.getRhs(),
-                         Indent);
+    if (auto XOr = dyn_cast<arith::XOrIOp>(Op)) {
+      TileLangBinaryExprPlan Plan = EmitAnalysis.analyzeXor(XOr);
+      if (!Plan.supported()) {
+        XOr.emitError(Plan.Diagnostic);
+        Failed = true;
+        return true;
+      }
+      return printBinary(XOr.getResult(), XOr.getLhs(), Plan.Operator,
+                         XOr.getRhs(), Indent);
+    }
     if (auto Shift = dyn_cast<arith::ShLIOp>(Op))
       return printBinary(Shift.getResult(), Shift.getLhs(), "<<",
                          Shift.getRhs(), Indent);
@@ -1244,6 +1167,8 @@ private:
       return printReduce(Reduce, Indent);
     if (auto For = dyn_cast<affine::AffineForOp>(Op))
       return printAffineFor(For, Indent);
+    if (auto For = dyn_cast<scf::ForOp>(Op))
+      return printScfFor(For, Indent);
     if (auto While = dyn_cast<scf::WhileOp>(Op))
       return printScfWhile(While, Indent);
     if (Op.hasTrait<OpTrait::IsTerminator>())
@@ -1503,18 +1428,18 @@ private:
   bool printMakePtr(tile::MakePtrOp Op, StringRef Indent) {
     if (Op->hasAttr("tile.alloca")) {
       auto PtrTy = dyn_cast<tile::PointerType>(Op.getResult().getType());
-      std::optional<int64_t> FlatSize =
-          staticFlatShape(Op->getAttrOfType<DenseI64ArrayAttr>(
-              "tile.alloc_shape"));
-      if (!PtrTy || !FlatSize) {
-        Op.emitError("cannot print shared tt.make_ptr without static shape");
+      TileLangStoragePlan Plan = EmitAnalysis.analyzeStorage(Op);
+      if (!PtrTy || !Plan.supported() || !Plan.FlatSize) {
+        Op.emitError(Plan.Diagnostic.empty()
+                         ? "cannot print local tt.make_ptr without static shape"
+                         : Plan.Diagnostic);
         Failed = true;
         bind(Op.getResult(), valueLiteral(Op.getResult()));
         return true;
       }
 
       std::string Result = resultName(Op.getResult());
-      OS << Indent << Result << " = T.alloc_shared((" << *FlatSize
+      OS << Indent << Result << " = T.alloc_shared((" << *Plan.FlatSize
          << ",), " << tileLangType(PtrTy.getPointeeType()) << ")\n";
       Pointers[Op.getResult()] = PointerInfo{Result, Value(), nullptr};
       return true;
@@ -1781,8 +1706,50 @@ private:
     return pointerBaseExpr(Ptr) + "[" + pointerOffsetExpr(Ptr, Indices) + "]";
   }
 
+  bool offsetDependsOnLoad(Value Ptr) {
+    auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>();
+    if (!AddPtr)
+      return false;
+    llvm::SmallPtrSet<Value, 16> Visited;
+    return valueDependsOnLoad(AddPtr.getOffset(), Visited);
+  }
+
+  bool valueDependsOnLoad(Value V, llvm::SmallPtrSetImpl<Value> &Visited) {
+    if (!V || !Visited.insert(V).second)
+      return false;
+    Operation *Def = V.getDefiningOp();
+    if (!Def)
+      return false;
+    if (isa<tile::LoadOp>(Def))
+      return true;
+    for (Value Operand : Def->getOperands())
+      if (valueDependsOnLoad(Operand, Visited))
+        return true;
+    return false;
+  }
+
   bool printLoad(tile::LoadOp Op, StringRef Indent) {
-    if (inlineableTensor(Op.getResult())) {
+    if (!isa<ShapedType>(Op.getResult().getType())) {
+      resultName(Op.getResult());
+      std::string Load = pointerLoad(Op.getPtr(), {});
+      if (!Op.getMask()) {
+        OS << Indent << name(Op.getResult()) << " = " << Load << "\n";
+        return true;
+      }
+      std::string Other =
+          Op.getOther() ? exprAt(Op.getOther(), {}) : std::string("0");
+      OS << Indent << name(Op.getResult()) << " = T.if_then_else("
+         << exprAt(Op.getMask(), {}) << ", " << Load << ", " << Other
+         << ")\n";
+      return true;
+    }
+
+    SmallVector<std::string, 4> LoadStrides;
+    std::string LoadBaseOffset;
+    bool LinearLoad = linearAccess(Op.getPtr(), LoadStrides, LoadBaseOffset);
+    bool SerialLoad = offsetDependsOnLoad(Op.getPtr());
+
+    if (!SerialLoad && inlineableTensor(Op.getResult())) {
       Value Result = Op.getResult();
       Value Ptr = Op.getPtr();
       Value Mask = Op.getMask();
@@ -1800,12 +1767,11 @@ private:
     }
     allocFragment(Op.getResult(), Indent);
     if (!Op.getMask()) {
-      SmallVector<std::string, 4> Strides;
-      std::string BaseOffset;
-      if (linearAccess(Op.getPtr(), Strides, BaseOffset)) {
+      if (LinearLoad) {
         std::string Region =
             flatRegion(Op.getPtr(), Op.getResult().getType(),
-                       shape(Op.getResult().getType()), BaseOffset, Strides);
+                       shape(Op.getResult().getType()), LoadBaseOffset,
+                       LoadStrides);
         if (!Region.empty()) {
           OS << Indent << "T.copy(" << Region << ", " << name(Op.getResult())
              << ")\n";
@@ -1814,24 +1780,24 @@ private:
       }
     }
     SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
-    emitParallel(Shape, Indent,
-                 [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
-                   if (!Op.getMask()) {
-                     OS << BodyIndent << exprAt(Op.getResult(), Indices)
-                        << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
-                     return;
-                   }
-                   OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices)
-                      << ":\n";
-                   OS << BodyIndent << "    " << exprAt(Op.getResult(), Indices)
-                      << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
-                   OS << BodyIndent << "else:\n"
-                      << BodyIndent << "    "
-                      << exprAt(Op.getResult(), Indices) << " = "
-                      << (Op.getOther() ? exprAt(Op.getOther(), Indices)
-                                        : std::string("0"))
-                      << "\n";
-                 });
+    auto EmitBody = [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+      if (!Op.getMask()) {
+        OS << BodyIndent << exprAt(Op.getResult(), Indices) << " = "
+           << pointerLoad(Op.getPtr(), Indices) << "\n";
+        return;
+      }
+      OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices) << ":\n";
+      OS << BodyIndent << "    " << exprAt(Op.getResult(), Indices)
+         << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
+      OS << BodyIndent << "else:\n"
+         << BodyIndent << "    " << exprAt(Op.getResult(), Indices) << " = "
+         << (Op.getOther() ? exprAt(Op.getOther(), Indices) : std::string("0"))
+         << "\n";
+    };
+    if (SerialLoad)
+      emitSerial(Shape, Indent, EmitBody);
+    else
+      emitParallel(Shape, Indent, EmitBody);
     return true;
   }
 
@@ -1895,12 +1861,13 @@ private:
   }
 
   bool printDot(tile::DotOp Op, StringRef Indent) {
-    SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
-    if (Shape.size() != 2) {
-      Op.emitError("TileLang printer only supports rank-2 tt.dot");
+    TileLangDotPlan Plan = EmitAnalysis.analyzeDot(Op);
+    if (!Plan.Supported) {
+      Op.emitError(Plan.Diagnostic);
       Failed = true;
       return true;
     }
+    ArrayRef<int64_t> Shape = Plan.ResultShape;
 
     materializeTensor(Op.getA(), Indent);
     materializeTensor(Op.getB(), Indent);
@@ -1917,70 +1884,21 @@ private:
 
   bool emitReduceLayout(Value Src, StringRef SrcName, Type SrcType, Value Dst,
                         StringRef DstName, ArrayRef<int64_t> DstShape,
-                        unsigned Axis, StringRef Indent) {
-    SmallVector<int64_t, 4> SrcShape = shape(SrcType);
-    if (SrcShape.empty() || Axis >= SrcShape.size())
-      return false;
-
-    int64_t ReduceExtent = SrcShape[Axis];
-    if (ReduceExtent == ShapedType::kDynamic || ReduceExtent < 4 ||
-        ReduceExtent % 4 != 0)
-      return false;
-
-    SmallVector<std::pair<Value, std::pair<std::string, std::string>>, 2>
-        Layouts;
-    if (SrcShape.size() == 1 && Axis == 0 && DstShape.size() == 1 &&
-        DstShape[0] == 1) {
-      Layouts.push_back(
-          {Src,
-           {"reduce1_src_" + std::to_string(SrcShape[0]),
-            SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
-                "], forward_fn=lambda q: (q, 0))"}});
-      Layouts.push_back(
-          {Dst,
-           {"reduce1_dst", DstName.str() +
-                               ": TL.Fragment([1], forward_fn=lambda p, rep: "
-                               "(rep, 0), replicate=" +
-                               std::to_string(SrcShape[0]) + ")"}});
-    } else if (SrcShape.size() == 2 && Axis == 1 && DstShape.size() == 1 &&
-               DstShape[0] == SrcShape[0]) {
-      Layouts.push_back(
-          {Src,
-           {"reduce2_src_" + std::to_string(SrcShape[0]) + "x" +
-                std::to_string(SrcShape[1]),
-            SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
-                ", " + std::to_string(SrcShape[1]) +
-                "], forward_fn=lambda p, q: (p * 4 + q % 4, q // 4))"}});
-      Layouts.push_back(
-          {Dst,
-           {"reduce2_dst_" + std::to_string(DstShape[0]),
-            DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
-                "], forward_fn=lambda p, rep: (p * 4 + rep, 0), "
-                "replicate=4)"}});
-    } else if (SrcShape.size() == 2 && Axis == 0 && DstShape.size() == 1 &&
-               DstShape[0] == SrcShape[1]) {
-      Layouts.push_back(
-          {Src,
-           {"reduce2_axis0_src_" + std::to_string(SrcShape[0]) + "x" +
-                std::to_string(SrcShape[1]),
-            SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
-                ", " + std::to_string(SrcShape[1]) +
-                "], forward_fn=lambda p, q: (q * 4 + p % 4, p // 4))"}});
-      Layouts.push_back(
-          {Dst,
-           {"reduce2_axis0_dst_" + std::to_string(DstShape[0]),
-            DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
-                "], forward_fn=lambda q, rep: (q * 4 + rep, 0), "
-                "replicate=4)"}});
-    } else {
+                        unsigned Axis, StringRef Indent,
+                        std::string *Diagnostic = nullptr) {
+    TileLangReduceLayoutPlan Plan = EmitAnalysis.analyzeReduceLayout(
+        Src, SrcName, SrcType, Dst, DstName, DstShape, Axis);
+    if (!Plan.Supported) {
+      if (Diagnostic)
+        *Diagnostic = Plan.Diagnostic;
       return false;
     }
 
     SmallVector<std::string, 2> NewEntries;
-    for (auto &Layout : Layouts) {
-      Value Buffer = Layout.first;
-      StringRef Key = Layout.second.first;
-      StringRef Entry = Layout.second.second;
+    for (const TileLangReduceLayoutEntry &Layout : Plan.Entries) {
+      Value Buffer = Layout.Buffer;
+      StringRef Key = Layout.Key;
+      StringRef Entry = Layout.Entry;
       auto Existing = FragmentLayouts.find(Buffer);
       if (Existing != FragmentLayouts.end())
         continue;
@@ -2012,9 +1930,15 @@ private:
       std::string Var = resultName(Result);
       OS << Indent << Var << " = T.alloc_fragment((1,), "
          << tileLangType(Result.getType()) << ")\n";
+      std::string Diagnostic;
       if (!emitReduceLayout(Src, name(Src), Src.getType(), Result, Var, {1},
-                            Axis, Indent))
-        return false;
+                            Axis, Indent, &Diagnostic)) {
+        Op.emitError(Diagnostic.empty()
+                         ? "cannot prove TileLang reduce layout is legal"
+                         : Diagnostic);
+        Failed = true;
+        return true;
+      }
       if (Kind == "sum")
         OS << Indent << "T.reduce_sum(" << name(Src) << ", " << Var
            << ", dim=" << Axis << ", clear=True)\n";
@@ -2029,9 +1953,16 @@ private:
     }
 
     allocFragment(Result, Indent);
+    std::string Diagnostic;
     if (!emitReduceLayout(Src, name(Src), Src.getType(), Result, name(Result),
-                          shape(Result.getType()), Axis, Indent))
-      return false;
+                          shape(Result.getType()), Axis, Indent,
+                          &Diagnostic)) {
+      Op.emitError(Diagnostic.empty()
+                       ? "cannot prove TileLang reduce layout is legal"
+                       : Diagnostic);
+      Failed = true;
+      return true;
+    }
     if (Kind == "sum")
       OS << Indent << "T.reduce_sum(" << name(Src) << ", " << name(Result)
          << ", dim=" << Axis << ", clear=True)\n";
@@ -2193,6 +2124,53 @@ private:
     return true;
   }
 
+  bool printScfFor(scf::ForOp For, StringRef Indent) {
+    std::string IV = freshValue();
+    bind(For.getInductionVar(), IV);
+    SmallVector<std::string, 4> IterNames;
+    for (auto It : llvm::enumerate(For.getRegionIterArgs())) {
+      std::string Iter =
+          initLoopCarriedValue(For.getInitArgs()[It.index()], Indent);
+      bind(It.value(), Iter);
+      IterNames.push_back(Iter);
+    }
+
+    OS << Indent << "for " << IV << " in T.serial("
+       << name(For.getLowerBound()) << ", " << name(For.getUpperBound());
+    if (name(For.getStep()) != "1")
+      OS << ", " << name(For.getStep());
+    OS << "):\n";
+
+    printBlockOps(*For.getBody(), Indent.str() + "    ");
+
+    auto Yield = dyn_cast<scf::YieldOp>(For.getBody()->getTerminator());
+    if (Yield) {
+      for (auto It : llvm::enumerate(Yield.getOperands())) {
+        if (It.index() >= IterNames.size())
+          break;
+        Value IterValue = For.getInitArgs()[It.index()];
+        if (isa<ShapedType>(IterValue.getType())) {
+          emitParallel(
+              shape(IterValue.getType()), Indent.str() + "    ",
+              [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                OS << BodyIndent << IterNames[It.index()] << "["
+                   << indexList(Indices)
+                   << "] = " << exprAt(It.value(), Indices) << "\n";
+              });
+        } else {
+          OS << Indent << "    " << IterNames[It.index()] << " = "
+             << name(It.value()) << "\n";
+        }
+      }
+    }
+
+    for (auto It : llvm::enumerate(For.getResults())) {
+      if (It.index() < IterNames.size())
+        bind(It.value(), IterNames[It.index()]);
+    }
+    return true;
+  }
+
   bool printScfWhile(scf::WhileOp While, StringRef Indent) {
     if (While.getBefore().empty() || While.getAfter().empty())
       return false;
@@ -2275,34 +2253,12 @@ private:
   }
 };
 
-class TileLangPrintPass
-    : public PassWrapper<TileLangPrintPass, OperationPass<ModuleOp>> {
-public:
-  MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileLangPrintPass)
-
-  explicit TileLangPrintPass(raw_ostream &OS) : OS(OS) {}
-
-  StringRef getArgument() const final { return "tile-print-tilelang"; }
-
-  StringRef getDescription() const final {
-    return "Print lifted tile IR as a scalarized TileLang program.";
-  }
-
-  void runOnOperation() final {
-    TileLangPrinter Printer(getOperation(), OS);
-    Printer.print();
-    if (Printer.failed())
-      signalPassFailure();
-  }
-
-private:
-  raw_ostream &OS;
-};
-
 } // namespace
 
-std::unique_ptr<Pass> createTileLangPrintPass(raw_ostream &OS) {
-  return std::make_unique<TileLangPrintPass>(OS);
+bool printTileLangModule(ModuleOp Module, raw_ostream &OS) {
+  TileLangPrinter Printer(Module, OS);
+  Printer.print();
+  return !Printer.failed();
 }
 
 } // namespace tile_lift

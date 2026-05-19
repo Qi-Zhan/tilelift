@@ -1,0 +1,212 @@
+#include "TileLift/TileLangEmitAnalysis.h"
+#include "TileLift/TileLangPrintUtils.h"
+
+#include "mlir/IR/BuiltinTypes.h"
+
+using namespace mlir;
+
+namespace tile_lift {
+
+using tilelang::tileLangType;
+
+SmallVector<int64_t, 4> TileLangEmitAnalysis::shape(Type Ty) const {
+  SmallVector<int64_t, 4> Result;
+  if (auto Shaped = dyn_cast<ShapedType>(Ty))
+    llvm::append_range(Result, Shaped.getShape());
+  return Result;
+}
+
+std::optional<int64_t>
+TileLangEmitAnalysis::staticFlatShape(DenseI64ArrayAttr Shape) const {
+  if (!Shape)
+    return std::nullopt;
+  int64_t Size = 1;
+  for (int64_t Dim : Shape.asArrayRef()) {
+    if (ShapedType::isDynamic(Dim) || Dim <= 0)
+      return std::nullopt;
+    Size *= Dim;
+  }
+  return Size;
+}
+
+bool TileLangEmitAnalysis::isBoolLike(Type Ty) const {
+  if (auto Shaped = dyn_cast<ShapedType>(Ty))
+    Ty = Shaped.getElementType();
+  return Ty.isInteger(1);
+}
+
+TileLangStoragePlan
+TileLangEmitAnalysis::analyzeStorage(tile::MakePtrOp Op) const {
+  TileLangStoragePlan Plan;
+  if (Op->hasAttr("tile.source_arg")) {
+    Plan.Kind = TileLangStorageKind::GlobalArgument;
+    return Plan;
+  }
+
+  if (!Op->hasAttr("tile.alloca")) {
+    Plan.Diagnostic = "tt.make_ptr has neither tile.source_arg nor tile.alloca";
+    return Plan;
+  }
+
+  auto PtrTy = dyn_cast<tile::PointerType>(Op.getResult().getType());
+  std::optional<int64_t> FlatSize =
+      staticFlatShape(Op->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape"));
+  if (!PtrTy || !FlatSize) {
+    Plan.Diagnostic = "local tt.make_ptr requires scalar pointee and static "
+                      "tile.alloc_shape";
+    return Plan;
+  }
+
+  ArrayRef<int64_t> LogicalShape =
+      Op->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape").asArrayRef();
+  Plan.Kind = LogicalShape.empty() ? TileLangStorageKind::LocalScalar
+                                   : TileLangStorageKind::SharedAllocation;
+  Plan.FlatSize = FlatSize;
+  return Plan;
+}
+
+TileLangBinaryExprPlan
+TileLangEmitAnalysis::analyzeXor(arith::XOrIOp Op) const {
+  TileLangBinaryExprPlan Plan;
+  Plan.Operator = isBoolLike(Op.getResult().getType()) ? "!=" : "^";
+  return Plan;
+}
+
+TileLangBinaryCallPlan
+TileLangEmitAnalysis::analyzeSignedDiv(arith::DivSIOp Op) const {
+  TileLangBinaryCallPlan Plan;
+  Plan.Callee = "T.truncdiv";
+  return Plan;
+}
+
+TileLangBinaryCallPlan
+TileLangEmitAnalysis::analyzeSignedRem(arith::RemSIOp Op) const {
+  TileLangBinaryCallPlan Plan;
+  Plan.Callee = "T.truncmod";
+  return Plan;
+}
+
+TileLangDotPlan TileLangEmitAnalysis::analyzeDot(tile::DotOp Op) const {
+  TileLangDotPlan Plan;
+  Plan.ResultShape = shape(Op.getResult().getType());
+  if (Plan.ResultShape.size() != 2) {
+    Plan.Diagnostic = "TileLang printer only supports rank-2 tt.dot";
+    return Plan;
+  }
+  Plan.Supported = true;
+  return Plan;
+}
+
+TileLangCopyRegionPlan TileLangEmitAnalysis::analyzeFlatCopyRegion(
+    StringRef Base, StringRef FlatLength, Type ElementType,
+    ArrayRef<int64_t> TileShape, StringRef BaseOffset,
+    ArrayRef<std::string> Strides) const {
+  TileLangCopyRegionPlan Plan;
+  if (TileShape.size() == 1 && Strides.size() == 1 && Strides[0] == "1") {
+    std::string Extent = std::to_string(TileShape[0]);
+    Plan.Region = Base.str() + "[" + BaseOffset.str() + ":" +
+                  BaseOffset.str() + " + " + Extent + "]";
+    Plan.Supported = true;
+    return Plan;
+  }
+
+  if (TileShape.size() != 2 || Strides.size() != 2 || Strides[1] != "1") {
+    Plan.Diagnostic = "unsupported flat TileLang copy region";
+    return Plan;
+  }
+
+  if (FlatLength.empty()) {
+    Plan.Diagnostic = "flat copy region needs a static 1D base length";
+    return Plan;
+  }
+
+  std::string Major = Strides[0];
+  std::string Row = "((" + BaseOffset.str() + ") // " + Major + ")";
+  std::string Col = "((" + BaseOffset.str() + ") % " + Major + ")";
+  std::string ViewShape =
+      "(T.ceildiv(" + FlatLength.str() + ", " + Major + "), " + Major + ")";
+  std::string View = "T.Tensor(" + ViewShape + ", " +
+                     tileLangType(ElementType) + ", " + Base.str() + ".data)";
+  Plan.Region =
+      View + "[" + Row + ":" + Row + " + " + std::to_string(TileShape[0]) +
+      ", " + Col + ":" + Col + " + " + std::to_string(TileShape[1]) + "]";
+  Plan.Supported = true;
+  return Plan;
+}
+
+TileLangReduceLayoutPlan TileLangEmitAnalysis::analyzeReduceLayout(
+    Value Src, StringRef SrcName, Type SrcType, Value Dst, StringRef DstName,
+    ArrayRef<int64_t> DstShape, unsigned Axis) const {
+  TileLangReduceLayoutPlan Plan;
+  SmallVector<int64_t, 4> SrcShape = shape(SrcType);
+  if (SrcShape.empty() || Axis >= SrcShape.size()) {
+    Plan.Diagnostic = "reduce source rank is empty or axis is out of range";
+    return Plan;
+  }
+
+  int64_t ReduceExtent = SrcShape[Axis];
+  if (ReduceExtent == ShapedType::kDynamic || ReduceExtent < 4 ||
+      ReduceExtent % 4 != 0) {
+    Plan.Diagnostic = "TileLang reduce layout currently requires a static "
+                      "reduce extent divisible by 4";
+    return Plan;
+  }
+
+  if (SrcShape.size() == 1 && Axis == 0 && DstShape.size() == 1 &&
+      DstShape[0] == 1) {
+    Plan.Entries.push_back(
+        {Src,
+         "reduce1_src_" + std::to_string(SrcShape[0]),
+         SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
+             "], forward_fn=lambda q: (q, 0))"});
+    Plan.Entries.push_back(
+        {Dst, "reduce1_dst",
+         DstName.str() +
+             ": TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), "
+             "replicate=" +
+             std::to_string(SrcShape[0]) + ")"});
+    Plan.Supported = true;
+    return Plan;
+  }
+
+  if (SrcShape.size() == 2 && Axis == 1 && DstShape.size() == 1 &&
+      DstShape[0] == SrcShape[0]) {
+    Plan.Entries.push_back(
+        {Src,
+         "reduce2_src_" + std::to_string(SrcShape[0]) + "x" +
+             std::to_string(SrcShape[1]),
+         SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
+             ", " + std::to_string(SrcShape[1]) +
+             "], forward_fn=lambda p, q: (p * 4 + q % 4, q // 4))"});
+    Plan.Entries.push_back(
+        {Dst,
+         "reduce2_dst_" + std::to_string(DstShape[0]),
+         DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
+             "], forward_fn=lambda p, rep: (p * 4 + rep, 0), replicate=4)"});
+    Plan.Supported = true;
+    return Plan;
+  }
+
+  if (SrcShape.size() == 2 && Axis == 0 && DstShape.size() == 1 &&
+      DstShape[0] == SrcShape[1]) {
+    Plan.Entries.push_back(
+        {Src,
+         "reduce2_axis0_src_" + std::to_string(SrcShape[0]) + "x" +
+             std::to_string(SrcShape[1]),
+         SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
+             ", " + std::to_string(SrcShape[1]) +
+             "], forward_fn=lambda p, q: (q * 4 + p % 4, p // 4))"});
+    Plan.Entries.push_back(
+        {Dst,
+         "reduce2_axis0_dst_" + std::to_string(DstShape[0]),
+         DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
+             "], forward_fn=lambda q, rep: (q * 4 + rep, 0), replicate=4)"});
+    Plan.Supported = true;
+    return Plan;
+  }
+
+  Plan.Diagnostic = "unsupported TileLang reduce layout shape";
+  return Plan;
+}
+
+} // namespace tile_lift

@@ -69,6 +69,8 @@ add_mlir_library(TileLiftIR
   lib/TileIR.cpp
   lib/AccessAnalysis.cpp
   lib/AffineBoundAnalysis.cpp
+  lib/TileLangEmitAnalysis.cpp
+  lib/TileLangPrintUtils.cpp
   lib/TileExtractBlockPass.cpp
   lib/LiftReductionsPass.cpp
   lib/LowerToTileIRPass.cpp
@@ -80,6 +82,7 @@ add_mlir_library(TileLiftIR
   lib/AssignLayoutPass.cpp
   lib/ScheduleReductionsPass.cpp
   lib/TileLangPrintPass.cpp
+  lib/TileLangPrintPassEntry.cpp
   lib/TritonPrintPass.cpp
   lib/Passes.cpp
 

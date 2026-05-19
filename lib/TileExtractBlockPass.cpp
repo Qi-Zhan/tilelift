@@ -10,6 +10,7 @@
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/IRMapping.h"
+#include "mlir/IR/Matchers.h"
 #include "mlir/IR/SymbolTable.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -18,6 +19,7 @@
 
 #include <cstdlib>
 #include <memory>
+#include <optional>
 
 using namespace mlir;
 
@@ -88,6 +90,79 @@ static bool hasDirectBlockNoop(Operation &Op) {
       return true;
   }
   return false;
+}
+
+static std::optional<SmallVector<int64_t, 4>>
+constantTripShape(affine::AffineParallelOp Op) {
+  AffineMap LowerMap = Op.getLowerBoundsMap();
+  AffineMap UpperMap = Op.getUpperBoundsMap();
+  if (LowerMap.getNumResults() != Op.getIVs().size() ||
+      UpperMap.getNumResults() != Op.getIVs().size())
+    return std::nullopt;
+
+  SmallVector<int64_t, 4> Shape;
+  ArrayRef<int64_t> Steps = Op.getSteps();
+  if (Steps.size() != Op.getIVs().size())
+    return std::nullopt;
+  for (auto It : llvm::seq<unsigned>(0, Op.getIVs().size())) {
+    auto Lower = LowerMap.getResult(It).dyn_cast<AffineConstantExpr>();
+    auto Upper = UpperMap.getResult(It).dyn_cast<AffineConstantExpr>();
+    if (!Lower || !Upper)
+      return std::nullopt;
+    int64_t Step = Steps[It];
+    int64_t Distance = Upper.getValue() - Lower.getValue();
+    if (Step <= 0 || Distance <= 0)
+      return std::nullopt;
+    Shape.push_back((Distance + Step - 1) / Step);
+  }
+  return Shape;
+}
+
+static std::optional<SmallVector<int64_t, 4>>
+constantTripShape(scf::ParallelOp Op) {
+  if (Op.getLowerBound().size() != Op.getInductionVars().size() ||
+      Op.getUpperBound().size() != Op.getInductionVars().size() ||
+      Op.getStep().size() != Op.getInductionVars().size())
+    return std::nullopt;
+
+  SmallVector<int64_t, 4> Shape;
+  for (auto It : llvm::seq<unsigned>(0, Op.getInductionVars().size())) {
+    std::optional<int64_t> Lower =
+        getConstantIntValue(Op.getLowerBound()[It]);
+    std::optional<int64_t> Upper =
+        getConstantIntValue(Op.getUpperBound()[It]);
+    std::optional<int64_t> Step = getConstantIntValue(Op.getStep()[It]);
+    if (!Lower || !Upper || !Step)
+      return std::nullopt;
+    int64_t Distance = *Upper - *Lower;
+    if (*Step <= 0 || Distance <= 0)
+      return std::nullopt;
+    Shape.push_back((Distance + *Step - 1) / *Step);
+  }
+  return Shape;
+}
+
+static std::optional<SmallVector<int64_t, 4>>
+directThreadShape(Block &BlockBody) {
+  for (Operation &Nested : BlockBody.without_terminator()) {
+    Block *Body = parallelBody(Nested);
+    if (!Body)
+      continue;
+    bool HasThreadNoop = false;
+    for (Operation &Op : Body->without_terminator()) {
+      if (!isPolygeistNoop(Op, "gpu_kernel.thread"))
+        continue;
+      HasThreadNoop = true;
+      break;
+    }
+    if (!HasThreadNoop)
+      continue;
+    if (auto Parallel = dyn_cast<affine::AffineParallelOp>(Nested))
+      return constantTripShape(Parallel);
+    if (auto Parallel = dyn_cast<scf::ParallelOp>(Nested))
+      return constantTripShape(Parallel);
+  }
+  return std::nullopt;
 }
 
 static Operation *findBlockParallel(func::FuncOp Func) {
@@ -189,6 +264,16 @@ cloneBlockProgram(func::FuncOp Func, Operation &BlockOp, SymbolTable &Symbols) {
   BlockFunc->setAttr("tile.extracted_block", UnitAttr::get(Ctx));
   BlockFunc->setAttr("tile.source_func",
                      SymbolRefAttr::get(Ctx, Func.getName()));
+  if (std::optional<SmallVector<int64_t, 4>> ThreadShape =
+          directThreadShape(*BlockBody)) {
+    int64_t Threads = 1;
+    for (int64_t Dim : *ThreadShape)
+      Threads *= Dim;
+    BlockFunc->setAttr("tile.block_shape",
+                       Builder.getDenseI64ArrayAttr(*ThreadShape));
+    BlockFunc->setAttr("tile.block_threads",
+                       Builder.getI64IntegerAttr(Threads));
+  }
   Block *Entry = BlockFunc.addEntryBlock();
 
   IRMapping Mapping;
