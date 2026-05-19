@@ -996,6 +996,11 @@ private:
 
   void coerceLoadOperands(Location Loc, Value &Ptr, Value &Mask,
                           Operation &ErrorOp) {
+    if (Mask && canUseUniformScalarLoad(Ptr)) {
+      Mask = Value();
+      return;
+    }
+
     if (!isa<RankedTensorType>(Ptr.getType()) && Mask) {
       if (auto Shape = rankedShape(Mask.getType())) {
         Type PtrTensorTy = RankedTensorType::get(*Shape, Ptr.getType());
@@ -1009,6 +1014,34 @@ private:
             Loc, Mask, RankedTensorType::get(*PtrShape, Builder.getI1Type()),
             ErrorOp);
     }
+  }
+
+  bool canUseUniformScalarLoad(Value Ptr) const {
+    if (isa<RankedTensorType>(Ptr.getType()))
+      return false;
+
+    auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>();
+    if (!AddPtr)
+      return false;
+
+    if (!isConstantIndexLike(AddPtr.getOffset()))
+      return false;
+
+    Value Base = AddPtr.getPtr();
+    auto MakePtr = Base.getDefiningOp<tile::MakePtrOp>();
+    if (!MakePtr || !MakePtr->hasAttr("tile.source_arg"))
+      return false;
+
+    return true;
+  }
+
+  bool isConstantIndexLike(Value V) const {
+    V = stripIndexCast(V);
+    if (V.getDefiningOp<arith::ConstantIndexOp>())
+      return true;
+    if (auto Constant = V.getDefiningOp<arith::ConstantOp>())
+      return isa<IntegerAttr>(Constant.getValue());
+    return false;
   }
 
   LogicalResult executeAffineStore(affine::AffineStoreOp Store) {

@@ -30,8 +30,8 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     %11 = tt.load %10 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
     %12 = math.exp %11 {tilelift.fast_math} : tensor<256xf32>
     %13 = tt.addptr %arg0, %c0 : !tt.ptr<f32>, index -> !tt.ptr<f32>
-    %14 = tt.splat %13 : !tt.ptr<f32> -> tensor<256x!tt.ptr<f32>>
-    %15 = tt.load %14 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+    %14 = tt.load %13 : !tt.ptr<f32> -> f32
+    %15 = tt.splat %14 : f32 -> tensor<256xf32>
     %16 = arith.divf %12, %15 : tensor<256xf32>
     %17 = tt.addptr %arg2, %9 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
     tt.store %17, %16 mask %6 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>

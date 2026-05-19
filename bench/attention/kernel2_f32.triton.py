@@ -4,7 +4,7 @@ import triton.language as tl
 from triton.language.extra import libdevice
 
 @triton.jit
-def launch_hecbench_master_attention_kernel2_f32_kernel(arg0, arg1, arg2, arg3, BLOCK: tl.constexpr):
+def launch_hecbench_master_attention_kernel2_f32_kernel(arg0, arg1, arg2, arg3: tl.constexpr, BLOCK: tl.constexpr):
     v0 = 0
     v1 = 256
     v2 = tl.program_id(0)
@@ -21,15 +21,10 @@ def launch_hecbench_master_attention_kernel2_f32_kernel(arg0, arg1, arg2, arg3, 
     v12 = tl.load(v11, mask=mask0)
     v13 = libdevice.fast_expf(v12)
     v14 = arg0 + v0
-    v15 = v14 + tl.full((256,), 0, tl.int32)
-    v18 = tl.max(mask0.to(tl.int32), axis=0)
-    v19 = v18 != 0
-    v17 = tl.load(v14, mask=v19, other=0)
-    v20 = tl.full((256,), v17, tl.float32)
-    v16 = tl.where(mask0, v20, tl.full((256,), 0, tl.float32))
-    v21 = libdevice.fast_dividef(v13, v16)
-    v22 = arg2 + v10
-    tl.store(v22, v21, mask=mask0)
+    v15 = tl.load(v14)
+    v17 = libdevice.fast_dividef(v13, v15)
+    v18 = arg2 + v10
+    tl.store(v18, v17, mask=mask0)
 
 def launch_hecbench_master_attention_kernel2_f32(arg0, arg1, arg2, arg3):
     v0 = 256
@@ -39,4 +34,3 @@ def launch_hecbench_master_attention_kernel2_f32(arg0, arg1, arg2, arg3):
     v4 = int(v3)
     grid = (v4,)
     launch_hecbench_master_attention_kernel2_f32_kernel[grid](arg0, arg1, arg2, arg3, BLOCK=128)
-

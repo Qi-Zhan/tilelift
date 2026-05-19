@@ -25,10 +25,11 @@ def launch_hecbench_master_attention_kernel2_f32(arg0: T.Tensor((D0_0,), T.float
         v10 = v8 * v6
         # v11 = ptr(arg1, _9)
         # v12 = ptr(arg0, v5)
+        v13 = arg0[v5]
         # v14 = ptr(arg2, _9)
         for i0 in T.Parallel(256):
             if (-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0):
-                arg2[((0 + i0) + (v10))] = ((T.__exp((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg1[((0 + i0) + (v10))], 0)))) / (T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg0[v5], 0)))
+                arg2[((0 + i0) + (v10))] = ((T.__exp((T.if_then_else((-(0 + i0) - (v8) * 256 + (v9) - 1 >= 0), arg1[((0 + i0) + (v10))], 0)))) / (v13))
 
 _compiled_launch_hecbench_master_attention_kernel2_f32 = None
 def run(*args):
