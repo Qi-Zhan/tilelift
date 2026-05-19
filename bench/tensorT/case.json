@@ -33,49 +33,56 @@
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["dim_input"]
+          "shape": ["dim_input"],
+          "init": {"type": "values", "values": [9, 76, 50]}
         },
         {
           "name": "shape_output",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["dim_output"]
+          "shape": ["dim_output"],
+          "init": {"type": "values", "values": [13, 11, 41]}
         },
         {
           "name": "shape_input_r",
           "kind": "tensor",
           "dtype": "float32",
           "c_type": "const float*",
-          "shape": ["dim_input"]
+          "shape": ["dim_input"],
+          "init": {"type": "values", "values": [0.1111111111111111, 0.013157894736842105, 0.02]}
         },
         {
           "name": "shape_output_r",
           "kind": "tensor",
           "dtype": "float32",
           "c_type": "const float*",
-          "shape": ["dim_output"]
+          "shape": ["dim_output"],
+          "init": {"type": "values", "values": [0.07692307692307693, 0.09090909090909091, 0.024390243902439025]}
         },
         {
           "name": "stride_input",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["dim_input"]
+          "shape": ["dim_input"],
+          "init": {"type": "values", "values": [143, 2638350, 1287]}
         },
         {
           "name": "stride_output_local",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["dim_output"]
+          "shape": ["dim_output"],
+          "init": {"type": "values", "values": [41, 533, 1]}
         },
         {
           "name": "stride_output_global",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["dim_output"]
+          "shape": ["dim_output"],
+          "init": {"type": "values", "values": [1, 13, 64350]}
         },
         {
           "name": "input",

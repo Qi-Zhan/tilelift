@@ -8,6 +8,7 @@ import importlib.util
 import json
 import math
 import operator
+import subprocess
 import sys
 import time
 import traceback
@@ -517,6 +518,13 @@ def initialized_tensor(arg: dict[str, Any], size: dict[str, int | float]) -> tor
         if limit < numel:
             raise ValueError(f"permutation_prefix limit {limit} is smaller than tensor size {numel}")
         return torch.randperm(limit, dtype=torch_dtype(dtype_name), device="cuda")[:numel].contiguous()
+    if init_type == "values":
+        values = init.get("values")
+        if not isinstance(values, list):
+            raise ValueError(f"tensor argument {arg['name']} values initializer must be a list")
+        if len(values) != numel:
+            raise ValueError(f"tensor argument {arg['name']} values initializer has {len(values)} values, expected {numel}")
+        return torch.tensor(values, dtype=torch_dtype(dtype_name), device="cuda").contiguous()
 
     raise NotImplementedError(f"unsupported tensor initializer: {init_type}")
 
@@ -732,6 +740,128 @@ def run_case(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat
     return {"case": cfg.name, "category": cfg.category, "implementations": implementations}
 
 
+def failed_subprocess_impl(
+    cfg: CaseConfig,
+    impl: ImplConfig,
+    backend: str,
+    status: str,
+    error: str,
+    stdout: str = "",
+    stderr: str = "",
+) -> dict[str, Any]:
+    return {
+        "implementation": impl.name,
+        "backend": backend,
+        "status": status,
+        "artifact": str(artifact_path(cfg, impl, backend)),
+        "error": error,
+        "stdout": stdout,
+        "stderr": stderr,
+        "results": [],
+    }
+
+
+def run_backend_subprocess(cfg: CaseConfig, impl: ImplConfig, backend: str, repeat: int) -> dict[str, Any]:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(cfg.root),
+        "--impl",
+        impl.name,
+        "--backend",
+        backend,
+        "--repeat",
+        str(repeat),
+        "--json",
+        "--worker",
+    ]
+    completed = subprocess.run(
+        cmd,
+        cwd=str(repo_root()),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if completed.stderr:
+        sys.stderr.write(completed.stderr)
+        sys.stderr.flush()
+    if completed.returncode != 0:
+        return failed_subprocess_impl(
+            cfg,
+            impl,
+            backend,
+            "subprocess_failed",
+            f"worker exited with status {completed.returncode}",
+            completed.stdout,
+            completed.stderr,
+        )
+    try:
+        payload = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        return failed_subprocess_impl(
+            cfg,
+            impl,
+            backend,
+            "subprocess_json_failed",
+            str(exc),
+            completed.stdout,
+            completed.stderr,
+        )
+
+    reports = payload.get("reports", [])
+    if len(reports) != 1:
+        return failed_subprocess_impl(
+            cfg,
+            impl,
+            backend,
+            "subprocess_json_failed",
+            f"expected one worker report, got {len(reports)}",
+            completed.stdout,
+            completed.stderr,
+        )
+    implementations = reports[0].get("implementations", [])
+    if len(implementations) != 1:
+        return failed_subprocess_impl(
+            cfg,
+            impl,
+            backend,
+            "subprocess_json_failed",
+            f"expected one worker implementation, got {len(implementations)}",
+            completed.stdout,
+            completed.stderr,
+        )
+    return implementations[0]
+
+
+def run_case_subprocesses(cfg: CaseConfig, backends: list[str], only_impl: str | None, repeat: int) -> dict[str, Any]:
+    log(f"[case] {cfg.name}")
+    implementations = []
+    for impl in cfg.implementations:
+        if only_impl is not None and impl.name != only_impl:
+            continue
+        for backend in backends:
+            implementations.append(run_backend_subprocess(cfg, impl, backend, repeat))
+    return {"case": cfg.name, "category": cfg.category, "implementations": implementations}
+
+
+def run_reports(path: Path, backends: list[str], only_impl: str | None, repeat: int, worker: bool) -> list[dict[str, Any]]:
+    reports = []
+    if worker:
+        global torch
+        if torch is None:
+            import torch as torch_module
+
+            torch = torch_module
+        torch.set_grad_enabled(False)
+        for case_dir in discover_cases(path):
+            reports.append(run_case(load_case(case_dir), backends, only_impl, repeat))
+        return reports
+
+    for case_dir in discover_cases(path):
+        reports.append(run_case_subprocesses(load_case(case_dir), backends, only_impl, repeat))
+    return reports
+
+
 def empty_backend_summary() -> dict[str, Any]:
     return {
         "num_implementations": 0,
@@ -840,6 +970,9 @@ def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None
             if impl["status"] == "cuda_build_failed":
                 print(f"  status: cuda_build_failed error={impl['error']}")
                 continue
+            if impl["status"] != "ok" and not impl["results"]:
+                print(f"  status: {impl['status']} error={impl.get('error', '')}")
+                continue
             for item in impl["results"]:
                 print(f"- {_format_size(item['size'])}")
                 if item["status"] != "ok":
@@ -886,24 +1019,16 @@ def main() -> None:
     parser.add_argument("--repeat", type=int, default=3, help="interleaved timing repeats; use 1 for a faster run")
     parser.add_argument("--json", action="store_true", help="write JSON report to stdout")
     parser.add_argument("--report", type=Path, help="also write JSON report to this path")
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-
-    global torch
-    if torch is None:
-        import torch as torch_module
-
-        torch = torch_module
-    torch.set_grad_enabled(False)
 
     path = resolve_path(args.path)
     backends = list(BACKENDS) if args.backend == "all" else [args.backend]
-    reports = []
 
     stdout = sys.stdout
     redirect = contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext()
     with redirect:
-        for case_dir in discover_cases(path):
-            reports.append(run_case(load_case(case_dir), backends, args.impl, args.repeat))
+        reports = run_reports(path, backends, args.impl, args.repeat, args.worker)
         summary = summarize_reports(reports, backends)
 
     payload = {"reports": reports, "summary": summary}

@@ -1555,8 +1555,12 @@ private:
     llvm::SmallPtrSet<Operation *, 16> BasesWithLoads;
     Func.walk([&](tile::LoadOp Load) {
       FailureOr<MemoryAccess> Access = accessFor(Load, Analysis);
-      if (succeeded(Access) && isLocalAccess(*Access))
+      if (succeeded(Access) && isLocalAccess(*Access)) {
         BasesWithLoads.insert(Access->Image.Base.getDefiningOp());
+        return;
+      }
+      if (tile::MakePtrOp Base = localMakePtrBase(Load.getPtr()))
+        BasesWithLoads.insert(Base.getOperation());
     });
 
     SmallVector<tile::StoreOp, 16> Stores;
