@@ -343,6 +343,29 @@ static bool sameRangeSet(const AccessImage &A, const AccessImage &B) {
   return A.Proof.RangeImage.isEqual(B.Proof.RangeImage);
 }
 
+static FailureOr<SmallVector<int64_t, 4>>
+constantAccessResults(const AccessImage &Image) {
+  AffineMap Map = Image.AccessMap.getAffineMap();
+  SmallVector<int64_t, 4> Results;
+  Results.reserve(Map.getNumResults());
+  for (AffineExpr Expr : Map.getResults()) {
+    auto Constant = Expr.dyn_cast<AffineConstantExpr>();
+    if (!Constant)
+      return failure();
+    Results.push_back(Constant.getValue());
+  }
+  return Results;
+}
+
+static bool sameConstantAccessImage(const AccessImage &A,
+                                    const AccessImage &B) {
+  if (A.Base != B.Base)
+    return false;
+  FailureOr<SmallVector<int64_t, 4>> AResults = constantAccessResults(A);
+  FailureOr<SmallVector<int64_t, 4>> BResults = constantAccessResults(B);
+  return succeeded(AResults) && succeeded(BResults) && *AResults == *BResults;
+}
+
 static bool disjointRangeSet(const AccessImage &A, const AccessImage &B) {
   if (A.Base != B.Base)
     return true;
@@ -358,7 +381,8 @@ static AliasResult classifyAlias(const MemoryAccess &A,
                                  const MemoryAccess &B) {
   if (A.Image.Base != B.Image.Base)
     return AliasResult::NoAlias;
-  if (sameAccessImage(A.Image, B.Image))
+  if (sameAccessImage(A.Image, B.Image) ||
+      sameConstantAccessImage(A.Image, B.Image))
     return AliasResult::MustAlias;
   if (disjointRangeSet(A.Image, B.Image))
     return AliasResult::NoAlias;
@@ -452,10 +476,7 @@ static void eraseAliasingStates(SmallVectorImpl<MemoryState> &States,
 }
 
 static bool hasConstantAccessExpr(const AccessImage &Image) {
-  AffineMap Map = Image.AccessMap.getAffineMap();
-  return llvm::all_of(Map.getResults(), [](AffineExpr Expr) {
-    return static_cast<bool>(Expr.dyn_cast<AffineConstantExpr>());
-  });
+  return succeeded(constantAccessResults(Image));
 }
 
 static Value scalarizeUniform(Value V, Location Loc, OpBuilder &Builder,
@@ -668,7 +689,9 @@ private:
         eraseAliasingStates(States, *Access);
         return false;
       }
-      States.push_back(MemoryState{*Access, Singleton});
+      MemoryAccess SingletonAccess = *Access;
+      SingletonAccess.Mask = Value();
+      States.push_back(MemoryState{SingletonAccess, Singleton});
       if (Local && EraseOriginal)
         ToErase.push_back(Store.getOperation());
       return true;
@@ -707,16 +730,19 @@ private:
     Value Current = State.Current;
     if (Current.getType() == Load.getType() &&
         (sameAccessImage(State.Access.Image, LoadAccess.Image) ||
+         sameConstantAccessImage(State.Access.Image, LoadAccess.Image) ||
          sameRangeSet(State.Access.Image, LoadAccess.Image)))
       return Current;
 
     if (!isa<RankedTensorType>(Current.getType())) {
       if (Current.getType() == Load.getType() &&
-          sameRangeSet(State.Access.Image, LoadAccess.Image))
+          (sameConstantAccessImage(State.Access.Image, LoadAccess.Image) ||
+           sameRangeSet(State.Access.Image, LoadAccess.Image)))
         return Current;
       if (auto LoadTensor = dyn_cast<RankedTensorType>(Load.getType())) {
         if (LoadTensor.getElementType() == Current.getType() &&
-            sameRangeSet(State.Access.Image, LoadAccess.Image))
+            (sameConstantAccessImage(State.Access.Image, LoadAccess.Image) ||
+             sameRangeSet(State.Access.Image, LoadAccess.Image)))
           return Builder.create<tile::SplatOp>(Load.getLoc(), Load.getType(),
                                                Current);
       }
@@ -859,6 +885,14 @@ private:
         Image = Analysis.getAccessImage(*Store);
       else
         return;
+      if (succeeded(Image) && isLocalBase(Image->Base))
+        Bases.insert(Image->Base);
+    });
+  }
+
+  void collectReadLocalBases(Operation *Scope, llvm::SetVector<Value> &Bases) {
+    Scope->walk([&](tile::LoadOp Load) {
+      FailureOr<AccessImage> Image = Analysis.getAccessImage(*Load);
       if (succeeded(Image) && isLocalBase(Image->Base))
         Bases.insert(Image->Base);
     });
@@ -1109,6 +1143,10 @@ private:
     finishLoopBody(For.getBody(), NewFor.getBody(), BodyMapping, BodyStates,
                    Carried);
 
+    llvm::SetVector<Value> ReadBases;
+    collectReadLocalBases(NewFor.getOperation(), ReadBases);
+    cancelScheduledStoresForBases(ReadBases);
+
     for (auto It : llvm::enumerate(For.getResults()))
       OuterMapping.map(It.value(), NewFor.getResult(It.index()));
     unsigned StateOffset = For.getNumResults();
@@ -1154,6 +1192,10 @@ private:
 
     finishLoopBody(For.getBody(), NewFor.getBody(), BodyMapping, BodyStates,
                    Carried);
+
+    llvm::SetVector<Value> ReadBases;
+    collectReadLocalBases(NewFor.getOperation(), ReadBases);
+    cancelScheduledStoresForBases(ReadBases);
 
     for (auto It : llvm::enumerate(For.getResults()))
       OuterMapping.map(It.value(), NewFor.getResult(It.index()));
@@ -1290,9 +1332,26 @@ private:
                                SmallVectorImpl<MemoryState> &States) {
     llvm::SetVector<Value> Bases;
     collectTouchedLocalBases(Op, Bases);
+    cancelScheduledStoresForBases(Bases);
     for (unsigned I = 0; I < States.size();) {
       if (!States[I].LoopCarried && Bases.contains(States[I].Access.Image.Base)) {
         States.erase(States.begin() + I);
+        continue;
+      }
+      ++I;
+    }
+  }
+
+  void cancelScheduledStoresForBases(const llvm::SetVector<Value> &Bases) {
+    for (unsigned I = 0; I < ToErase.size();) {
+      auto Store = dyn_cast_or_null<tile::StoreOp>(ToErase[I]);
+      if (!Store) {
+        ++I;
+        continue;
+      }
+      FailureOr<AccessImage> Image = Analysis.getAccessImage(*Store);
+      if (succeeded(Image) && Bases.contains(Image->Base)) {
+        ToErase.erase(ToErase.begin() + I);
         continue;
       }
       ++I;

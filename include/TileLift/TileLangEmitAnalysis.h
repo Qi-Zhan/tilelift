@@ -85,7 +85,8 @@ public:
   analyzeReduceLayout(mlir::Value Src, llvm::StringRef SrcName,
                       mlir::Type SrcType, mlir::Value Dst,
                       llvm::StringRef DstName,
-                      llvm::ArrayRef<int64_t> DstShape, unsigned Axis) const;
+                      llvm::ArrayRef<int64_t> DstShape, unsigned Axis,
+                      int64_t Threads) const;
 
   bool isBoolLike(mlir::Type Ty) const;
 

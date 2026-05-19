@@ -7,6 +7,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/Support/MathExtras.h"
 
 #include <functional>
 
@@ -481,6 +482,42 @@ analyzeAffineBound(AffineMap Map, ValueRange Operands,
     return constantBoundResult(Map, *Uniform, /*RequiresRuntimeMask=*/false);
 
   return computeMaxAffineBoundExpr(Map, Operands, LookupValueBounds);
+}
+
+FailureOr<int64_t> analyzeMaxTripCount(Value Lower, Value Upper, Value Step,
+                                       IntegerValueBoundLookup LookupValueBounds) {
+  std::optional<int64_t> StepValue = constantInteger(Step);
+  if (!StepValue || *StepValue <= 0)
+    return failure();
+
+  MLIRContext *Context = Lower.getContext();
+  AffineExpr Span = getAffineDimExpr(1, Context) - getAffineDimExpr(0, Context);
+  AffineMap SpanMap =
+      AffineMap::get(/*dimCount=*/2, /*symbolCount=*/0, Span, Context);
+  FailureOr<AffineBoundDomain> BoundDomain =
+      buildAffineBoundDomain(SpanMap, ValueRange{Lower, Upper},
+                             LookupValueBounds);
+  if (failed(BoundDomain) || BoundDomain->FlattenedExprs.size() != 1)
+    return failure();
+
+  ArrayRef<int64_t> Expr = BoundDomain->FlattenedExprs.front();
+  FlatLinearConstraints Bounded = BoundDomain->Domain;
+  unsigned ExprVar = Bounded.appendVar(presburger::VarKind::Local);
+  SmallVector<int64_t, 8> Eq;
+  Eq.reserve(Expr.size() + 1);
+  for (int64_t Coeff : Expr.drop_back())
+    Eq.push_back(-Coeff);
+  Eq.push_back(1);
+  Eq.push_back(-Expr.back());
+  Bounded.addEquality(Eq);
+
+  std::optional<int64_t> MaxSpan =
+      Bounded.getConstantBound64(presburger::BoundType::UB, ExprVar);
+  if (!MaxSpan)
+    return failure();
+  if (*MaxSpan <= 0)
+    return 0;
+  return llvm::divideCeil(*MaxSpan, *StepValue);
 }
 
 } // namespace tile_lift

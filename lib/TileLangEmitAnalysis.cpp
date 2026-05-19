@@ -3,6 +3,8 @@
 
 #include "mlir/IR/BuiltinTypes.h"
 
+#include <algorithm>
+
 using namespace mlir;
 
 namespace tile_lift {
@@ -136,7 +138,7 @@ TileLangCopyRegionPlan TileLangEmitAnalysis::analyzeFlatCopyRegion(
 
 TileLangReduceLayoutPlan TileLangEmitAnalysis::analyzeReduceLayout(
     Value Src, StringRef SrcName, Type SrcType, Value Dst, StringRef DstName,
-    ArrayRef<int64_t> DstShape, unsigned Axis) const {
+    ArrayRef<int64_t> DstShape, unsigned Axis, int64_t Threads) const {
   TileLangReduceLayoutPlan Plan;
   SmallVector<int64_t, 4> SrcShape = shape(SrcType);
   if (SrcShape.empty() || Axis >= SrcShape.size()) {
@@ -154,17 +156,22 @@ TileLangReduceLayoutPlan TileLangEmitAnalysis::analyzeReduceLayout(
 
   if (SrcShape.size() == 1 && Axis == 0 && DstShape.size() == 1 &&
       DstShape[0] == 1) {
+    int64_t ActiveThreads = std::min<int64_t>(Threads, SrcShape[0]);
+    if (ActiveThreads <= 0)
+      ActiveThreads = SrcShape[0];
     Plan.Entries.push_back(
         {Src,
          "reduce1_src_" + std::to_string(SrcShape[0]),
          SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
-             "], forward_fn=lambda q: (q, 0))"});
+             "], forward_fn=lambda q: (q % " +
+             std::to_string(ActiveThreads) + ", q // " +
+             std::to_string(ActiveThreads) + "))"});
     Plan.Entries.push_back(
         {Dst, "reduce1_dst",
          DstName.str() +
              ": TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), "
              "replicate=" +
-             std::to_string(SrcShape[0]) + ")"});
+             std::to_string(ActiveThreads) + ")"});
     Plan.Supported = true;
     return Plan;
   }

@@ -1887,7 +1887,7 @@ private:
                         unsigned Axis, StringRef Indent,
                         std::string *Diagnostic = nullptr) {
     TileLangReduceLayoutPlan Plan = EmitAnalysis.analyzeReduceLayout(
-        Src, SrcName, SrcType, Dst, DstName, DstShape, Axis);
+        Src, SrcName, SrcType, Dst, DstName, DstShape, Axis, CurrentThreads);
     if (!Plan.Supported) {
       if (Diagnostic)
         *Diagnostic = Plan.Diagnostic;

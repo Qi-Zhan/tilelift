@@ -31,6 +31,10 @@ mlir::FailureOr<AffineBoundResult>
 analyzeAffineBound(mlir::AffineMap Map, mlir::ValueRange Operands,
                    IntegerValueBoundLookup LookupValueBounds);
 
+mlir::FailureOr<int64_t>
+analyzeMaxTripCount(mlir::Value Lower, mlir::Value Upper, mlir::Value Step,
+                    IntegerValueBoundLookup LookupValueBounds);
+
 } // namespace tile_lift
 
 #endif // TILE_LIFT_AFFINE_BOUND_ANALYSIS_H

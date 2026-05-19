@@ -423,6 +423,13 @@ private:
     std::optional<int64_t> MaxTrip =
         matchSmallWindowTripCount(For.getLowerBound(), For.getUpperBound(),
                                   For.getStep());
+    if (!MaxTrip) {
+      auto LookupValueBounds = [&](Value V) { return integerBoundsForValue(V); };
+      FailureOr<int64_t> AnalyzedTrip =
+          analyzeMaxTripCount(Lower, Upper, Step, LookupValueBounds);
+      if (succeeded(AnalyzedTrip))
+        MaxTrip = *AnalyzedTrip;
+    }
     if (!MaxTrip)
       return For.emitError("tilelift lower requires scalar loop bounds");
 
@@ -654,6 +661,9 @@ private:
     for (const ThreadContext &Context : llvm::reverse(ContextStack)) {
       for (auto It : llvm::enumerate(Context.IVs)) {
         if (It.value() == V)
+          return IntegerValueBounds{Context.Bounds[It.index()].first,
+                                    Context.Bounds[It.index()].second - 1};
+        if (Context.Coordinates[It.index()] == V)
           return IntegerValueBounds{Context.Bounds[It.index()].first,
                                     Context.Bounds[It.index()].second - 1};
         auto Mapped = ValueMap.find(V);

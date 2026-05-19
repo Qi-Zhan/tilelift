@@ -912,11 +912,11 @@
               "size": {},
               "status": "ok",
               "correct": true,
-              "max_abs_err": null,
-              "max_rel_err": null,
-              "cuda_ms": 0.761324,
-              "backend_ms": 1.588367,
-              "speedup_vs_cuda": 0.479,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.761078,
+              "backend_ms": 0.086057,
+              "speedup_vs_cuda": 8.844,
               "source": "regenerated"
             }
           ]
