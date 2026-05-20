@@ -211,6 +211,34 @@ static void addValueFacts(FlatLinearConstraints &Domain,
     Upper[Pos] = *Divisor;
     Upper.back() = *Divisor - 1;
     Domain.addInequality(Upper);
+    return;
+  }
+
+  if (auto Select = dyn_cast<arith::SelectOp>(Def)) {
+    auto Cmp = Select.getCondition().getDefiningOp<arith::CmpIOp>();
+    if (!Cmp)
+      return;
+
+    Value TrueValue = Select.getTrueValue();
+    Value FalseValue = Select.getFalseValue();
+    Value Lhs = Cmp.getLhs();
+    Value Rhs = Cmp.getRhs();
+
+    if (Cmp.getPredicate() == arith::CmpIPredicate::slt && TrueValue == Lhs &&
+        FalseValue == Rhs) {
+      unsigned LhsPos = ensureValueVar(Domain, ValueToVar, Lhs);
+      unsigned RhsPos = ensureValueVar(Domain, ValueToVar, Rhs);
+      addValueFacts(Domain, ValueToVar, Visited, Lhs, LhsPos,
+                    LookupValueBounds);
+      addValueFacts(Domain, ValueToVar, Visited, Rhs, RhsPos,
+                    LookupValueBounds);
+
+      SmallVector<int64_t, 8> Upper = emptyConstraint(Domain.getNumVars());
+      Upper[Pos] = -1;
+      Upper[RhsPos] = 1;
+      Domain.addInequality(Upper);
+      return;
+    }
   }
 }
 

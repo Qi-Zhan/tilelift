@@ -196,10 +196,9 @@ private:
 
   LogicalResult executeAffineParallel(affine::AffineParallelOp Parallel) {
     FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>> Bounds =
-        constantParallelBounds(Parallel);
+        lowerParallelBounds(Parallel);
     if (failed(Bounds))
-      return Parallel.emitError(
-          "tilelift lower currently requires constant affine.parallel bounds");
+      return failure();
 
     OpBuilder::InsertionGuard Guard(Builder);
     if (Builder.getInsertionBlock() == Parallel->getBlock())
@@ -224,8 +223,13 @@ private:
     Context.LaneAxis = 0;
 
     ContextStack.push_back(std::move(Context));
+    std::optional<Value> SavedMask = CurrentMask;
+    if (std::optional<Value> RuntimeMask = emitParallelRuntimeMask(Parallel))
+      CurrentMask =
+          combinePredicates(Parallel.getLoc(), CurrentMask, *RuntimeMask);
     if (failed(executeRegion(Parallel.getRegion())))
       return failure();
+    CurrentMask = SavedMask;
     for (Value IV : ContextStack.back().IVs)
       ValueMap.erase(IV);
     ContextStack.pop_back();
@@ -233,6 +237,74 @@ private:
     EraseRoots.push_back(Parallel.getOperation());
     EraseRootSet.insert(Parallel.getOperation());
     return success();
+  }
+
+  FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>>
+  lowerParallelBounds(affine::AffineParallelOp Parallel) {
+    FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>> ConstantBounds =
+        constantParallelBounds(Parallel);
+    if (succeeded(ConstantBounds))
+      return ConstantBounds;
+
+    AffineMap LowerMap = Parallel.getLowerBoundsMap();
+    AffineMap UpperMap = Parallel.getUpperBoundsMap();
+    if (LowerMap.getNumResults() != Parallel.getIVs().size() ||
+        UpperMap.getNumResults() != Parallel.getIVs().size())
+      return Parallel.emitError(
+          "tilelift lower requires one affine.parallel bound per IV");
+
+    SmallVector<std::pair<int64_t, int64_t>, 4> Bounds;
+    for (auto It : llvm::seq<unsigned>(0, Parallel.getIVs().size())) {
+      auto Lower = LowerMap.getResult(It).dyn_cast<AffineConstantExpr>();
+      if (!Lower)
+        return Parallel.emitError(
+            "tilelift lower currently requires constant affine.parallel lower "
+            "bounds");
+
+      AffineMap OneResultUpper =
+          AffineMap::get(UpperMap.getNumDims(), UpperMap.getNumSymbols(),
+                         UpperMap.getResult(It));
+      auto LookupValueBounds = [&](Value V) { return integerBoundsForValue(V); };
+      FailureOr<AffineBoundResult> UpperBound = analyzeAffineBound(
+          OneResultUpper, Parallel.getUpperBoundsOperands(), LookupValueBounds);
+      if (failed(UpperBound) || UpperBound->Map.getNumInputs() != 0 ||
+          UpperBound->Map.getNumResults() != 1)
+        return Parallel.emitError(
+            "tilelift lower requires statically bounded affine.parallel upper "
+            "bounds");
+      auto Upper = UpperBound->Map.getResult(0).dyn_cast<AffineConstantExpr>();
+      if (!Upper)
+        return Parallel.emitError(
+            "tilelift lower requires statically bounded affine.parallel upper "
+            "bounds");
+      if (Upper.getValue() <= Lower.getValue())
+        return Parallel.emitError(
+            "tilelift lower requires positive affine.parallel bounds");
+      Bounds.push_back({Lower.getValue(), Upper.getValue()});
+    }
+    return Bounds;
+  }
+
+  std::optional<Value> emitParallelRuntimeMask(
+      affine::AffineParallelOp Parallel) {
+    AffineMap UpperMap = Parallel.getUpperBoundsMap();
+    std::optional<Value> Mask;
+    for (auto It : llvm::enumerate(Parallel.getIVs())) {
+      AffineExpr UpperExpr = UpperMap.getResult(It.index());
+      if (UpperExpr.isa<AffineConstantExpr>())
+        continue;
+      Value RuntimeUpper = emitAffineExpr(
+          Parallel.getLoc(), UpperExpr, Parallel.getUpperBoundsOperands(),
+          UpperMap.getNumDims(), *Parallel);
+      Value Coordinate = ContextStack.back().Coordinates[It.index()];
+      coerceBinaryOperands(Parallel.getLoc(), Coordinate, RuntimeUpper,
+                           *Parallel);
+      Value Active = Builder.create<arith::CmpIOp>(
+          Parallel.getLoc(), arith::CmpIPredicate::slt, Coordinate,
+          RuntimeUpper);
+      Mask = combinePredicates(Parallel.getLoc(), Mask, Active);
+    }
+    return Mask;
   }
 
   LogicalResult executeAffineIf(affine::AffineIfOp If) {

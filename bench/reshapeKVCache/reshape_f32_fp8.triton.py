@@ -137,34 +137,36 @@ def launch_hecbench_master_reshape_kv_cache_f32_fp8_kernel(arg0, arg1, arg2, arg
     v118 = tl.broadcast_to(v117, (512, 8))
     v119 = v116 + v118
     v120 = arg3 + v119
-    v121 = arg1 + v70
-    v122 = tl.load(v121, mask=v73)
-    v123 = tl.full((512, 8), arg11, tl.float32)
-    v124 = libdevice.fast_dividef(v122, v123)
-    v125 = v124.to(tl.int32, bitcast=True)
-    v126 = v125 & v78
-    v127 = v125 ^ v126
-    v128 = v127 >= v81
-    v129 = v127 < v84
-    v130 = v127.to(tl.float32, bitcast=True)
-    v131 = v130 + v87
-    v132 = v131.to(tl.int32, bitcast=True)
-    v133 = v132 + v90
-    v134 = v133.to(tl.int8)
-    v135 = v127 + v93
-    v136 = v127 >> v95
-    v137 = v136 & v97
-    v138 = v137.to(tl.int8)
-    v139 = v138.to(tl.int32)
-    v140 = v135 + v139
-    v141 = v140 >> v95
-    v142 = v141.to(tl.int8)
-    v143 = tl.where(v129, v134, v142)
-    v144 = tl.where(v128, v83, v143)
-    v145 = v126 >> v106
-    v146 = v145.to(tl.int8)
-    v147 = v144 | v146
-    tl.store(v120, v147, mask=v73)
+    v121 = v65 + v50
+    v122 = v121 + v68
+    v123 = arg1 + v122
+    v124 = tl.load(v123, mask=v73)
+    v125 = tl.full((512, 8), arg11, tl.float32)
+    v126 = libdevice.fast_dividef(v124, v125)
+    v127 = v126.to(tl.int32, bitcast=True)
+    v128 = v127 & v78
+    v129 = v127 ^ v128
+    v130 = v129 >= v81
+    v131 = v129 < v84
+    v132 = v129.to(tl.float32, bitcast=True)
+    v133 = v132 + v87
+    v134 = v133.to(tl.int32, bitcast=True)
+    v135 = v134 + v90
+    v136 = v135.to(tl.int8)
+    v137 = v129 + v93
+    v138 = v129 >> v95
+    v139 = v138 & v97
+    v140 = v139.to(tl.int8)
+    v141 = v140.to(tl.int32)
+    v142 = v137 + v141
+    v143 = v142 >> v95
+    v144 = v143.to(tl.int8)
+    v145 = tl.where(v131, v136, v144)
+    v146 = tl.where(v130, v83, v145)
+    v147 = v128 >> v106
+    v148 = v147.to(tl.int8)
+    v149 = v146 | v148
+    tl.store(v120, v149, mask=v73)
 
 def launch_hecbench_master_reshape_kv_cache_f32_fp8(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11):
     grid = (1024,)
