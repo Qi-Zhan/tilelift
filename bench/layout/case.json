@@ -25,21 +25,24 @@
       "output_dtype": "int32",
       "cuda": "aos.cu",
       "launch_symbol": "launch_hecbench_master_layout_aos_i32",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "input",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["tree_num * tree_size"]
+          "shape": [
+            "tree_num * tree_size"
+          ]
         },
         {
           "name": "output",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "int*",
-          "shape": ["tree_num"]
+          "shape": [
+            "tree_num"
+          ]
         },
         {
           "name": "tree_num",
@@ -64,21 +67,24 @@
       "output_dtype": "int32",
       "cuda": "soa.cu",
       "launch_symbol": "launch_hecbench_master_layout_soa_i32",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "input",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "const int*",
-          "shape": ["tree_num * tree_size"]
+          "shape": [
+            "tree_num * tree_size"
+          ]
         },
         {
           "name": "output",
           "kind": "tensor",
           "dtype": "int32",
           "c_type": "int*",
-          "shape": ["tree_num"]
+          "shape": [
+            "tree_num"
+          ]
         },
         {
           "name": "tree_num",

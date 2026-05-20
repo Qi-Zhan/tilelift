@@ -24,7 +24,6 @@
       "output_dtype": "float32",
       "cuda": "rotary_f32_direct.cu",
       "launch_symbol": "launch_hecbench_master_rotary_f32_direct",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "out1",

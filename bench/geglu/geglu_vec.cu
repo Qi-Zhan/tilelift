@@ -42,7 +42,7 @@ extern "C" void launch_hecbench_master_geglu_vec_f32(
     const float *x_and_gate,
     int64_t n) {
   constexpr int BLOCK_DIM_X = 160;
-  constexpr int DIM_LAST = 1280;
+  constexpr int DIM_LAST = 5120;
   constexpr int VEC_ELEMS = 8;
   constexpr int FOR_LOOP = 2;
   dim3 grid_dim(n * DIM_LAST / (BLOCK_DIM_X * VEC_ELEMS * FOR_LOOP));

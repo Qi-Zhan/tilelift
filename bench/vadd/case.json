@@ -143,13 +143,52 @@
           "c_type": "size_t"
         }
       ]
-    }
-  ],
-  "unsupported_implementations": [
+    },
     {
       "name": "tv_elementwise_add",
-      "kernel": "tv_elementwise_add_kernel",
-      "diagnosis": "The upstream TV-layout half add path is present in main.cu, but it uses a different 2-D tiled launch shape and has not been extracted or validated yet."
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "tv_elementwise_add.cu",
+      "launch_symbol": "launch_hecbench_master_vadd_tv_elementwise_add",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
     }
   ]
 }

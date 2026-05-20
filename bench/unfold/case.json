@@ -25,7 +25,6 @@
       "output_dtype": "int32",
       "cuda": "backward_i32_direct.cu",
       "launch_symbol": "launch_hecbench_master_unfold_backward_i32_direct",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "grad_out",
@@ -52,7 +51,13 @@
           "c_type": "const int64_t*",
           "shape": [
             1
-          ]
+          ],
+          "init": {
+            "type": "values",
+            "values": [
+              0
+            ]
+          }
         },
         {
           "name": "grad_in_dim_size",
@@ -60,13 +65,53 @@
           "c_type": "int64_t"
         }
       ]
-    }
-  ],
-  "unsupported_implementations": [
+    },
     {
       "name": "backward_i32",
-      "kernel": "unfold_backward_elementwise_kernel",
-      "diagnosis": "The original upstream lambda-capture launcher is copied for tracking in backward_i32.cu, but the active implementation remains the direct repaired equivalent. The lambda launcher path has not been activated in the metadata runner or validated yet."
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "backward_i32.cu",
+      "launch_symbol": "launch_hecbench_master_unfold_backward_i32",
+      "cuda_signature": [
+        {
+          "name": "grad_out",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "grad_in",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "idx_dim",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            1
+          ],
+          "init": {
+            "type": "values",
+            "values": [
+              0
+            ]
+          }
+        },
+        {
+          "name": "grad_in_dim_size",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        }
+      ]
     }
   ]
 }

@@ -26,7 +26,6 @@
       "output_dtype": "float32",
       "cuda": "merge_f32.cu",
       "launch_symbol": "launch_hecbench_master_attention_merge_f32",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "output",
@@ -105,7 +104,6 @@
       "output_dtype": "float16",
       "cuda": "merge_f16.cu",
       "launch_symbol": "launch_hecbench_master_attention_merge_f16",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "output",
@@ -184,7 +182,6 @@
       "output_dtype": "bfloat16",
       "cuda": "merge_bf16.cu",
       "launch_symbol": "launch_hecbench_master_attention_merge_bf16",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "output",

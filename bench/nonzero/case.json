@@ -26,7 +26,6 @@
       "output_dtype": "int64",
       "cuda": "write_indices_i64_scalar_dims.cu",
       "launch_symbol": "launch_hecbench_master_nonzero_write_indices_i64_scalar_dims",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "indices",

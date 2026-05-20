@@ -26,7 +26,6 @@
       "output_dtype": "float32",
       "cuda": "loss_bwd_f32.cu",
       "launch_symbol": "launch_hecbench_master_cross_entropy_loss_bwd_f32",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "log_softmax",
@@ -111,7 +110,6 @@
       "output_dtype": "float16",
       "cuda": "loss_bwd_f16.cu",
       "launch_symbol": "launch_hecbench_master_cross_entropy_loss_bwd_f16",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "log_softmax",

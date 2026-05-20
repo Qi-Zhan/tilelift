@@ -15,7 +15,7 @@ from triton.language.extra import libdevice
 )
 @triton.jit
 def launch_hecbench_master_geglu_scalar_repaired_kernel(arg0, arg1, arg2, BLOCK: tl.constexpr):
-    v0 = 1280
+    v0 = 5120
     v1 = 256
     v2 = 1.0
     v3 = 0.5
@@ -52,7 +52,7 @@ def launch_hecbench_master_geglu_scalar_repaired_kernel(arg0, arg1, arg2, BLOCK:
     tl.store(v33, v32, mask=v14)
 
 def launch_hecbench_master_geglu_scalar_repaired(arg0, arg1, arg2):
-    v0 = 1280
+    v0 = 5120
     v1 = 256
     v2 = 255
     v3 = arg2 * v0

@@ -25,21 +25,24 @@
       "output_dtype": "float16",
       "cuda": "base_half.cu",
       "launch_symbol": "launch_hecbench_master_gelu_base_half",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "src",
           "kind": "tensor",
           "dtype": "float16",
           "c_type": "half*",
-          "shape": ["batch_size * seq_len * hidden_dim"]
+          "shape": [
+            "batch_size * seq_len * hidden_dim"
+          ]
         },
         {
           "name": "bias",
           "kind": "tensor",
           "dtype": "float16",
           "c_type": "const half*",
-          "shape": ["hidden_dim"]
+          "shape": [
+            "hidden_dim"
+          ]
         },
         {
           "name": "batch_size",
@@ -64,21 +67,24 @@
       "output_dtype": "float16",
       "cuda": "optimized_half2.cu",
       "launch_symbol": "launch_hecbench_master_gelu_optimized_half2",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "src",
           "kind": "tensor",
           "dtype": "float16",
           "c_type": "half*",
-          "shape": ["batch_size * seq_len * hidden_dim"]
+          "shape": [
+            "batch_size * seq_len * hidden_dim"
+          ]
         },
         {
           "name": "bias",
           "kind": "tensor",
           "dtype": "float16",
           "c_type": "const half*",
-          "shape": ["hidden_dim"]
+          "shape": [
+            "hidden_dim"
+          ]
         },
         {
           "name": "batch_size",

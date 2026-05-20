@@ -27,21 +27,24 @@
       "output_dtype": "float32",
       "cuda": "scatter_sum_f32_flat.cu",
       "launch_symbol": "launch_hecbench_master_scatter_sum_f32_flat",
-      "allow_mismatched_tensor_shapes": true,
       "cuda_signature": [
         {
           "name": "src_data",
           "kind": "tensor",
           "dtype": "float32",
           "c_type": "const float*",
-          "shape": ["numel"]
+          "shape": [
+            "numel"
+          ]
         },
         {
           "name": "index_data",
           "kind": "tensor",
           "dtype": "int64",
           "c_type": "const int64_t*",
-          "shape": ["numel"],
+          "shape": [
+            "numel"
+          ],
           "random_min": 0,
           "random_max": "N - 1"
         },
@@ -50,7 +53,9 @@
           "kind": "tensor",
           "dtype": "float32",
           "c_type": "float*",
-          "shape": ["N * K"]
+          "shape": [
+            "N * K"
+          ]
         },
         {
           "name": "E",

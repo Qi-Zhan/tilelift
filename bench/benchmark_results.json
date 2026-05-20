@@ -32,7 +32,9 @@
       "Regenerated rows replace stale artifact rows; unchanged rows keep the full-suite measurement.",
       "Targeted retests are recorded in each Triton result source field where applicable.",
       "TileLang rows marked correct=false or failed are not usable as best-backend results.",
-      "Updated adam_f32, attention/kernel2_f32, and storeKVCache/store_256x1 rows after benchmark-size retuning on CUDA_VISIBLE_DEVICES=0."
+      "Updated adam_f32, attention/kernel2_f32, and storeKVCache/store_256x1 rows after benchmark-size retuning on CUDA_VISIBLE_DEVICES=0.",
+      "Updated geglu_scalar_repaired to use the recorded dim_last=5120 shape instead of the stale 1280 wrapper constant.",
+      "Updated benchmark results from report.json generated on 2026-05-20."
     ]
   },
   "reports": [
@@ -53,11 +55,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 1.189112663269043e-05,
-              "max_rel_err": 0.024211799242060354,
-              "cuda_ms": 0.067706880569458,
-              "backend_ms": 0.05429247856140137,
-              "speedup_vs_cuda": 1.2470766184101505
+              "max_abs_err": 2.5063753128051758e-05,
+              "max_rel_err": 0.16810635788369233,
+              "cuda_ms": 0.06746111869812012,
+              "backend_ms": 0.053903360366821286,
+              "speedup_vs_cuda": 1.251519724169997
             }
           ]
         },
@@ -74,11 +76,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 1.8537044525146484e-05,
-              "max_rel_err": 0.010476068173700875,
-              "cuda_ms": 0.06756351947784424,
-              "backend_ms": 0.14022656440734863,
-              "speedup_vs_cuda": 0.4818168352294278
+              "max_abs_err": 1.074373722076416e-05,
+              "max_rel_err": 0.006425060271575658,
+              "cuda_ms": 0.06746111869812012,
+              "backend_ms": 0.14010368347167967,
+              "speedup_vs_cuda": 0.48150853015764283
             }
           ]
         }
@@ -148,9 +150,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.2175154876708985,
-              "backend_ms": 1.3332890319824218,
-              "speedup_vs_cuda": 0.9131669566505144
+              "cuda_ms": 2.689720458984375,
+              "backend_ms": 2.6958642578125,
+              "speedup_vs_cuda": 0.9977210281228661
             }
           ]
         },
@@ -169,9 +171,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.2164300537109376,
-              "backend_ms": 1.2311961364746093,
-              "speedup_vs_cuda": 0.9880067177550177
+              "cuda_ms": 1.2183961486816406,
+              "backend_ms": 1.2354150390625,
+              "speedup_vs_cuda": 0.9862241515258109
             }
           ]
         },
@@ -189,9 +191,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.04601856231689453,
-              "backend_ms": 0.04411392211914063,
-              "speedup_vs_cuda": 1.0431754898739212
+              "cuda_ms": 0.045977602005004885,
+              "backend_ms": 0.043970561027526854,
+              "speedup_vs_cuda": 1.0456451073303696
             }
           ]
         },
@@ -209,9 +211,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.04585472106933594,
-              "backend_ms": 0.04720640182495117,
-              "speedup_vs_cuda": 0.9713665794603986
+              "cuda_ms": 0.04599808216094971,
+              "backend_ms": 0.0474726390838623,
+              "speedup_vs_cuda": 0.968938804512053
             }
           ]
         },
@@ -230,9 +232,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 5.146234741210938,
-              "backend_ms": 30.6258935546875,
-              "speedup_vs_cuda": 0.1680354152613213
+              "cuda_ms": 5.145763549804688,
+              "backend_ms": 9.0281982421875,
+              "speedup_vs_cuda": 0.5699657242526265
             }
           ]
         },
@@ -251,9 +253,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 5.145333862304687,
-              "backend_ms": 10.058096923828124,
-              "speedup_vs_cuda": 0.5115613720240794
+              "cuda_ms": 5.145108642578125,
+              "backend_ms": 10.161828002929688,
+              "speedup_vs_cuda": 0.5063172335818688
             }
           ]
         }
@@ -300,9 +302,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.2411315155029297,
-              "backend_ms": 0.2429542350769043,
-              "speedup_vs_cuda": 0.9924976834694911
+              "cuda_ms": 0.2410905647277832,
+              "backend_ms": 0.2429337692260742,
+              "speedup_vs_cuda": 0.9924127283573503
             }
           ]
         },
@@ -321,11 +323,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 7.152557373046875e-07,
-              "max_rel_err": 0.7198416119988247,
-              "cuda_ms": 0.2409062385559082,
-              "backend_ms": 0.6129868698120117,
-              "speedup_vs_cuda": 0.3930039131666692
+              "max_abs_err": 9.5367431640625e-07,
+              "max_rel_err": 8.070788422702401,
+              "cuda_ms": 0.2411929512023926,
+              "backend_ms": 0.6066995239257813,
+              "speedup_vs_cuda": 0.3975492672908347
             }
           ]
         },
@@ -346,9 +348,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.12339200019836426,
-              "backend_ms": 0.12494848251342773,
-              "speedup_vs_cuda": 0.9875430074559233
+              "cuda_ms": 0.12351488113403321,
+              "backend_ms": 0.12521471977233886,
+              "speedup_vs_cuda": 0.9864246101305323
             }
           ]
         },
@@ -368,10 +370,10 @@
               "status": "ok",
               "correct": false,
               "max_abs_err": 0.001953125,
-              "max_rel_err": 59604.644775390625,
-              "cuda_ms": 0.12333056449890137,
-              "backend_ms": 0.5064908981323242,
-              "speedup_vs_cuda": 0.2435000608178361
+              "max_rel_err": 0.2,
+              "cuda_ms": 0.12331007957458497,
+              "backend_ms": 0.4718182373046875,
+              "speedup_vs_cuda": 0.2613508122937491
             }
           ]
         },
@@ -393,8 +395,8 @@
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
               "cuda_ms": 0.12351488113403321,
-              "backend_ms": 0.12511232376098633,
-              "speedup_vs_cuda": 0.9872319322435026
+              "backend_ms": 0.1254195213317871,
+              "speedup_vs_cuda": 0.984813845743237
             }
           ]
         },
@@ -413,11 +415,11 @@
               },
               "status": "ok",
               "correct": false,
-              "max_abs_err": 0.0078125,
-              "max_rel_err": 0.4666666666666667,
+              "max_abs_err": 0.015625,
+              "max_rel_err": 0.20915032679738563,
               "cuda_ms": 0.1232691192626953,
-              "backend_ms": 0.5036441421508789,
-              "speedup_vs_cuda": 0.24475439888223105
+              "backend_ms": 0.4700979232788086,
+              "speedup_vs_cuda": 0.26222008896130794
             }
           ]
         }
@@ -449,9 +451,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 2.6086605834960936,
-              "backend_ms": 1.9679437255859376,
-              "speedup_vs_cuda": 1.3255768188795076
+              "cuda_ms": 2.5643212890625,
+              "backend_ms": 1.9202458190917968,
+              "speedup_vs_cuda": 1.3354130307521388
             }
           ]
         },
@@ -472,9 +474,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 2.537717742919922,
-              "backend_ms": 4.570808410644531,
-              "speedup_vs_cuda": 0.5552010749367807
+              "cuda_ms": 2.537000885009766,
+              "backend_ms": 4.556615600585937,
+              "speedup_vs_cuda": 0.5567730762023313
             }
           ]
         }
@@ -500,9 +502,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.4579096984863282,
-              "backend_ms": 1.6785203552246093,
-              "speedup_vs_cuda": 0.8685683756818307
+              "cuda_ms": 1.4589543151855469,
+              "backend_ms": 1.647431640625,
+              "speedup_vs_cuda": 0.8855932344677143
             }
           ]
         },
@@ -522,9 +524,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.431900177001953,
-              "backend_ms": 2.237276153564453,
-              "speedup_vs_cuda": 0.6400194158958132
+              "cuda_ms": 1.439764404296875,
+              "backend_ms": 2.070425567626953,
+              "speedup_vs_cuda": 0.6953953944584836
             }
           ]
         }
@@ -555,9 +557,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 10.212147216796875,
-              "backend_ms": 13.912760009765625,
-              "speedup_vs_cuda": 0.7340130362076812
+              "cuda_ms": 10.210918579101563,
+              "backend_ms": 13.954661865234375,
+              "speedup_vs_cuda": 0.7317209601860938
             }
           ]
         },
@@ -581,10 +583,118 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 0.0001068115234375,
-              "max_rel_err": 2.170257122203108,
-              "cuda_ms": 10.210549926757812,
-              "backend_ms": 90.720009765625,
-              "speedup_vs_cuda": 0.11255014139809676
+              "max_rel_err": 0.1853834350768155,
+              "cuda_ms": 10.212003784179688,
+              "backend_ms": 93.11919921875,
+              "speedup_vs_cuda": 0.10966593215852581
+            }
+          ]
+        },
+        {
+          "implementation": "conv3d_s2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/convolution3D/conv3d_s2.triton.py",
+          "results": [
+            {
+              "size": {
+                "N": 32,
+                "C": 96,
+                "M": 256,
+                "Win": 26,
+                "Hin": 26,
+                "K": 5,
+                "Hout": 22,
+                "Wout": 22
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 10.251510009765624,
+              "backend_ms": 14.01337890625,
+              "speedup_vs_cuda": 0.7315516178038565
+            }
+          ]
+        },
+        {
+          "implementation": "conv3d_s2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/convolution3D/conv3d_s2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "N": 32,
+                "C": 96,
+                "M": 256,
+                "Win": 26,
+                "Hin": 26,
+                "K": 5,
+                "Hout": 22,
+                "Wout": 22
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0001220703125,
+              "max_rel_err": 3.0465195870190858,
+              "cuda_ms": 10.259149169921875,
+              "backend_ms": 94.65259765625,
+              "speedup_vs_cuda": 0.10838740218393207
+            }
+          ]
+        },
+        {
+          "implementation": "conv3d_s3",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/convolution3D/conv3d_s3.triton.py",
+          "results": [
+            {
+              "size": {
+                "N": 32,
+                "C": 96,
+                "M": 256,
+                "Win": 26,
+                "Hin": 26,
+                "K": 5,
+                "Hout": 22,
+                "Wout": 22
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 10.405089111328126,
+              "backend_ms": 14.15266357421875,
+              "speedup_vs_cuda": 0.7352035930736455
+            }
+          ]
+        },
+        {
+          "implementation": "conv3d_s3",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/convolution3D/conv3d_s3.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "N": 32,
+                "C": 96,
+                "M": 256,
+                "Win": 26,
+                "Hin": 26,
+                "K": 5,
+                "Hout": 22,
+                "Wout": 22
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.00011444091796875,
+              "max_rel_err": 2.333441821646211,
+              "cuda_ms": 10.4073828125,
+              "backend_ms": 97.700576171875,
+              "speedup_vs_cuda": 0.10652324909723476
             }
           ]
         }
@@ -637,9 +747,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.6105702209472657,
-              "backend_ms": 1.1523276519775392,
-              "speedup_vs_cuda": 0.5298581700260775
+              "cuda_ms": 0.6174105453491211,
+              "backend_ms": 1.1619532775878907,
+              "speedup_vs_cuda": 0.5313557414552926
             }
           ]
         },
@@ -666,9 +776,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.4392140960693359,
-              "backend_ms": 0.7633100891113281,
-              "speedup_vs_cuda": 0.5754071671981751
+              "cuda_ms": 0.4398489761352539,
+              "backend_ms": 0.7667302703857422,
+              "speedup_vs_cuda": 0.5736684635053808
             }
           ]
         }
@@ -695,9 +805,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.574648323059082,
-              "backend_ms": 0.7284121704101563,
-              "speedup_vs_cuda": 0.7889054389845072
+              "cuda_ms": 0.5792768096923828,
+              "backend_ms": 0.729886703491211,
+              "speedup_vs_cuda": 0.7936530517977277
             }
           ]
         },
@@ -718,9 +828,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.5726822280883789,
-              "backend_ms": 0.9752166748046875,
-              "speedup_vs_cuda": 0.5872358860179184
+              "cuda_ms": 0.5754470443725586,
+              "backend_ms": 0.6063513565063476,
+              "speedup_vs_cuda": 0.9490323361163857
             }
           ]
         },
@@ -741,9 +851,9 @@
               "correct": true,
               "max_abs_err": 0.0009765625,
               "max_rel_err": 0.0018709073900841909,
-              "cuda_ms": 0.35313663482666013,
-              "backend_ms": 0.6195199966430665,
-              "speedup_vs_cuda": 0.5700165236637521
+              "cuda_ms": 0.35305473327636716,
+              "backend_ms": 0.6234521484375,
+              "speedup_vs_cuda": 0.5662900258844169
             }
           ]
         },
@@ -763,10 +873,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 0.0009765625,
-              "max_rel_err": 0.0035087719298245615,
-              "cuda_ms": 0.35317760467529297,
-              "backend_ms": 0.7709696197509766,
-              "speedup_vs_cuda": 0.45809535891877223
+              "max_rel_err": 0.0018709073900841909,
+              "cuda_ms": 0.3543040084838867,
+              "backend_ms": 0.445296630859375,
+              "speedup_vs_cuda": 0.795658408194371
             }
           ]
         }
@@ -789,6 +899,66 @@
           "status": "missing",
           "artifact": "/data/qizhan/tilelift/bench/dense-embedding/dense_esuhm2.tilelang.py",
           "results": []
+        },
+        {
+          "implementation": "dense_esuhm",
+          "backend": "triton",
+          "status": "missing",
+          "artifact": "/data/qizhan/tilelift/bench/dense-embedding/dense_esuhm.triton.py",
+          "results": []
+        },
+        {
+          "implementation": "dense_esuhm",
+          "backend": "tilelang",
+          "status": "missing",
+          "artifact": "/data/qizhan/tilelift/bench/dense-embedding/dense_esuhm.tilelang.py",
+          "results": []
+        },
+        {
+          "implementation": "dense_esuhm3",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/dense-embedding/dense_esuhm3.triton.py",
+          "results": [
+            {
+              "size": {
+                "nrows": 100000,
+                "batch_size": 256,
+                "embedding_dim": 12288,
+                "repeat": 1000
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 9.526599731445312,
+              "backend_ms": 8.022159423828125,
+              "speedup_vs_cuda": 1.187535578406553
+            }
+          ]
+        },
+        {
+          "implementation": "dense_esuhm3",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/dense-embedding/dense_esuhm3.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "nrows": 100000,
+                "batch_size": 256,
+                "embedding_dim": 12288,
+                "repeat": 1000
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 9.291345825195313,
+              "backend_ms": 10.081546020507812,
+              "speedup_vs_cuda": 0.9216191451484644
+            }
+          ]
         }
       ]
     },
@@ -863,9 +1033,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.3172735595703124,
-              "backend_ms": 1.085808639526367,
-              "speedup_vs_cuda": 1.2131728479752297
+              "cuda_ms": 1.3166387939453126,
+              "backend_ms": 0.9917440032958984,
+              "speedup_vs_cuda": 1.3275994506341149
             }
           ]
         },
@@ -888,9 +1058,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.2552397155761719,
-              "backend_ms": 12.46203857421875,
-              "speedup_vs_cuda": 0.10072507062953488
+              "cuda_ms": 1.2513075256347657,
+              "backend_ms": 12.267479248046875,
+              "speedup_vs_cuda": 0.10200200875285673
             }
           ]
         }
@@ -949,9 +1119,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.1629158020019532,
-              "backend_ms": 0.8561663818359375,
-              "speedup_vs_cuda": 1.3582824865281808
+              "cuda_ms": 1.1625676727294922,
+              "backend_ms": 0.8777318572998047,
+              "speedup_vs_cuda": 1.3245134753407917
             }
           ]
         },
@@ -970,8 +1140,48 @@
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
               "cuda_ms": 1.1532288360595704,
-              "backend_ms": 1.8307481384277344,
-              "speedup_vs_cuda": 0.6299221678029263
+              "backend_ms": 1.807052764892578,
+              "speedup_vs_cuda": 0.6381821596272675
+            }
+          ]
+        },
+        {
+          "implementation": "ref_e5m2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/f8cast/ref_e5m2.triton.py",
+          "results": [
+            {
+              "size": {
+                "nelems": 268435456
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.1774976348876953,
+              "backend_ms": 0.8871731567382812,
+              "speedup_vs_cuda": 1.327246689041856
+            }
+          ]
+        },
+        {
+          "implementation": "ref_e5m2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/f8cast/ref_e5m2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "nelems": 268435456
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.1700633239746094,
+              "backend_ms": 1.6644505310058593,
+              "speedup_vs_cuda": 0.7029727241382884
             }
           ]
         }
@@ -995,10 +1205,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 1.9073486328125e-06,
-              "max_rel_err": 112256.03913089799,
-              "cuda_ms": 1.2455321502685548,
-              "backend_ms": 1.1680767822265625,
-              "speedup_vs_cuda": 1.0663101683215965
+              "max_rel_err": 108490.2052639336,
+              "cuda_ms": 5.006520385742188,
+              "backend_ms": 4.661698608398438,
+              "speedup_vs_cuda": 1.073969127202373
             }
           ]
         },
@@ -1017,9 +1227,47 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.24368896484375,
-              "backend_ms": 1.656115264892578,
-              "speedup_vs_cuda": 0.7509676356521117
+              "cuda_ms": 4.981882934570312,
+              "backend_ms": 6.601912231445312,
+              "speedup_vs_cuda": 0.7546121123575832
+            }
+          ]
+        },
+        {
+          "implementation": "geglu_vec",
+          "backend": "triton",
+          "status": "failed",
+          "artifact": "/data/qizhan/tilelift/bench/geglu/geglu_vec.triton.py",
+          "results": [
+            {
+              "size": {
+                "n": 131072,
+                "dim_last": 5120
+              },
+              "status": "failed",
+              "error": "at 12:10:\ndef launch_hecbench_master_geglu_vec_f32_kernel(arg0, arg1, arg2, BLOCK: tl.constexpr):\n    v0 = 5120\n    v1 = 2\n    v2 = 2560\n    v3 = 1280\n    v4 = 8\n    v5 = 1.0\n    v6 = 0.707106769\n    v7 = 0.5\n    v8 = tl.program_id(0)\n    v9 = v8\n    v10 = tl.arange(0, 160)\n          ^\narange's range must be a power of 2",
+              "traceback": "Traceback (most recent call last):\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/language/core.py\", line 43, in wrapper\n    return fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/language/core.py\", line 1657, in arange\n    return _semantic.arange(start, end)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/language/semantic.py\", line 589, in arange\n    raise ValueError(\"arange's range must be a power of 2\")\nValueError: arange's range must be a power of 2\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/data/qizhan/tilelift/scripts/run_bench.py\", line 692, in run_impl\n    maybe_out = backend_fn()\n                ^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/scripts/run_bench.py\", line 644, in <lambda>\n    lambda: runner(\n            ^^^^^^^\n  File \"/data/qizhan/tilelift/bench/geglu/geglu_vec.triton.py\", line 82, in launch_hecbench_master_geglu_vec_f32\n    launch_hecbench_master_geglu_vec_f32_kernel[grid](arg0, arg1, arg2, BLOCK=128)\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/jit.py\", line 370, in <lambda>\n    return lambda *args, **kwargs: self.run(grid=grid, warmup=False, *args, **kwargs)\n                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 240, in run\n    benchmark()\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 229, in benchmark\n    timings = {config: self._bench(*args, config=config, **kwargs) for config in pruned_configs}\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 229, in <dictcomp>\n    timings = {config: self._bench(*args, config=config, **kwargs) for config in pruned_configs}\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 164, in _bench\n    return self.do_bench(kernel_call, quantiles=(0.5, 0.2, 0.8))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/testing.py\", line 149, in do_bench\n    fn()\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 150, in kernel_call\n    self.fn.run(\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/jit.py\", line 739, in run\n    kernel = self._do_compile(key, signature, device, constexprs, options, attrs, warmup)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/jit.py\", line 884, in _do_compile\n    kernel = self.compile(src, target=target, options=options.__dict__)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/compiler/compiler.py\", line 307, in compile\n    module = src.make_ir(target, options, codegen_fns, module_map, context)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/compiler/compiler.py\", line 80, in make_ir\n    return ast_to_ttir(self.fn, self, context=context, options=options, codegen_fns=codegen_fns,\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntriton.compiler.errors.CompilationError: at 12:10:\ndef launch_hecbench_master_geglu_vec_f32_kernel(arg0, arg1, arg2, BLOCK: tl.constexpr):\n    v0 = 5120\n    v1 = 2\n    v2 = 2560\n    v3 = 1280\n    v4 = 8\n    v5 = 1.0\n    v6 = 0.707106769\n    v7 = 0.5\n    v8 = tl.program_id(0)\n    v9 = v8\n    v10 = tl.arange(0, 160)\n          ^\narange's range must be a power of 2\n"
+            }
+          ]
+        },
+        {
+          "implementation": "geglu_vec",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/geglu/geglu_vec.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "n": 131072,
+                "dim_last": 5120
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 4.7214593505859375,
+              "backend_ms": 5.645721435546875,
+              "speedup_vs_cuda": 0.8362898177827989
             }
           ]
         }
@@ -1045,9 +1293,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.0604338836669922,
-              "backend_ms": 0.517283821105957,
-              "speedup_vs_cuda": 2.050003963780997
+              "cuda_ms": 1.1641651153564454,
+              "backend_ms": 0.5193113708496093,
+              "speedup_vs_cuda": 2.241747785055882
             }
           ]
         },
@@ -1067,9 +1315,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.0466508483886718,
-              "backend_ms": 1.0875904083251953,
-              "speedup_vs_cuda": 0.9623575570148994
+              "cuda_ms": 1.0452377319335937,
+              "backend_ms": 1.087447052001953,
+              "speedup_vs_cuda": 0.9611849423007277
             }
           ]
         },
@@ -1089,9 +1337,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.6020710372924805,
-              "backend_ms": 0.5606195068359375,
-              "speedup_vs_cuda": 1.0739387944070835
+              "cuda_ms": 0.6076006317138671,
+              "backend_ms": 0.560742416381836,
+              "speedup_vs_cuda": 1.0835645992938818
             }
           ]
         },
@@ -1111,9 +1359,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.5599846267700195,
-              "backend_ms": 1.1129446411132813,
-              "speedup_vs_cuda": 0.5031558678514912
+              "cuda_ms": 0.5601075363159179,
+              "backend_ms": 1.1133132934570313,
+              "speedup_vs_cuda": 0.503099657219296
             }
           ]
         }
@@ -1144,9 +1392,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 4.526346130371094,
-              "backend_ms": 3.734466552734375,
-              "speedup_vs_cuda": 1.2120462364449094
+              "cuda_ms": 4.531056518554688,
+              "backend_ms": 3.7727642822265626,
+              "speedup_vs_cuda": 1.2009911512098512
             }
           ]
         },
@@ -1165,10 +1413,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 4.023661139329829e-07,
-              "cuda_ms": 4.444856262207031,
-              "backend_ms": 18.547117919921874,
-              "speedup_vs_cuda": 0.2396521271605607
+              "max_rel_err": 4.1005676518314623e-07,
+              "cuda_ms": 4.437647399902343,
+              "backend_ms": 18.628055419921875,
+              "speedup_vs_cuda": 0.23822386716524782
             }
           ]
         }
@@ -1219,9 +1467,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 45.227734375,
-              "backend_ms": 53.9892041015625,
-              "speedup_vs_cuda": 0.8377181165686246
+              "cuda_ms": 45.160849609375,
+              "backend_ms": 52.7151904296875,
+              "speedup_vs_cuda": 0.8566951810524402
             }
           ]
         },
@@ -1241,9 +1489,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 45.6401416015625,
-              "backend_ms": 104.687314453125,
-              "speedup_vs_cuda": 0.4359663044178903
+              "cuda_ms": 45.6532763671875,
+              "backend_ms": 92.51052734375,
+              "speedup_vs_cuda": 0.4934927697206758
             }
           ]
         },
@@ -1262,10 +1510,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 0.25,
-              "max_rel_err": 17.624685138539043,
-              "cuda_ms": 25.13809326171875,
-              "backend_ms": 2.62498291015625,
-              "speedup_vs_cuda": 9.576478827522129
+              "max_rel_err": 135.76923076923077,
+              "cuda_ms": 25.11026123046875,
+              "backend_ms": 2.606714782714844,
+              "speedup_vs_cuda": 9.632914731206954
             }
           ]
         },
@@ -1284,10 +1532,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 0.25,
-              "max_rel_err": 53.09756097560975,
-              "cuda_ms": 25.0134521484375,
-              "backend_ms": 10.793175048828125,
-              "speedup_vs_cuda": 2.317524920635226
+              "max_rel_err": 74.4375,
+              "cuda_ms": 24.99336181640625,
+              "backend_ms": 10.79393310546875,
+              "speedup_vs_cuda": 2.3155008996436486
             }
           ]
         }
@@ -1317,11 +1565,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 3.814697265625e-06,
-              "max_rel_err": 0.8035330723047877,
-              "cuda_ms": 0.8569446563720703,
-              "backend_ms": 0.9617407989501953,
-              "speedup_vs_cuda": 0.8910349413350073
+              "max_abs_err": 2.86102294921875e-06,
+              "max_rel_err": 0.7427871703606298,
+              "cuda_ms": 0.8577843475341796,
+              "backend_ms": 0.9641165161132812,
+              "speedup_vs_cuda": 0.8897102509894066
             }
           ]
         }
@@ -1347,9 +1595,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.7596031951904297,
-              "backend_ms": 0.08439807891845703,
-              "speedup_vs_cuda": 9.000242717898072
+              "cuda_ms": 0.7597055816650391,
+              "backend_ms": 0.06082560062408447,
+              "speedup_vs_cuda": 12.489898560314856
             }
           ]
         },
@@ -1369,9 +1617,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.7596441650390625,
-              "backend_ms": 0.052838401794433595,
-              "speedup_vs_cuda": 14.376743793168425
+              "cuda_ms": 0.7595827484130859,
+              "backend_ms": 0.053084158897399904,
+              "speedup_vs_cuda": 14.309028610233678
             }
           ]
         },
@@ -1391,9 +1639,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.16887807846069336,
-              "backend_ms": 0.12718079566955567,
-              "speedup_vs_cuda": 1.3278583261853198
+              "cuda_ms": 0.1694924736022949,
+              "backend_ms": 0.07784448146820068,
+              "speedup_vs_cuda": 2.1773216341807387
             }
           ]
         },
@@ -1413,9 +1661,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.16922624588012694,
-              "backend_ms": 0.045342721939086915,
-              "speedup_vs_cuda": 3.7321589583321497
+              "cuda_ms": 0.16906240463256836,
+              "backend_ms": 0.04517888069152832,
+              "speedup_vs_cuda": 3.7420671350158075
             }
           ]
         }
@@ -1447,9 +1695,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.3972274780273437,
-              "backend_ms": 1.204142074584961,
-              "speedup_vs_cuda": 1.1603510146499405
+              "cuda_ms": 1.3989068603515624,
+              "backend_ms": 1.20268798828125,
+              "speedup_vs_cuda": 1.1631502717098945
             }
           ]
         },
@@ -1470,9 +1718,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.3990911865234374,
-              "backend_ms": 1.5929959106445313,
-              "speedup_vs_cuda": 0.8782766968669496
+              "cuda_ms": 1.3983538818359376,
+              "backend_ms": 1.5868313598632813,
+              "speedup_vs_cuda": 0.8812240022508866
             }
           ]
         }
@@ -1523,9 +1771,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.5020851135253905,
-              "backend_ms": 1.4135501098632812,
-              "speedup_vs_cuda": 1.0626330846316248
+              "cuda_ms": 1.5021466064453124,
+              "backend_ms": 1.4142259216308595,
+              "speedup_vs_cuda": 1.0621687691264097
             }
           ]
         },
@@ -1545,9 +1793,97 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.5024946594238282,
-              "backend_ms": 1.4160076904296874,
-              "speedup_vs_cuda": 1.061078036213134
+              "cuda_ms": 1.5022285461425782,
+              "backend_ms": 1.4174617004394532,
+              "speedup_vs_cuda": 1.0598018596741237
+            }
+          ]
+        },
+        {
+          "implementation": "sum_topk3",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/moe-sum/sum_topk3.triton.py",
+          "results": [
+            {
+              "size": {
+                "num_tokens": 16384,
+                "hidden_size": 12288,
+                "topk": 3
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.9474432373046875,
+              "backend_ms": 1.8587239074707032,
+              "speedup_vs_cuda": 1.0477313115075337
+            }
+          ]
+        },
+        {
+          "implementation": "sum_topk3",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/moe-sum/sum_topk3.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "num_tokens": 16384,
+                "hidden_size": 12288,
+                "topk": 3
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.9483648681640624,
+              "backend_ms": 1.881026611328125,
+              "speedup_vs_cuda": 1.035798673144976
+            }
+          ]
+        },
+        {
+          "implementation": "sum_topk4",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/moe-sum/sum_topk4.triton.py",
+          "results": [
+            {
+              "size": {
+                "num_tokens": 16384,
+                "hidden_size": 12288,
+                "topk": 4
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 2.3907737731933594,
+              "backend_ms": 2.315776062011719,
+              "speedup_vs_cuda": 1.0323855628408602
+            }
+          ]
+        },
+        {
+          "implementation": "sum_topk4",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/moe-sum/sum_topk4.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "num_tokens": 16384,
+                "hidden_size": 12288,
+                "topk": 4
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 2.3912652587890624,
+              "backend_ms": 2.3720140075683593,
+              "speedup_vs_cuda": 1.008115993901924
             }
           ]
         }
@@ -1574,9 +1910,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.0682803201675415,
-              "backend_ms": 0.06946815967559815,
-              "speedup_vs_cuda": 0.9829009503979433
+              "cuda_ms": 0.06817791938781738,
+              "backend_ms": 0.06938623905181884,
+              "speedup_vs_cuda": 0.9825856008264251
             }
           ]
         },
@@ -1597,9 +1933,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.06819839954376221,
+              "cuda_ms": 0.06825984001159668,
               "backend_ms": 0.06856704235076905,
-              "speedup_vs_cuda": 0.9946236151601673
+              "speedup_vs_cuda": 0.9955196793001395
             }
           ]
         }
@@ -1626,9 +1962,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.09371647834777833,
-              "backend_ms": 0.09658368110656738,
-              "speedup_vs_cuda": 0.970313797052056
+              "cuda_ms": 0.09375743865966797,
+              "backend_ms": 0.09656319618225098,
+              "speedup_vs_cuda": 0.9709438209016249
             }
           ]
         },
@@ -1649,9 +1985,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.09349120140075684,
-              "backend_ms": 0.466431999206543,
-              "speedup_vs_cuda": 0.20043908128043667
+              "cuda_ms": 0.09363455772399902,
+              "backend_ms": 0.47065086364746095,
+              "speedup_vs_cuda": 0.19894695825765146
             }
           ]
         }
@@ -1681,18 +2017,37 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 6.066319580078125,
-              "backend_ms": 4.4970394897460935,
-              "speedup_vs_cuda": 1.348958485668231
+              "cuda_ms": 6.066688232421875,
+              "backend_ms": 4.497510375976563,
+              "speedup_vs_cuda": 1.3488992187382314
             }
           ]
         },
         {
           "implementation": "avgpool2d_grad_f32",
           "backend": "tilelang",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/pool/avgpool2d_grad_f32.tilelang.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "batch_size": 128,
+                "channels": 48,
+                "input_height": 224,
+                "input_width": 224,
+                "output_height": 54,
+                "output_width": 54,
+                "repeat": 100
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 6.06803955078125,
+              "backend_ms": 40.4284814453125,
+              "speedup_vs_cuda": 0.15009318514694822
+            }
+          ]
         }
       ]
     },
@@ -1716,9 +2071,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.05287936210632324,
-              "backend_ms": 0.04902912139892578,
-              "speedup_vs_cuda": 1.0785296696644826
+              "cuda_ms": 0.05292031764984131,
+              "backend_ms": 0.04909056186676025,
+              "speedup_vs_cuda": 1.0780140955297197
             }
           ]
         },
@@ -1738,9 +2093,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.05277696132659912,
-              "backend_ms": 0.05095424175262451,
-              "speedup_vs_cuda": 1.0357716945887185
+              "cuda_ms": 0.05279744148254394,
+              "backend_ms": 0.05081088066101074,
+              "speedup_vs_cuda": 1.0390971539105318
             }
           ]
         }
@@ -1771,9 +2126,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.09656319618225098,
-              "backend_ms": 0.07086080074310303,
-              "speedup_vs_cuda": 1.3627166948385014
+              "cuda_ms": 0.09648127555847168,
+              "backend_ms": 0.06864895820617675,
+              "speedup_vs_cuda": 1.4054295662973468
             }
           ]
         },
@@ -1793,9 +2148,55 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.09648127555847168,
-              "backend_ms": 0.10018815994262695,
-              "speedup_vs_cuda": 0.9630007738810851
+              "cuda_ms": 0.09637887954711914,
+              "backend_ms": 0.06653952121734619,
+              "speedup_vs_cuda": 1.44844564228686
+            }
+          ]
+        },
+        {
+          "implementation": "static_scaled_azp",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/quant_vllm/static_scaled_azp.triton.py",
+          "results": [
+            {
+              "size": {
+                "num_tokens": 4096,
+                "hidden_size": 5137,
+                "scale": 0.1,
+                "azp": 54
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.10022912025451661,
+              "backend_ms": 0.06918144226074219,
+              "speedup_vs_cuda": 1.44878622039646
+            }
+          ]
+        },
+        {
+          "implementation": "static_scaled_azp",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/quant_vllm/static_scaled_azp.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "num_tokens": 4096,
+                "hidden_size": 5137,
+                "scale": 0.1,
+                "azp": 54
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.10006527900695801,
+              "backend_ms": 0.12179455757141114,
+              "speedup_vs_cuda": 0.821590726238217
             }
           ]
         }
@@ -1819,9 +2220,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.055173120498657226,
-              "backend_ms": 0.05203968048095703,
-              "speedup_vs_cuda": 1.0602125145416068
+              "cuda_ms": 0.05521408081054688,
+              "backend_ms": 0.05214208126068115,
+              "speedup_vs_cuda": 1.0589159365255763
             }
           ]
         },
@@ -1839,9 +2240,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.054968318939208984,
-              "backend_ms": 0.05584896087646484,
-              "speedup_vs_cuda": 0.984231722069032
+              "cuda_ms": 0.055009279251098636,
+              "backend_ms": 0.05543935775756836,
+              "speedup_vs_cuda": 0.9922423613139528
             }
           ]
         },
@@ -1859,9 +2260,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.059944958686828614,
-              "backend_ms": 0.053821439743041995,
-              "speedup_vs_cuda": 1.11377471455654
+              "cuda_ms": 0.060108799934387204,
+              "backend_ms": 0.05324800014495849,
+              "speedup_vs_cuda": 1.1288461495408535
             }
           ]
         },
@@ -1879,9 +2280,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.059658241271972653,
-              "backend_ms": 0.10299391746520996,
-              "speedup_vs_cuda": 0.5792404322529479
+              "cuda_ms": 0.05961728096008301,
+              "backend_ms": 0.10059776306152343,
+              "speedup_vs_cuda": 0.5926302846676855
             }
           ]
         },
@@ -1900,8 +2301,8 @@
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
               "cuda_ms": 0.04009984016418457,
-              "backend_ms": 0.03962879896163941,
-              "speedup_vs_cuda": 1.0118863355662415
+              "backend_ms": 0.039772160053253174,
+              "speedup_vs_cuda": 1.0082389317173786
             }
           ]
         },
@@ -1919,9 +2320,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.040017919540405275,
-              "backend_ms": 0.04128767967224121,
-              "speedup_vs_cuda": 0.969246028308788
+              "cuda_ms": 0.0399564790725708,
+              "backend_ms": 0.04106239795684814,
+              "speedup_vs_cuda": 0.973067357502123
             }
           ]
         },
@@ -1939,9 +2340,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.03934207916259766,
-              "backend_ms": 0.039464960098266604,
-              "speedup_vs_cuda": 0.9968863281411415
+              "cuda_ms": 0.03932159900665283,
+              "backend_ms": 0.03964927911758423,
+              "speedup_vs_cuda": 0.9917355342083364
             }
           ]
         },
@@ -1959,9 +2360,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.0392192006111145,
-              "backend_ms": 0.053452801704406736,
-              "speedup_vs_cuda": 0.7337164631331421
+              "cuda_ms": 0.039157760143280027,
+              "backend_ms": 0.05324800014495849,
+              "speedup_vs_cuda": 0.7353846160734634
             }
           ]
         }
@@ -1991,9 +2392,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.21741567611694335,
-              "backend_ms": 0.10067968368530274,
-              "speedup_vs_cuda": 2.159479133809414
+              "cuda_ms": 0.21760000228881837,
+              "backend_ms": 0.09846783638000488,
+              "speedup_vs_cuda": 2.209858673537431
             }
           ]
         },
@@ -2017,9 +2418,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.21729280471801757,
-              "backend_ms": 0.10045439720153809,
-              "speedup_vs_cuda": 2.163098985921649
+              "cuda_ms": 0.21757951736450196,
+              "backend_ms": 0.0922009563446045,
+              "speedup_vs_cuda": 2.359840136053366
             }
           ]
         }
@@ -2070,11 +2471,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 2.86102294921875e-06,
-              "max_rel_err": 3.561888646337464e-07,
-              "cuda_ms": 0.09807871818542481,
-              "backend_ms": 0.12173312187194824,
-              "speedup_vs_cuda": 0.8056863791646974
+              "max_abs_err": 1.9073486328125e-06,
+              "max_rel_err": 3.5002501512108065e-07,
+              "cuda_ms": 0.0981606388092041,
+              "backend_ms": 0.12165120124816894,
+              "speedup_vs_cuda": 0.8069023388347477
             }
           ]
         }
@@ -2099,9 +2500,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.07550975799560547,
-              "backend_ms": 0.07602176189422608,
-              "speedup_vs_cuda": 0.9932650350917546
+              "cuda_ms": 0.07542784214019775,
+              "backend_ms": 0.07630847930908204,
+              "speedup_vs_cuda": 0.9884595109631614
             }
           ]
         },
@@ -2120,9 +2521,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.07542784214019775,
-              "backend_ms": 0.07546879768371582,
-              "speedup_vs_cuda": 0.9994573181927489
+              "cuda_ms": 0.07555071830749512,
+              "backend_ms": 0.07563263893127442,
+              "speedup_vs_cuda": 0.9989168614907944
             }
           ]
         }
@@ -2154,10 +2555,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 0.0006016847172081829,
-              "cuda_ms": 0.21407743453979491,
-              "backend_ms": 0.21575679779052734,
-              "speedup_vs_cuda": 0.9922164063059423
+              "max_rel_err": 0.009433962264150943,
+              "cuda_ms": 0.18655231475830078,
+              "backend_ms": 0.1863475227355957,
+              "speedup_vs_cuda": 1.001098979045703
             }
           ]
         },
@@ -2178,10 +2579,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 0.00023348120476301658,
-              "cuda_ms": 0.18698240280151368,
-              "backend_ms": 0.1863270378112793,
-              "speedup_vs_cuda": 1.003517283363342
+              "max_rel_err": 0.00029533372711163615,
+              "cuda_ms": 0.1866752052307129,
+              "backend_ms": 0.18677759170532227,
+              "speedup_vs_cuda": 0.9994518267760358
             }
           ]
         }
@@ -2227,9 +2628,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 47.9742236328125,
-              "backend_ms": 44.7558642578125,
-              "speedup_vs_cuda": 1.0719092219169517
+              "cuda_ms": 47.9735498046875,
+              "backend_ms": 44.2433349609375,
+              "speedup_vs_cuda": 1.0843113397089845
             }
           ]
         },
@@ -2249,9 +2650,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 48.3049755859375,
-              "backend_ms": 113.901787109375,
-              "speedup_vs_cuda": 0.4240932193588175
+              "cuda_ms": 48.3093505859375,
+              "backend_ms": 84.738447265625,
+              "speedup_vs_cuda": 0.5700995491987811
             }
           ]
         },
@@ -2271,9 +2672,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 27.64664794921875,
-              "backend_ms": 34.62177734375,
-              "speedup_vs_cuda": 0.7985334685369521
+              "cuda_ms": 27.6077978515625,
+              "backend_ms": 34.67535400390625,
+              "speedup_vs_cuda": 0.7961792646284858
             }
           ]
         },
@@ -2291,11 +2692,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 0.28179931640625,
-              "max_rel_err": 1675.9788797627245,
-              "cuda_ms": 27.53229736328125,
-              "backend_ms": 11.466690673828126,
-              "speedup_vs_cuda": 2.4010674174826816
+              "max_abs_err": 0.273468017578125,
+              "max_rel_err": 2217.2130736956456,
+              "cuda_ms": 27.51774658203125,
+              "backend_ms": 11.424072265625,
+              "speedup_vs_cuda": 2.4087510952492894
             }
           ]
         }
@@ -2318,10 +2719,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 0.7089167645395057,
-              "cuda_ms": 0.4810137557983398,
-              "backend_ms": 0.4704051208496094,
-              "speedup_vs_cuda": 1.0225521247081026
+              "max_rel_err": 0.7089168646928161,
+              "cuda_ms": 0.48017406463623047,
+              "backend_ms": 0.47122432708740236,
+              "speedup_vs_cuda": 1.0189925201955206
             }
           ]
         },
@@ -2338,10 +2739,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 1.430511474609375e-06,
-              "max_rel_err": 1.0,
-              "cuda_ms": 0.4801536178588867,
-              "backend_ms": 0.5459148788452148,
-              "speedup_vs_cuda": 0.8795393503004822
+              "max_rel_err": 1.9614613833901926,
+              "cuda_ms": 0.4802150344848633,
+              "backend_ms": 0.5512601470947266,
+              "speedup_vs_cuda": 0.8711223494310479
             }
           ]
         },
@@ -2359,9 +2760,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.4810137557983398,
-              "backend_ms": 0.4705484771728516,
-              "speedup_vs_cuda": 1.0222405960983356
+              "cuda_ms": 0.48076801300048827,
+              "backend_ms": 0.4716953659057617,
+              "speedup_vs_cuda": 1.0192341238657392
             }
           ]
         },
@@ -2378,10 +2779,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 1.1920928955078125e-06,
-              "max_rel_err": 0.4386239571209027,
-              "cuda_ms": 0.48033790588378905,
-              "backend_ms": 0.5480652618408203,
-              "speedup_vs_cuda": 0.8764246510907274
+              "max_rel_err": 0.4386240250092856,
+              "cuda_ms": 0.48017406463623047,
+              "backend_ms": 0.5474918365478516,
+              "speedup_vs_cuda": 0.8770433321232955
             }
           ]
         },
@@ -2399,9 +2800,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.4759961700439453,
-              "backend_ms": 0.47659008026123045,
-              "speedup_vs_cuda": 0.998753834286774
+              "cuda_ms": 0.47534080505371096,
+              "backend_ms": 0.4758323287963867,
+              "speedup_vs_cuda": 0.9989670232287094
             }
           ]
         },
@@ -2418,10 +2819,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 1.1920928955078125e-06,
-              "max_rel_err": 0.4386240709524553,
-              "cuda_ms": 0.4732928085327148,
-              "backend_ms": 0.47247360229492186,
-              "speedup_vs_cuda": 1.0017338666833742
+              "max_rel_err": 0.174607555127657,
+              "cuda_ms": 0.47292415618896483,
+              "backend_ms": 0.47278079986572263,
+              "speedup_vs_cuda": 1.0003032194270218
             }
           ]
         }
@@ -2445,9 +2846,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.3426713562011719,
+              "cuda_ms": 0.3422617721557617,
               "backend_ms": 0.3178291130065918,
-              "speedup_vs_cuda": 1.0781622644935767
+              "speedup_vs_cuda": 1.0768735718324935
             }
           ]
         },
@@ -2464,10 +2865,10 @@
               "status": "ok",
               "correct": true,
               "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 3.624003149983538e-07,
-              "cuda_ms": 0.3454771041870117,
-              "backend_ms": 0.36386814117431643,
-              "speedup_vs_cuda": 0.9494568638849472
+              "max_rel_err": 3.6101099323600776e-07,
+              "cuda_ms": 0.3444326400756836,
+              "backend_ms": 0.36085758209228513,
+              "speedup_vs_cuda": 0.9544835890065875
             }
           ]
         },
@@ -2485,9 +2886,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.3156172752380371,
-              "backend_ms": 0.3183206367492676,
-              "speedup_vs_cuda": 0.9915074261636394
+              "cuda_ms": 0.3152895927429199,
+              "backend_ms": 0.3156377601623535,
+              "speedup_vs_cuda": 0.9988969398995401
             }
           ]
         },
@@ -2503,11 +2904,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 7.152557373046875e-07,
-              "max_rel_err": 3.624003149983538e-07,
-              "cuda_ms": 0.3144908714294434,
-              "backend_ms": 0.31516672134399415,
-              "speedup_vs_cuda": 0.9978555797018521
+              "max_abs_err": 9.5367431640625e-07,
+              "max_rel_err": 3.6246707779494966e-07,
+              "cuda_ms": 0.3151052856445313,
+              "backend_ms": 0.5336883163452149,
+              "speedup_vs_cuda": 0.5904294248043951
             }
           ]
         }
@@ -2532,9 +2933,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 4.8308837890625,
-              "backend_ms": 5.158829956054688,
-              "speedup_vs_cuda": 0.9364301266399967
+              "cuda_ms": 4.819927062988281,
+              "backend_ms": 5.158543090820313,
+              "speedup_vs_cuda": 0.9343582050454123
             }
           ]
         },
@@ -2551,11 +2952,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 2.2351741790771484e-08,
-              "max_rel_err": 8.030139791350201e-07,
-              "cuda_ms": 4.838912048339844,
-              "backend_ms": 5.158666381835937,
-              "speedup_vs_cuda": 0.938016085974861
+              "max_abs_err": 1.862645149230957e-08,
+              "max_rel_err": 7.689807026215129e-07,
+              "cuda_ms": 4.838993835449219,
+              "backend_ms": 5.156904907226562,
+              "speedup_vs_cuda": 0.9383523494234219
             }
           ]
         }
@@ -2623,9 +3024,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.0455679988861084,
+              "cuda_ms": 0.045506558418273925,
               "backend_ms": 0.045158400535583496,
-              "speedup_vs_cuda": 1.0090702581505773
+              "speedup_vs_cuda": 1.0077097035891713
             }
           ]
         },
@@ -2647,9 +3048,153 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.045690879821777344,
-              "backend_ms": 0.04900864124298096,
-              "speedup_vs_cuda": 0.9323025218194804
+              "cuda_ms": 0.04538368225097656,
+              "backend_ms": 0.049049601554870606,
+              "speedup_vs_cuda": 0.925260976895132
+            }
+          ]
+        },
+        {
+          "implementation": "store_128x2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/storeKVCache/store_128x2.triton.py",
+          "results": [
+            {
+              "size": {
+                "batch_size": 65536,
+                "cache_size": 262144,
+                "kv_cache_stride": 32,
+                "kv_input_stride": 32,
+                "num_items": 2
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.048312320709228515,
+              "backend_ms": 0.049766402244567874,
+              "speedup_vs_cuda": 0.970781863470991
+            }
+          ]
+        },
+        {
+          "implementation": "store_128x2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/storeKVCache/store_128x2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "batch_size": 65536,
+                "cache_size": 262144,
+                "kv_cache_stride": 32,
+                "kv_input_stride": 32,
+                "num_items": 2
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.04851712226867676,
+              "backend_ms": 0.060846080780029295,
+              "speedup_vs_cuda": 0.797374648403006
+            }
+          ]
+        },
+        {
+          "implementation": "store_256x1_v2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/storeKVCache/store_256x1_v2.triton.py",
+          "results": [
+            {
+              "size": {
+                "batch_size": 65536,
+                "cache_size": 262144,
+                "kv_cache_stride": 64,
+                "kv_input_stride": 64,
+                "num_items": 1
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.08638463973999023,
+              "backend_ms": 0.08613887786865235,
+              "speedup_vs_cuda": 1.0028530888423302
+            }
+          ]
+        },
+        {
+          "implementation": "store_256x1_v2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/storeKVCache/store_256x1_v2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "batch_size": 65536,
+                "cache_size": 262144,
+                "kv_cache_stride": 64,
+                "kv_input_stride": 64,
+                "num_items": 1
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.08595456123352051,
+              "backend_ms": 0.09730048179626465,
+              "speedup_vs_cuda": 0.8833929662701865
+            }
+          ]
+        },
+        {
+          "implementation": "store_256x1_v4",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/storeKVCache/store_256x1_v4.triton.py",
+          "results": [
+            {
+              "size": {
+                "batch_size": 65536,
+                "cache_size": 262144,
+                "kv_cache_stride": 128,
+                "kv_input_stride": 128,
+                "num_items": 1
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.18589696884155274,
+              "backend_ms": 0.16726015090942384,
+              "speedup_vs_cuda": 1.1114241367761366
+            }
+          ]
+        },
+        {
+          "implementation": "store_256x1_v4",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/storeKVCache/store_256x1_v4.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "batch_size": 65536,
+                "cache_size": 262144,
+                "kv_cache_stride": 128,
+                "kv_input_stride": 128,
+                "num_items": 1
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.18524160385131835,
+              "backend_ms": 0.36712448120117186,
+              "speedup_vs_cuda": 0.5045743701025817
             }
           ]
         }
@@ -2676,8 +3221,8 @@
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
               "cuda_ms": 1.5537767028808593,
-              "backend_ms": 1.771683807373047,
-              "speedup_vs_cuda": 0.8770056465011733
+              "backend_ms": 1.5820799255371094,
+              "speedup_vs_cuda": 0.982110118332586
             }
           ]
         },
@@ -2697,9 +3242,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 1.5538380432128907,
-              "backend_ms": 1.5821209716796876,
-              "speedup_vs_cuda": 0.9821234096677387
+              "cuda_ms": 1.5535923767089843,
+              "backend_ms": 1.5804415893554689,
+              "speedup_vs_cuda": 0.9830115754816132
             }
           ]
         }
@@ -2734,9 +3279,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 3.011092529296875,
-              "backend_ms": 3.181363220214844,
-              "speedup_vs_cuda": 0.9464787013830913
+              "cuda_ms": 3.014983825683594,
+              "backend_ms": 3.16801025390625,
+              "speedup_vs_cuda": 0.9516963595575583
             }
           ]
         }
@@ -2782,9 +3327,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.07536640167236328,
-              "backend_ms": 0.07493631839752198,
-              "speedup_vs_cuda": 1.0057393168498057
+              "cuda_ms": 0.07542784214019775,
+              "backend_ms": 0.07512063980102539,
+              "speedup_vs_cuda": 1.0040894531780622
             }
           ]
         },
@@ -2804,9 +3349,53 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.07530496120452881,
-              "backend_ms": 0.07522304058074951,
-              "speedup_vs_cuda": 1.0010890363264613
+              "cuda_ms": 0.07528448104858398,
+              "backend_ms": 0.07514111995697022,
+              "speedup_vs_cuda": 1.001907891334277
+            }
+          ]
+        },
+        {
+          "implementation": "backward_i32",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/unfold/backward_i32.triton.py",
+          "results": [
+            {
+              "size": {
+                "nelems": 10000000,
+                "grad_in_dim_size": 10000000,
+                "repeat": 1000
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.09224191665649414,
+              "backend_ms": 0.08472576141357421,
+              "speedup_vs_cuda": 1.0887115691558216
+            }
+          ]
+        },
+        {
+          "implementation": "backward_i32",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/unfold/backward_i32.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "nelems": 10000000,
+                "grad_in_dim_size": 10000000,
+                "repeat": 1000
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.09273344039916992,
+              "backend_ms": 0.07669760227203369,
+              "speedup_vs_cuda": 1.2090787410831927
             }
           ]
         }
@@ -2834,9 +3423,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.11386879920959472,
-              "backend_ms": 0.11479040145874024,
-              "speedup_vs_cuda": 0.9919714345674034
+              "cuda_ms": 0.11397120475769043,
+              "backend_ms": 0.11460607528686523,
+              "speedup_vs_cuda": 0.994460411216546
             }
           ]
         },
@@ -2858,9 +3447,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.11384832382202148,
-              "backend_ms": 0.18921472549438476,
-              "speedup_vs_cuda": 0.6016884971534634
+              "cuda_ms": 0.11415552139282227,
+              "backend_ms": 0.18960384368896485,
+              "speedup_vs_cuda": 0.6020738776798661
             }
           ]
         },
@@ -2882,9 +3471,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.11386879920959472,
-              "backend_ms": 0.10221568107604981,
-              "speedup_vs_cuda": 1.1140051899167491
+              "cuda_ms": 0.11319295883178711,
+              "backend_ms": 0.10162176132202148,
+              "speedup_vs_cuda": 1.113865350877934
             }
           ]
         },
@@ -2906,9 +3495,105 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.11317248344421386,
-              "backend_ms": 0.4988723373413086,
-              "speedup_vs_cuda": 0.22685660232707142
+              "cuda_ms": 0.11315199851989746,
+              "backend_ms": 0.46256126403808595,
+              "speedup_vs_cuda": 0.24462056665121196
+            }
+          ]
+        },
+        {
+          "implementation": "forward2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/upsample/forward2.triton.py",
+          "results": [
+            {
+              "size": {
+                "B": 32,
+                "C": 64,
+                "H": 64,
+                "W": 64,
+                "repeat": 100
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.11761664390563965,
+              "backend_ms": 0.1541119956970215,
+              "speedup_vs_cuda": 0.763189415422727
+            }
+          ]
+        },
+        {
+          "implementation": "forward2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/upsample/forward2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "B": 32,
+                "C": 64,
+                "H": 64,
+                "W": 64,
+                "repeat": 100
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.11745280265808106,
+              "backend_ms": 0.3811328125,
+              "speedup_vs_cuda": 0.308167648667303
+            }
+          ]
+        },
+        {
+          "implementation": "backward2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/upsample/backward2.triton.py",
+          "results": [
+            {
+              "size": {
+                "B": 32,
+                "C": 64,
+                "H": 64,
+                "W": 64,
+                "repeat": 100
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.10160127639770508,
+              "backend_ms": 0.10141695976257324,
+              "speedup_vs_cuda": 1.0018174143216612
+            }
+          ]
+        },
+        {
+          "implementation": "backward2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/upsample/backward2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "B": 32,
+                "C": 64,
+                "H": 64,
+                "W": 64,
+                "repeat": 100
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.1013759994506836,
+              "backend_ms": 0.10713088035583496,
+              "speedup_vs_cuda": 0.9462817734155032
             }
           ]
         }
@@ -2933,9 +3618,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.614911994934082,
-              "backend_ms": 0.4894105529785156,
-              "speedup_vs_cuda": 1.2564338696658135
+              "cuda_ms": 0.603955192565918,
+              "backend_ms": 0.4835327911376953,
+              "speedup_vs_cuda": 1.249047021495446
             }
           ]
         },
@@ -2954,9 +3639,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.603770866394043,
-              "backend_ms": 0.6187417602539063,
-              "speedup_vs_cuda": 0.9758042937756135
+              "cuda_ms": 0.603422737121582,
+              "backend_ms": 0.6108160018920898,
+              "speedup_vs_cuda": 0.9878960853225748
             }
           ]
         },
@@ -2975,9 +3660,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.6189260864257813,
-              "backend_ms": 0.48920574188232424,
-              "speedup_vs_cuda": 1.2651652125838306
+              "cuda_ms": 0.6014156723022461,
+              "backend_ms": 0.48242687225341796,
+              "speedup_vs_cuda": 1.24664629375439
             }
           ]
         },
@@ -2996,9 +3681,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.603504638671875,
-              "backend_ms": 0.6184140777587891,
-              "speedup_vs_cuda": 0.9758908478588524
+              "cuda_ms": 0.6032793426513672,
+              "backend_ms": 0.6106726455688477,
+              "speedup_vs_cuda": 0.9878931814432369
             }
           ]
         },
@@ -3017,9 +3702,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.4763238525390625,
-              "backend_ms": 0.4749311828613281,
-              "speedup_vs_cuda": 1.0029323609987955
+              "cuda_ms": 0.47441921234130857,
+              "backend_ms": 0.47464447021484374,
+              "speedup_vs_cuda": 0.9995254176806627
             }
           ]
         },
@@ -3038,9 +3723,51 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.47333377838134766,
-              "backend_ms": 0.785244140625,
-              "speedup_vs_cuda": 0.6027854954824708
+              "cuda_ms": 0.4747468948364258,
+              "backend_ms": 0.7818854522705078,
+              "speedup_vs_cuda": 0.6071821562324942
+            }
+          ]
+        },
+        {
+          "implementation": "tv_elementwise_add",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/vadd/tv_elementwise_add.triton.py",
+          "results": [
+            {
+              "size": {
+                "M": 16384,
+                "N": 8192
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.46891006469726565,
+              "backend_ms": 0.481157112121582,
+              "speedup_vs_cuda": 0.9745466769257238
+            }
+          ]
+        },
+        {
+          "implementation": "tv_elementwise_add",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/vadd/tv_elementwise_add.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "M": 16384,
+                "N": 8192
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.47048702239990237,
+              "backend_ms": 0.7979417419433594,
+              "speedup_vs_cuda": 0.5896257805163163
             }
           ]
         }
@@ -3074,49 +3801,49 @@
   ],
   "summary": {
     "num_cases": 65,
-    "num_implementations": 74,
+    "num_implementations": 90,
     "backends": [
       "triton",
       "tilelang"
     ],
     "by_backend": {
       "triton": {
-        "num_implementations": 74,
-        "num_missing": 22,
-        "num_failed": 0,
-        "num_size_points": 52,
-        "num_correct": 52,
-        "num_perf_results": 52,
-        "geomean_speedup": 1.113952536993923
+        "num_implementations": 90,
+        "num_missing": 23,
+        "num_failed": 2,
+        "num_size_points": 67,
+        "num_correct": 66,
+        "num_perf_results": 66,
+        "geomean_speedup": 1.1334978540185794
       },
       "tilelang": {
-        "num_implementations": 74,
+        "num_implementations": 90,
         "num_missing": 18,
         "num_failed": 0,
-        "num_size_points": 56,
-        "num_correct": 54,
-        "num_perf_results": 56,
-        "geomean_speedup": 0.7340657815672003
+        "num_size_points": 72,
+        "num_correct": 70,
+        "num_perf_results": 72,
+        "geomean_speedup": 0.7040377128416695
       },
       "best": {
-        "num_implementations": 74,
+        "num_implementations": 90,
         "num_missing": 0,
         "num_failed": 0,
-        "num_size_points": 57,
-        "num_correct": 57,
-        "num_perf_results": 57,
-        "geomean_speedup": 1.150422268287568
+        "num_size_points": 72,
+        "num_correct": 72,
+        "num_perf_results": 72,
+        "geomean_speedup": 1.1340432032879004
       }
     },
     "best": {
-      "num_implementations": 74,
+      "num_implementations": 90,
       "num_missing": 0,
       "num_failed": 0,
-      "num_size_points": 57,
-      "num_correct": 57,
-      "num_perf_results": 57,
-      "geomean_speedup": 1.150422268287568
+      "num_size_points": 72,
+      "num_correct": 72,
+      "num_perf_results": 72,
+      "geomean_speedup": 1.1340432032879004
     },
-    "geomean_speedup": 1.150422268287568
+    "geomean_speedup": 1.1340432032879004
   }
 }

@@ -11,7 +11,7 @@ __global__ void geglu_scalar_repaired_kernel(
     float *out,
     const float *x_and_gate,
     int64_t n) {
-  constexpr int DIM_LAST = 1280;
+  constexpr int DIM_LAST = 5120;
   int64_t idx = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   int64_t total = n * DIM_LAST;
   if (idx < total) {
@@ -28,7 +28,7 @@ extern "C" void launch_hecbench_master_geglu_scalar_repaired(
     const float *x_and_gate,
     int64_t n) {
   constexpr int threads = 256;
-  int64_t total = n * 1280;
+  int64_t total = n * 5120;
   int blocks = static_cast<int>((total + threads - 1) / threads);
   geglu_scalar_repaired_kernel<<<blocks, threads>>>(out, x_and_gate, n);
 }

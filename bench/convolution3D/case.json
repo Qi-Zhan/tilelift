@@ -89,19 +89,141 @@
           "c_type": "int"
         }
       ]
-    }
-  ],
-  "unsupported_implementations": [
+    },
     {
       "name": "conv3d_s2",
-      "kernel": "conv3d_s2",
-      "diagnosis": "The upstream s2 grid-layout variant is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv3d_s2.cu",
+      "launch_symbol": "launch_hecbench_master_convolution3d_s2_f32",
+      "cuda_signature": [
+        {
+          "name": "X",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C * Hin * Win"
+          ]
+        },
+        {
+          "name": "W",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "M * C * K * K"
+          ]
+        },
+        {
+          "name": "Y",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * M * Hout * Wout"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Win",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Hin",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
     },
     {
       "name": "conv3d_s3",
-      "kernel": "conv3d_s3",
-      "diagnosis": "The upstream s3 grid-layout variant is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
-    },
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv3d_s3.cu",
+      "launch_symbol": "launch_hecbench_master_convolution3d_s3_f32",
+      "cuda_signature": [
+        {
+          "name": "X",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C * Hin * Win"
+          ]
+        },
+        {
+          "name": "W",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "M * C * K * K"
+          ]
+        },
+        {
+          "name": "Y",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * M * Hout * Wout"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Win",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Hin",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ]
+    }
+  ],
+  "unsupported_implementations": [
     {
       "name": "conv3d_s4",
       "kernel": "conv3d_s4",
