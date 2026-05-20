@@ -83,20 +83,21 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i8, dense<8> : ve
       %52 = arith.divsi %50, %51 : tensor<256xindex>
       %53 = tt.splat %arg3 : index -> tensor<256xindex>
       %54 = arith.cmpi slt, %53, %52 : tensor<256xindex>
-      %55 = arith.muli %3, %c4 : index
+      %55 = arith.muli %arg3, %c256 : index
       %56 = tt.splat %55 : index -> tensor<256xindex>
-      %57 = arith.addi %14, %56 : tensor<256xindex>
-      %58 = arith.muli %arg3, %c256 : index
-      %59 = tt.splat %58 : index -> tensor<256xindex>
-      %60 = arith.addi %57, %59 : tensor<256xindex>
-      %61 = tt.addptr %arg0, %60 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-      %62 = tt.load %61 mask %54 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
-      %63 = arith.negf %62 : tensor<256xf32>
-      %64 = math.exp %63 : tensor<256xf32>
-      %65 = arith.addf %64, %21 : tensor<256xf32>
-      %66 = arith.divf %62, %65 : tensor<256xf32>
-      %67 = tt.addptr %arg1, %60 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-      tt.store %67, %66 mask %54 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
+      %57 = arith.addi %7, %56 : tensor<256xindex>
+      %58 = arith.addi %57, %13 : tensor<256xindex>
+      %59 = arith.muli %3, %c4 : index
+      %60 = tt.splat %59 : index -> tensor<256xindex>
+      %61 = arith.addi %58, %60 : tensor<256xindex>
+      %62 = tt.addptr %arg0, %61 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+      %63 = tt.load %62 mask %54 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+      %64 = arith.negf %63 : tensor<256xf32>
+      %65 = math.exp %64 : tensor<256xf32>
+      %66 = arith.addf %65, %21 : tensor<256xf32>
+      %67 = arith.divf %63, %66 : tensor<256xf32>
+      %68 = tt.addptr %arg1, %61 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+      tt.store %68, %67 mask %54 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>
     }
     return
   }

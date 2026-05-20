@@ -2834,9 +2834,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.11411456108093261,
-              "backend_ms": 0.1819443130493164,
-              "speedup_vs_cuda": 0.6271949871277461
+              "cuda_ms": 0.11386879920959472,
+              "backend_ms": 0.11479040145874024,
+              "speedup_vs_cuda": 0.9919714345674034
             }
           ]
         },
@@ -2858,9 +2858,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.11403264045715332,
-              "backend_ms": 0.6444032287597656,
-              "speedup_vs_cuda": 0.17695851815737074
+              "cuda_ms": 0.11384832382202148,
+              "backend_ms": 0.18921472549438476,
+              "speedup_vs_cuda": 0.6016884971534634
             }
           ]
         },
@@ -3087,7 +3087,7 @@
         "num_size_points": 52,
         "num_correct": 52,
         "num_perf_results": 52,
-        "geomean_speedup": 1.1041749910673408
+        "geomean_speedup": 1.113952536993923
       },
       "tilelang": {
         "num_implementations": 74,
@@ -3096,7 +3096,7 @@
         "num_size_points": 56,
         "num_correct": 54,
         "num_perf_results": 56,
-        "geomean_speedup": 0.718197525214926
+        "geomean_speedup": 0.7340657815672003
       },
       "best": {
         "num_implementations": 74,
@@ -3105,7 +3105,7 @@
         "num_size_points": 57,
         "num_correct": 57,
         "num_perf_results": 57,
-        "geomean_speedup": 1.141206816353838
+        "geomean_speedup": 1.150422268287568
       }
     },
     "best": {
@@ -3115,8 +3115,8 @@
       "num_size_points": 57,
       "num_correct": 57,
       "num_perf_results": 57,
-      "geomean_speedup": 1.141206816353838
+      "geomean_speedup": 1.150422268287568
     },
-    "geomean_speedup": 1.141206816353838
+    "geomean_speedup": 1.150422268287568
   }
 }

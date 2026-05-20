@@ -343,6 +343,8 @@ private:
     }
     if (!Store || !loopBodyIsClosedStoreTree(For, Store))
       return false;
+    if (isInvariantPayloadFanout(For, Store))
+      return false;
 
     LoopVectorMemo.clear();
     OpBuilder Builder(For);
@@ -360,6 +362,44 @@ private:
                                   Store.getIgnoreCtaAttr());
     For.erase();
     return true;
+  }
+
+  bool isInvariantPayloadFanout(affine::AffineForOp For, tile::StoreOp Store) {
+    if (dependsOnLoopIV(For, Store.getValue()))
+      return false;
+    if (Store.getMask() && dependsOnLoopIV(For, Store.getMask()))
+      return false;
+
+    return isDefinedInsideLoop(For, Store.getValue()) ||
+           (Store.getMask() && isDefinedInsideLoop(For, Store.getMask()));
+  }
+
+  bool isDefinedInsideLoop(affine::AffineForOp For, Value V) {
+    Operation *Def = V.getDefiningOp();
+    return Def && For->isAncestor(Def);
+  }
+
+  bool dependsOnLoopIV(affine::AffineForOp For, Value V) {
+    llvm::SmallPtrSet<Operation *, 16> Visited;
+    return dependsOnLoopIV(For, V, Visited);
+  }
+
+  bool dependsOnLoopIV(affine::AffineForOp For, Value V,
+                       llvm::SmallPtrSetImpl<Operation *> &Visited) {
+    if (V == For.getInductionVar())
+      return true;
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def || !For->isAncestor(Def))
+      return false;
+    if (!Visited.insert(Def).second)
+      return false;
+
+    for (Value Operand : Def->getOperands()) {
+      if (dependsOnLoopIV(For, Operand, Visited))
+        return true;
+    }
+    return false;
   }
 
   bool loopBodyIsClosedStoreTree(affine::AffineForOp For, tile::StoreOp Store) {

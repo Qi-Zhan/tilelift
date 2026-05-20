@@ -51,19 +51,19 @@ def launch_hecbench_master_silu_forward2(arg0: T.Tensor((D0_0,), T.float32), arg
         for v31 in T.serial(0, 1):
             v33 = v21 * v11
             v34 = v19 * v10
-            v37 = v21 * v8
-            v38 = v31 * v13
-            # v39 = ptr(arg0, _60)
+            v37 = v31 * v13
+            v38 = v21 * v8
+            # v39 = ptr(arg0, _61)
             v40 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
                 if ((v31) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v33)) + (v34)) + (255)), (256)))):
-                    v40[i0] = arg0[((((0 + i0) + (v25)) + (v37)) + (v38))]
+                    v40[i0] = arg0[((((0 + i0) + (v37)) + (v25)) + (v38))]
                 else:
                     v40[i0] = 0
-            # v41 = ptr(arg1, _60)
+            # v41 = ptr(arg1, _61)
             for i0 in T.Parallel(256):
                 if ((v31) < (T.truncdiv(((((((0 + i0) * (-1)) + (v22)) + (v33)) + (v34)) + (255)), (256)))):
-                    arg1[((((0 + i0) + (v25)) + (v37)) + (v38))] = (v40[i0] * T.ieee_frcp(((T.exp((-v40[i0]))) + (1.0))))
+                    arg1[((((0 + i0) + (v37)) + (v25)) + (v38))] = (v40[i0] * T.ieee_frcp(((T.exp((-v40[i0]))) + (1.0))))
 
 _compiled_launch_hecbench_master_silu_forward2 = None
 def run(*args):
