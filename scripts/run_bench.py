@@ -525,6 +525,32 @@ def initialized_tensor(arg: dict[str, Any], size: dict[str, int | float]) -> tor
         if len(values) != numel:
             raise ValueError(f"tensor argument {arg['name']} values initializer has {len(values)} values, expected {numel}")
         return torch.tensor(values, dtype=torch_dtype(dtype_name), device="cuda").contiguous()
+    if init_type == "monotonic_prefix":
+        if numel < 1:
+            raise ValueError(f"tensor argument {arg['name']} monotonic_prefix needs at least one element")
+        multiple = eval_size_expr(init.get("multiple", 1), size)
+        if multiple <= 0:
+            raise ValueError(f"tensor argument {arg['name']} monotonic_prefix multiple must be positive")
+        min_step = eval_size_expr(init.get("min_step", multiple), size)
+        max_step = eval_size_expr(init.get("max_step", min_step), size)
+        if min_step <= 0 or max_step < min_step:
+            raise ValueError(f"tensor argument {arg['name']} monotonic_prefix has invalid step bounds")
+        min_units = math.ceil(min_step / multiple)
+        max_units = math.floor(max_step / multiple)
+        if max_units < min_units:
+            raise ValueError(f"tensor argument {arg['name']} monotonic_prefix has no valid step multiple")
+        units = torch.randint(
+            min_units,
+            max_units + 1,
+            (numel - 1,),
+            dtype=torch_dtype(dtype_name),
+            device="cuda",
+        )
+        increments = (units * multiple).to(torch_dtype(dtype_name))
+        zero = torch.zeros((1,), dtype=torch_dtype(dtype_name), device="cuda")
+        return torch.cat((zero, torch.cumsum(increments, dim=0))).to(
+            torch_dtype(dtype_name)
+        ).contiguous()
 
     raise NotImplementedError(f"unsupported tensor initializer: {init_type}")
 
