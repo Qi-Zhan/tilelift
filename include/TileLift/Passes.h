@@ -19,6 +19,7 @@ namespace tile_lift {
 std::unique_ptr<mlir::Pass> createTileExtractBlockPass();
 std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
+std::unique_ptr<mlir::Pass> createTileLiftSimplifyIndexArithPass();
 std::unique_ptr<mlir::Pass> createTileLiftMem2RegPass();
 std::unique_ptr<mlir::Pass> createTileLiftConvToDotPass();
 std::unique_ptr<mlir::Pass> createTileLiftRecognizeDotPass();

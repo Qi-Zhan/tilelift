@@ -16,80 +16,75 @@ from triton.language.extra import libdevice
 @triton.jit
 def launch_hecbench_master_store_kv_cache_256x1_u64_i32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, BLOCK: tl.constexpr):
     v0 = 8
-    v1 = -8
-    v2 = 256
-    v3 = 32
-    v4 = 32
+    v1 = 0
+    v2 = -8
+    v3 = -1
+    v4 = 256
     v5 = 32
-    v6 = -1
-    v7 = -32
-    v8 = 0
+    v6 = 32
+    v7 = 32
+    v8 = -32
     v9 = tl.program_id(0)
     v10 = v9
     v11 = arg3
     v12 = arg8
-    v13 = v9 * v2
+    v13 = v9 * v4
     v14 = tl.arange(0, 256)
     v15 = v14
     v16 = tl.full((256,), v13, tl.int32)
     v17 = v16 + v15
     v18 = v17
-    v19 = tl.full((256,), v6, tl.int32)
-    v20 = v19 - v18
-    v21 = tl.full((256,), v8, tl.int32)
-    v22 = v18 < v21
-    v23 = tl.where(v22, v20, v18)
-    v24 = tl.full((256,), v5, tl.int32)
-    v25 = v23 // v24
-    v26 = v19 - v25
-    v27 = tl.where(v22, v26, v25)
-    v28 = tl.full((256,), v4, tl.int32)
-    v29 = v17 // v28
-    v30 = v29.to(tl.int64)
-    v31 = tl.full((256,), arg7, tl.int64)
-    v32 = v30 * v31
-    v33 = v32
-    v34 = v17 % v28
-    v35 = v14 // v24
-    v36 = v35 * v19
-    v37 = v10 * v1
-    v38 = v37 + v11
+    v19 = tl.full((256,), v7, tl.int32)
+    v20 = v18 // v19
+    v21 = tl.full((256,), v6, tl.int32)
+    v22 = v17 // v21
+    v23 = v22.to(tl.int64)
+    v24 = tl.full((256,), arg7, tl.int64)
+    v25 = v23 * v24
+    v26 = v25
+    v27 = v17 % v21
+    v28 = v14 // v19
+    v29 = tl.full((256,), v3, tl.int32)
+    v30 = v28 * v29
+    v31 = v10 * v2
+    v32 = v31 + v11
+    v33 = tl.full((256,), v32, tl.int32)
+    v34 = v30 + v33
+    v35 = v34 + v29
+    v36 = tl.full((256,), v1, tl.int32)
+    v37 = v35 >= v36
+    v38 = v10 * v0
     v39 = tl.full((256,), v38, tl.int32)
-    v40 = v36 + v39
-    v41 = v40 + v19
-    v42 = v41 >= v21
-    v43 = v10 * v0
-    v44 = tl.full((256,), v43, tl.int32)
-    v45 = v35 + v44
-    v46 = arg2 + v45
-    v47 = tl.load(v46, mask=v42)
-    v48 = v47.to(tl.int64)
-    v49 = tl.full((256,), arg6, tl.int64)
-    v50 = v48 * v49
-    v51 = v50
-    v52 = v34.to(tl.int64)
-    v53 = tl.full((256,), v7, tl.int32)
-    v54 = v27 * v53
-    for v55 in range(0, v12):
-        v56 = v55
-        v57 = v56 * v3
-        v58 = tl.full((256,), v57, tl.int64)
-        v59 = v52 + v58
-        v60 = v59
-        v61 = v55 * v5
-        v62 = tl.full((256,), v61, tl.int32)
-        v63 = v62 + v18
-        v64 = v63 + v33
-        v65 = v64 + v54
-        v66 = arg4 + v65
-        v67 = tl.load(v66, mask=v42)
-        v68 = v60 + v51
-        v69 = arg0 + v68
-        tl.store(v69, v67, mask=v42)
-        v70 = arg5 + v65
-        v71 = tl.load(v70, mask=v42)
-        v72 = arg1 + v68
-        tl.store(v72, v71, mask=v42)
+    v40 = v28 + v39
+    v41 = arg2 + v40
+    v42 = tl.load(v41, mask=v37)
+    v43 = v42.to(tl.int64)
+    v44 = tl.full((256,), arg6, tl.int64)
+    v45 = v43 * v44
+    v46 = v45
+    v47 = v27.to(tl.int64)
+    v48 = tl.full((256,), v8, tl.int32)
+    v49 = v20 * v48
+    for v50 in range(0, v12):
+        v51 = v50
+        v52 = v51 * v5
+        v53 = tl.full((256,), v52, tl.int64)
+        v54 = v47 + v53
+        v55 = v54
+        v56 = v50 * v7
+        v57 = tl.full((256,), v56, tl.int32)
+        v58 = v57 + v18
+        v59 = v58 + v26
+        v60 = v59 + v49
+        v61 = arg4 + v60
+        v62 = tl.load(v61, mask=v37)
+        v63 = v55 + v46
+        v64 = arg0 + v63
+        tl.store(v64, v62, mask=v37)
+        v65 = arg5 + v60
+        v66 = tl.load(v65, mask=v37)
+        v67 = arg1 + v63
+        tl.store(v67, v66, mask=v37)
 
 def launch_hecbench_master_store_kv_cache_256x1_u64_i32(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8):
     v0 = 8

@@ -81,6 +81,7 @@ void registerTileLiftPasses() {
 
   registerPass([] { return createTileExtractBlockPass(); });
   registerPass([] { return createTileLiftLiftReductionsPass(); });
+  registerPass([] { return createTileLiftSimplifyIndexArithPass(); });
   registerPass([] { return createTileLiftLowerToTileIRPass(); });
   registerPass([] { return createTileLiftMem2RegPass(); });
   registerPass([] { return createTileLiftConvToDotPass(); });
@@ -101,6 +102,7 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(polygeist::createCPUifyPass(CPUifyMethod));
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
+  PM.addPass(createTileLiftSimplifyIndexArithPass());
   PM.addPass(createTileLiftLowerToTileIRPass());
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());

@@ -13,18 +13,17 @@ def launch_hecbench_master_qkv_add_bias_f32(arg0: T.Tensor((D0_0,), T.float32), 
     with T.Kernel(36864, threads=256) as block_x:
         v0 = 9437183
         v1 = 256
-        v2 = 0
-        v3 = 256
-        v4 = 2304
-        v5 = block_x
-        v6 = T.cast(v5, T.int32)
-        v7 = v5 * v3
-        v10 = v6 * v1
-        # v12 = ptr(arg1, _13)
-        # v13 = ptr(arg0, _16)
+        v2 = 256
+        v3 = 2304
+        v4 = block_x
+        v5 = T.cast(v4, T.int32)
+        v6 = v4 * v2
+        v8 = v5 * v1
+        # v10 = ptr(arg1, _9)
+        # v11 = ptr(arg0, _12)
         for i0 in T.Parallel(256):
-            if (((0 + i0) + (v10)) <= (9437183)):
-                arg0[((0 + i0) + (v10))] = ((T.if_then_else((((0 + i0) + (v10)) <= (9437183)), arg0[((0 + i0) + (v10))], 0)) + (T.if_then_else((((0 + i0) + (v10)) <= (9437183)), arg1[(T.if_then_else(((T.truncmod((T.cast(((v7) + (T.cast((0 + i0), T.int32))), T.int32)), (2304))) < (0)), ((T.truncmod((T.cast(((v7) + (T.cast((0 + i0), T.int32))), T.int32)), (2304))) + (2304)), (T.truncmod((T.cast(((v7) + (T.cast((0 + i0), T.int32))), T.int32)), (2304)))))], 0)))
+            if (((0 + i0) + (v8)) <= (9437183)):
+                arg0[((0 + i0) + (v8))] = ((T.if_then_else((((0 + i0) + (v8)) <= (9437183)), arg0[((0 + i0) + (v8))], 0)) + (T.if_then_else((((0 + i0) + (v8)) <= (9437183)), arg1[(T.truncmod((T.cast(((v6) + (T.cast((0 + i0), T.int32))), T.int32)), (2304)))], 0)))
 
 _compiled_launch_hecbench_master_qkv_add_bias_f32 = None
 def run(*args):

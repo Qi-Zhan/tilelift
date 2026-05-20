@@ -89,28 +89,27 @@ def launch_hecbench_master_silu_backward3_kernel(arg0, arg1, arg2, arg3, BLOCK: 
         v70 = v68 // v69
         v71 = tl.full((256,), v56, tl.int32)
         v72 = v71 < v70
-        v73 = v56 * v5
+        v73 = v13 * v0
         v74 = tl.full((256,), v73, tl.int32)
-        v75 = v17 + v74
-        v76 = v75 + v23
-        v77 = v13 * v0
-        v78 = tl.full((256,), v77, tl.int32)
-        v79 = v76 + v78
-        v80 = arg1 + v79
-        v81 = tl.load(v80, mask=v72)
-        v82 = -v81
-        v83 = tl.exp(v82)
-        v84 = v83 + v31
-        v85 = libdevice.fast_dividef(v31, v84)
-        v86 = v31 - v85
-        v87 = v81 * v86
-        v88 = v87 + v31
-        v89 = v85 * v88
-        v90 = arg0 + v79
-        v91 = tl.load(v90, mask=v72)
-        v92 = v91 * v89
-        v93 = arg2 + v79
-        tl.store(v93, v92, mask=v72)
+        v75 = v24 + v74
+        v76 = v56 * v5
+        v77 = tl.full((256,), v76, tl.int32)
+        v78 = v75 + v77
+        v79 = arg1 + v78
+        v80 = tl.load(v79, mask=v72)
+        v81 = -v80
+        v82 = tl.exp(v81)
+        v83 = v82 + v31
+        v84 = libdevice.fast_dividef(v31, v83)
+        v85 = v31 - v84
+        v86 = v80 * v85
+        v87 = v86 + v31
+        v88 = v84 * v87
+        v89 = arg0 + v78
+        v90 = tl.load(v89, mask=v72)
+        v91 = v90 * v88
+        v92 = arg2 + v78
+        tl.store(v92, v91, mask=v72)
 
 def launch_hecbench_master_silu_backward3(arg0, arg1, arg2, arg3):
     v0 = 255
