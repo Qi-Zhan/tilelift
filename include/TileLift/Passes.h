@@ -29,7 +29,15 @@ std::unique_ptr<mlir::Pass> createTileLiftAssignLayoutPass();
 std::unique_ptr<mlir::Pass> createTileLiftScheduleReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftOptimizeTileIRPass();
 std::unique_ptr<mlir::Pass> createTileLangPrintPass(llvm::raw_ostream &OS);
-std::unique_ptr<mlir::Pass> createTritonPrintPass(llvm::raw_ostream &OS);
+struct TritonPrintOptions {
+  bool Autotune = true;
+  unsigned NumWarps = 4;
+  unsigned NumStages = 3;
+};
+
+std::unique_ptr<mlir::Pass>
+createTritonPrintPass(llvm::raw_ostream &OS,
+                      TritonPrintOptions Options = TritonPrintOptions{});
 
 void registerTileLiftPasses();
 

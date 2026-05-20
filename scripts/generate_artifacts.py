@@ -20,6 +20,7 @@ class Impl:
     name: str
     mlir: Path
     lifted_mlir: Path
+    metadata: dict
 
     def backend_python(self, backend: str) -> Path:
         return self.output_dir / f"{self.name}.{backend}.py"
@@ -65,6 +66,7 @@ def discover_impls_with_output(
                     name=name,
                     mlir=case_dir / f"{name}.mlir",
                     lifted_mlir=output_dir / f"{name}.lift.mlir",
+                    metadata=impl,
                 )
             )
     return impls
@@ -114,13 +116,23 @@ def lower_to_tile_ir(opt: Path, impl: Impl, pipeline: str) -> dict:
 def print_backend(opt: Path, impl: Impl, backend: str) -> dict:
     output = impl.backend_python(backend)
     if backend == "triton":
-        pass_name = "--tile-print-triton"
+        pass_args = ["--tile-print-triton"]
+        if impl.metadata.get("triton_autotune") is False:
+            pass_args.append("--tile-print-triton-disable-autotune")
+            if "triton_num_warps" in impl.metadata:
+                pass_args.append(
+                    f"--tile-print-triton-num-warps={impl.metadata['triton_num_warps']}"
+                )
+            if "triton_num_stages" in impl.metadata:
+                pass_args.append(
+                    f"--tile-print-triton-num-stages={impl.metadata['triton_num_stages']}"
+                )
     elif backend == "tilelang":
-        pass_name = "--tile-print-tilelang"
+        pass_args = ["--tile-print-tilelang"]
     else:
         raise ValueError(f"unsupported backend: {backend}")
 
-    cmd = [str(opt), pass_name, str(impl.lifted_mlir), "-o", str(output)]
+    cmd = [str(opt), *pass_args, str(impl.lifted_mlir), "-o", str(output)]
     result = run(cmd)
     if result.returncode != 0:
         return {

@@ -3,16 +3,6 @@ import triton
 import triton.language as tl
 from triton.language.extra import libdevice
 
-@triton.autotune(
-    configs=[
-        triton.Config({}, num_warps=4, num_stages=3),
-        triton.Config({}, num_warps=8, num_stages=3),
-        triton.Config({}, num_warps=4, num_stages=4),
-        triton.Config({}, num_warps=8, num_stages=4),
-    ],
-    key=[],
-    restore_value=["arg0", "arg1"],
-)
 @triton.jit
 def launch_hecbench_master_store_kv_cache_256x1_u64_i32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, BLOCK: tl.constexpr):
     v0 = 8
@@ -94,5 +84,5 @@ def launch_hecbench_master_store_kv_cache_256x1_u64_i32(arg0, arg1, arg2, arg3, 
     v4 = int(v3)
     v5 = int(v4)
     grid = (v5,)
-    launch_hecbench_master_store_kv_cache_256x1_u64_i32_kernel[grid](arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, BLOCK=128)
+    launch_hecbench_master_store_kv_cache_256x1_u64_i32_kernel[grid](arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, BLOCK=128, num_warps=8, num_stages=3)
 

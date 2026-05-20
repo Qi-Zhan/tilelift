@@ -25,6 +25,9 @@
       "name": "store_256x1",
       "dtype": "uint64",
       "output_dtype": "uint64",
+      "triton_autotune": false,
+      "triton_num_warps": 8,
+      "triton_num_stages": 3,
       "cuda": "store_256x1.cu",
       "launch_symbol": "launch_hecbench_master_store_kv_cache_256x1_u64_i32",
       "cuda_signature": [

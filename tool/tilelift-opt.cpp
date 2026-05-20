@@ -61,6 +61,21 @@ static llvm::cl::opt<bool> RunTritonPrint(
     llvm::cl::desc("Print Tile IR as a Triton Python program"),
     llvm::cl::init(false));
 
+static llvm::cl::opt<bool> TritonPrintDisableAutotune(
+    "tile-print-triton-disable-autotune",
+    llvm::cl::desc("Print Triton kernels without the autotune wrapper"),
+    llvm::cl::init(false));
+
+static llvm::cl::opt<unsigned> TritonPrintNumWarps(
+    "tile-print-triton-num-warps",
+    llvm::cl::desc("num_warps to use when Triton autotune is disabled"),
+    llvm::cl::init(4));
+
+static llvm::cl::opt<unsigned> TritonPrintNumStages(
+    "tile-print-triton-num-stages",
+    llvm::cl::desc("num_stages to use when Triton autotune is disabled"),
+    llvm::cl::init(3));
+
 static llvm::cl::opt<bool> RunTileLangPrint(
     "tile-print-tilelang",
     llvm::cl::desc("Print Tile IR as a TileLang Python program"),
@@ -156,8 +171,13 @@ int main(int Argc, char **Argv) {
       llvm::errs() << ErrorMessage << "\n";
       return 1;
     }
-    if (RunTritonPrint)
-      PM.addPass(tile_lift::createTritonPrintPass(Output->os()));
+    if (RunTritonPrint) {
+      tile_lift::TritonPrintOptions Options;
+      Options.Autotune = !TritonPrintDisableAutotune;
+      Options.NumWarps = TritonPrintNumWarps;
+      Options.NumStages = TritonPrintNumStages;
+      PM.addPass(tile_lift::createTritonPrintPass(Output->os(), Options));
+    }
     if (RunTileLangPrint)
       PM.addPass(tile_lift::createTileLangPrintPass(Output->os()));
   }

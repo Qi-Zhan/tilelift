@@ -82,7 +82,8 @@ static Value memsetMemRefOperand(func::CallOp Call) {
 
 class TritonPrinter {
 public:
-  TritonPrinter(ModuleOp Module, raw_ostream &OS) : Module(Module), OS(OS) {}
+  TritonPrinter(ModuleOp Module, raw_ostream &OS, TritonPrintOptions Options)
+      : Module(Module), OS(OS), Options(Options) {}
 
   void print() {
     OS << "import torch\n";
@@ -103,6 +104,7 @@ public:
 private:
   ModuleOp Module;
   raw_ostream &OS;
+  TritonPrintOptions Options;
   DenseMap<Value, std::string> Names;
   DenseSet<Value> HostScalarValues;
   unsigned NextValueName;
@@ -408,18 +410,20 @@ private:
   }
 
   void printKernelHeader(func::FuncOp HostFunc, func::FuncOp BlockFunc) {
-    OS << "@triton.autotune(\n";
-    OS << "    configs=[\n";
-    OS << "        triton.Config({}, num_warps=4, num_stages=3),\n";
-    OS << "        triton.Config({}, num_warps=8, num_stages=3),\n";
-    OS << "        triton.Config({}, num_warps=4, num_stages=4),\n";
-    OS << "        triton.Config({}, num_warps=8, num_stages=4),\n";
-    OS << "    ],\n";
-    OS << "    key=[],\n";
-    SmallVector<std::string, 4> RestoreArgs = autotuneRestoreArgs(BlockFunc);
-    if (!RestoreArgs.empty())
-      OS << "    restore_value=[" << llvm::join(RestoreArgs, ", ") << "],\n";
-    OS << ")\n";
+    if (Options.Autotune) {
+      OS << "@triton.autotune(\n";
+      OS << "    configs=[\n";
+      OS << "        triton.Config({}, num_warps=4, num_stages=3),\n";
+      OS << "        triton.Config({}, num_warps=8, num_stages=3),\n";
+      OS << "        triton.Config({}, num_warps=4, num_stages=4),\n";
+      OS << "        triton.Config({}, num_warps=8, num_stages=4),\n";
+      OS << "    ],\n";
+      OS << "    key=[],\n";
+      SmallVector<std::string, 4> RestoreArgs = autotuneRestoreArgs(BlockFunc);
+      if (!RestoreArgs.empty())
+        OS << "    restore_value=[" << llvm::join(RestoreArgs, ", ") << "],\n";
+      OS << ")\n";
+    }
     OS << "@triton.jit\n";
     OS << "def " << sanitize(HostFunc.getSymName()) << "_kernel(";
     SmallVector<std::string, 8> Args;
@@ -1643,8 +1647,11 @@ private:
     else
       OS << "    grid = (" << llvm::join(Grid, ", ") << ")\n";
     OS << "    " << sanitize(Func.getSymName()) << "_kernel[grid]("
-       << llvm::join(Args, ", ") << ", BLOCK=" << blockTileSize(BlockFunc)
-       << ")\n";
+       << llvm::join(Args, ", ") << ", BLOCK=" << blockTileSize(BlockFunc);
+    if (!Options.Autotune)
+      OS << ", num_warps=" << Options.NumWarps
+         << ", num_stages=" << Options.NumStages;
+    OS << ")\n";
   }
 };
 
@@ -1653,7 +1660,8 @@ class TritonPrintPass
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TritonPrintPass)
 
-  explicit TritonPrintPass(raw_ostream &OS) : OS(OS) {}
+  explicit TritonPrintPass(raw_ostream &OS, TritonPrintOptions Options)
+      : OS(OS), Options(Options) {}
 
   StringRef getArgument() const final { return "tile-print-triton"; }
 
@@ -1662,7 +1670,7 @@ public:
   }
 
   void runOnOperation() final {
-    TritonPrinter Printer(getOperation(), OS);
+    TritonPrinter Printer(getOperation(), OS, Options);
     Printer.print();
     if (Printer.failed())
       signalPassFailure();
@@ -1670,12 +1678,14 @@ public:
 
 private:
   raw_ostream &OS;
+  TritonPrintOptions Options;
 };
 
 } // namespace
 
-std::unique_ptr<Pass> createTritonPrintPass(raw_ostream &OS) {
-  return std::make_unique<TritonPrintPass>(OS);
+std::unique_ptr<Pass> createTritonPrintPass(raw_ostream &OS,
+                                            TritonPrintOptions Options) {
+  return std::make_unique<TritonPrintPass>(OS, Options);
 }
 
 } // namespace tile_lift
