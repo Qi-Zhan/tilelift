@@ -31,7 +31,8 @@
       "Triton rows merge a full-suite run with later regeneration checks.",
       "Regenerated rows replace stale artifact rows; unchanged rows keep the full-suite measurement.",
       "Targeted retests are recorded in each Triton result source field where applicable.",
-      "TileLang rows marked correct=false or failed are not usable as best-backend results."
+      "TileLang rows marked correct=false or failed are not usable as best-backend results.",
+      "Updated adam_f32, attention/kernel2_f32, and storeKVCache/store_256x1 rows after benchmark-size retuning on CUDA_VISIBLE_DEVICES=0."
     ]
   },
   "reports": [
@@ -47,16 +48,16 @@
           "results": [
             {
               "size": {
-                "vector_size": 10000,
+                "vector_size": 100000,
                 "time_step": 200
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 2.3692846298217773e-06,
-              "max_rel_err": 0.0028060832179265284,
-              "cuda_ms": 0.019292160272598266,
-              "backend_ms": 0.027648000717163085,
-              "speedup_vs_cuda": 0.6977777695376811
+              "max_abs_err": 1.189112663269043e-05,
+              "max_rel_err": 0.024211799242060354,
+              "cuda_ms": 0.067706880569458,
+              "backend_ms": 0.05429247856140137,
+              "speedup_vs_cuda": 1.2470766184101505
             }
           ]
         },
@@ -68,16 +69,16 @@
           "results": [
             {
               "size": {
-                "vector_size": 10000,
+                "vector_size": 100000,
                 "time_step": 200
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 5.543231964111328e-06,
-              "max_rel_err": 0.00841666665712967,
-              "cuda_ms": 0.019066879749298094,
-              "backend_ms": 0.06256639957427979,
-              "speedup_vs_cuda": 0.30474631557888515
+              "max_abs_err": 1.8537044525146484e-05,
+              "max_rel_err": 0.010476068173700875,
+              "cuda_ms": 0.06756351947784424,
+              "backend_ms": 0.14022656440734863,
+              "speedup_vs_cuda": 0.4818168352294278
             }
           ]
         }
@@ -182,15 +183,15 @@
           "results": [
             {
               "size": {
-                "n": 65536
+                "n": 8388608
               },
               "status": "ok",
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.008417279720306396,
-              "backend_ms": 0.015994880199432373,
-              "speedup_vs_cuda": 0.5262483754398554
+              "cuda_ms": 0.04601856231689453,
+              "backend_ms": 0.04411392211914063,
+              "speedup_vs_cuda": 1.0431754898739212
             }
           ]
         },
@@ -202,15 +203,15 @@
           "results": [
             {
               "size": {
-                "n": 65536
+                "n": 8388608
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 6.103515625e-05,
-              "max_rel_err": 1.192005505158225e-07,
-              "cuda_ms": 0.007720959782600403,
-              "backend_ms": 0.010199040174484253,
-              "speedup_vs_cuda": 0.7570280781829393
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 0.04585472106933594,
+              "backend_ms": 0.04720640182495117,
+              "speedup_vs_cuda": 0.9713665794603986
             }
           ]
         },
@@ -2612,7 +2613,7 @@
           "results": [
             {
               "size": {
-                "batch_size": 16384,
+                "batch_size": 65536,
                 "cache_size": 262144,
                 "kv_cache_stride": 32,
                 "kv_input_stride": 32,
@@ -2622,9 +2623,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.010833920240402221,
-              "backend_ms": 0.01949695944786072,
-              "speedup_vs_cuda": 0.5556722969740269
+              "cuda_ms": 0.0455679988861084,
+              "backend_ms": 0.045158400535583496,
+              "speedup_vs_cuda": 1.0090702581505773
             }
           ]
         },
@@ -2636,7 +2637,7 @@
           "results": [
             {
               "size": {
-                "batch_size": 16384,
+                "batch_size": 65536,
                 "cache_size": 262144,
                 "kv_cache_stride": 32,
                 "kv_input_stride": 32,
@@ -2646,9 +2647,9 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.010199040174484253,
-              "backend_ms": 0.017367039918899537,
-              "speedup_vs_cuda": 0.5872641637326595
+              "cuda_ms": 0.045690879821777344,
+              "backend_ms": 0.04900864124298096,
+              "speedup_vs_cuda": 0.9323025218194804
             }
           ]
         }
@@ -3086,7 +3087,7 @@
         "num_size_points": 52,
         "num_correct": 52,
         "num_perf_results": 52,
-        "geomean_speedup": 1.0653464962550678
+        "geomean_speedup": 1.1041749910673408
       },
       "tilelang": {
         "num_implementations": 74,
@@ -3095,7 +3096,7 @@
         "num_size_points": 56,
         "num_correct": 54,
         "num_perf_results": 56,
-        "geomean_speedup": 0.7033533855126626
+        "geomean_speedup": 0.718197525214926
       },
       "best": {
         "num_implementations": 74,
@@ -3104,7 +3105,7 @@
         "num_size_points": 57,
         "num_correct": 57,
         "num_perf_results": 57,
-        "geomean_speedup": 1.1126868763786746
+        "geomean_speedup": 1.141206816353838
       }
     },
     "best": {
@@ -3114,8 +3115,8 @@
       "num_size_points": 57,
       "num_correct": 57,
       "num_perf_results": 57,
-      "geomean_speedup": 1.1126868763786746
+      "geomean_speedup": 1.141206816353838
     },
-    "geomean_speedup": 1.1126868763786746
+    "geomean_speedup": 1.141206816353838
   }
 }

@@ -16,7 +16,7 @@ The following `status` and `notes` fields were removed from `case.json` files so
 
 | File | Case | Impl | Status | Notes |
 | --- | --- | --- | --- | --- |
-| `adam/case.json` | `hecbench_new_adam` | `adam_f32` |  | Uses the upstream benchmark size from Makefile. The wrapper keeps vector_size and time_step as runtime scalar arguments; it only removes host allocation, CPU reference, repeat loop, validation, and timing. The runner currently compares p only; m/v are also mutated but not independently compared yet. |
+| `adam/case.json` | `hecbench_new_adam` | `adam_f32` |  | Benchmark size is set to `vector_size=100000`, `time_step=200` to reduce launch-overhead skew. The wrapper keeps vector_size and time_step as runtime scalar arguments; it only removes host allocation, CPU reference, repeat loop, validation, and timing. The runner currently compares p only; m/v are also mutated but not independently compared yet. |
 | `adamw/case.json` | `hecbench_new_adamw` | `fused_4bit` | blocked |  |
 | `attention/case.json` | `hecbench_new_attention` | `kernel1_f32` |  | The runner currently compares the first mutable tensor, dot_product. The atomic exp_sum output is generated but not independently compared by run_bench yet. |
 | `attention/case.json` | `hecbench_new_attention` | `fused_block_reduce` | not_activated |  |
@@ -120,7 +120,7 @@ uv run python scripts/generate_artifacts.py bench --backend all --keep-going --j
 | `silu_forward` | `hecbench-master/silu: silu_forward_kernel`, `silu_forward_kernel2` | `unary_elementwise_float32_n` | migrated, correct | scalar and vectorized forward variants |
 | `silu_backward` | `hecbench-master/silu: silu_backward_kernel`, `silu_backward_kernel2`, `silu_backward_kernel3` | `binary_elementwise_f32_n` | migrated, correct | scalar, alternate scalar, and vectorized backward variants |
 | `attention` | `hecbench-master/attention: attention_kernel1`, `attention_kernel2`, `attention_kernel3` | `attention_kernel_f32` | migrated, correct | standalone naive kernels active; fused reduce variants copied for tracking; runner compares `kernel1` dot_product but not atomic `exp_sum` independently |
-| `adam` | `hecbench-master/adam: adam` | `adam_f32` | migrated, correct | re-extracted at upstream `vector_size=10000`, `time_step=200`; upstream `main.cu/reference.h` copied; runner compares `p` only, `m/v` independent comparison pending |
+| `adam` | `hecbench-master/adam: adam` | `adam_f32` | migrated, correct | benchmarked at `vector_size=100000`, `time_step=200` to reduce launch-overhead skew; upstream `main.cu/reference.h` copied; runner compares `p` only, `m/v` independent comparison pending |
 | `adamw` | `hecbench-master/adamw: fused_4bit_kernel` | `fused_4bit` | skipped: frontend crash | CUDA wrapper, kernel header, and upstream `main.cu/reference.h` copied for tracking; CUB BlockReduce on packed 4-bit state crashes PolygeistMem2Reg with `replacement->val.getType() == elType` |
 | `attention-paged` | `hecbench-master/attention-paged: paged_attention_v1_kernel` | `paged_v1_f32_h32` | blocked in lower | CUDA wrapper, headers, upstream `main.cu/reference.h`, and frontend MLIR copied/generated for tracking; later needs paged-attention local-array projection support |
 | `attentionMergeState` | `hecbench-master/attentionMergeState: merge_attn_states_kernel` | `attention_merge_f32`; `attention_merge_f16`; `attention_merge_bf16` | migrated, correct | FP32 repaired path plus scalarized half/bfloat16 paths active; runner currently compares `output` only |
