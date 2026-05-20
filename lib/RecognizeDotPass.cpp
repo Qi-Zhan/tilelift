@@ -6,6 +6,7 @@
 #include "mlir/Dialect/Affine/IR/AffineOps.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/PatternMatch.h"
 #include "mlir/Pass/Pass.h"
@@ -207,6 +208,37 @@ struct DotLoad {
   unsigned ResultAxis;
 };
 
+struct DotCombiner {
+  Value Lhs;
+  Value Rhs;
+};
+
+static std::optional<DotCombiner> matchDotCombiner(Value Yielded,
+                                                   BlockArgument AccArg) {
+  if (auto Fma = Yielded.getDefiningOp<math::FmaOp>()) {
+    if (Fma.getC() != AccArg)
+      return std::nullopt;
+    return DotCombiner{Fma.getA(), Fma.getB()};
+  }
+
+  auto Add = Yielded.getDefiningOp<arith::AddFOp>();
+  if (!Add)
+    return std::nullopt;
+
+  Value MulValue;
+  if (Add.getLhs() == AccArg)
+    MulValue = Add.getRhs();
+  else if (Add.getRhs() == AccArg)
+    MulValue = Add.getLhs();
+  else
+    return std::nullopt;
+
+  auto Mul = MulValue.getDefiningOp<arith::MulFOp>();
+  if (!Mul)
+    return std::nullopt;
+  return DotCombiner{Mul.getLhs(), Mul.getRhs()};
+}
+
 static std::optional<DotLoad> matchDotOffset(tile::LoadOp Load,
                                              TileExprImage Offset, Value LoopIV,
                                              ArrayRef<int64_t> ResultShape) {
@@ -380,21 +412,10 @@ private:
     if (!Yield || Yield.getNumOperands() != 1)
       return false;
 
-    auto Add = Yield.getOperand(0).getDefiningOp<arith::AddFOp>();
-    if (!Add)
-      return false;
-
     BlockArgument AccArg = For.getRegionIterArgs().front();
-    Value MulValue;
-    if (Add.getLhs() == AccArg)
-      MulValue = Add.getRhs();
-    else if (Add.getRhs() == AccArg)
-      MulValue = Add.getLhs();
-    else
-      return false;
-
-    auto Mul = MulValue.getDefiningOp<arith::MulFOp>();
-    if (!Mul)
+    std::optional<DotCombiner> Combiner =
+        matchDotCombiner(Yield.getOperand(0), AccArg);
+    if (!Combiner)
       return false;
 
     auto AccTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
@@ -403,14 +424,14 @@ private:
     SmallVector<int64_t, 2> ResultShape(AccTy.getShape());
 
     std::optional<DotLoad> Lhs =
-        matchDotLoad(Mul.getLhs(), For.getInductionVar(), ResultShape);
+        matchDotLoad(Combiner->Lhs, For.getInductionVar(), ResultShape);
     if (!Lhs)
-      Lhs = matchProjectedDotLoad(Mul.getLhs(), For.getInductionVar(),
+      Lhs = matchProjectedDotLoad(Combiner->Lhs, For.getInductionVar(),
                                   ResultShape);
     std::optional<DotLoad> Rhs =
-        matchDotLoad(Mul.getRhs(), For.getInductionVar(), ResultShape);
+        matchDotLoad(Combiner->Rhs, For.getInductionVar(), ResultShape);
     if (!Rhs)
-      Rhs = matchProjectedDotLoad(Mul.getRhs(), For.getInductionVar(),
+      Rhs = matchProjectedDotLoad(Combiner->Rhs, For.getInductionVar(),
                                   ResultShape);
     if (!Lhs || !Rhs || Lhs->ResultAxis == Rhs->ResultAxis)
       return false;
@@ -461,7 +482,7 @@ public:
 
   void getDependentDialects(DialectRegistry &Registry) const override {
     Registry.insert<affine::AffineDialect, arith::ArithDialect,
-                    func::FuncDialect, tile::TileDialect>();
+                    func::FuncDialect, math::MathDialect, tile::TileDialect>();
   }
 
   void runOnOperation() final {

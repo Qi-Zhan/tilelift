@@ -1535,6 +1535,8 @@ private:
       return executeBinaryCall<arith::MaximumFOp>(Call);
     if (Callee == "__nv_fminf")
       return executeBinaryCall<arith::MinimumFOp>(Call);
+    if (Callee == "__nv_fmaf_rn")
+      return executeFmaCall(Call);
     if (Callee == "__nv_max")
       return executeBinaryCall<arith::MaxSIOp>(Call);
     if (Callee == "__nv_min")
@@ -1594,6 +1596,22 @@ private:
     Value Rhs = materializeOperand(Call.getOperand(1), *Call);
     coerceBinaryOperands(Call.getLoc(), Lhs, Rhs, *Call);
     Value Result = Builder.create<OpTy>(Call.getLoc(), Lhs, Rhs).getResult();
+    bindValue(Call.getResult(0), Result);
+    return success();
+  }
+
+  LogicalResult executeFmaCall(func::CallOp Call) {
+    if (Call.getNumOperands() != 3 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+
+    Value Lhs = materializeOperand(Call.getOperand(0), *Call);
+    Value Rhs = materializeOperand(Call.getOperand(1), *Call);
+    Value Acc = materializeOperand(Call.getOperand(2), *Call);
+    coerceBinaryOperands(Call.getLoc(), Lhs, Rhs, *Call);
+    coerceBinaryOperands(Call.getLoc(), Lhs, Acc, *Call);
+    coerceBinaryOperands(Call.getLoc(), Rhs, Acc, *Call);
+    Value Result = Builder.create<math::FmaOp>(Call.getLoc(), Lhs, Rhs, Acc)
+                       .getResult();
     bindValue(Call.getResult(0), Result);
     return success();
   }
