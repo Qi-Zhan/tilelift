@@ -1020,8 +1020,8 @@ private:
       return printBinary(Div.getResult(), Div.getLhs(), "//", Div.getRhs(),
                          Indent);
     if (auto Div = dyn_cast<arith::DivFOp>(Op))
-      return printBinary(Div.getResult(), Div.getLhs(), "/", Div.getRhs(),
-                         Indent);
+      return printFloatDiv(Div.getResult(), Div.getLhs(), Div.getRhs(),
+                           Indent);
     if (auto Rem = dyn_cast<arith::RemSIOp>(Op)) {
       TileLangBinaryCallPlan Plan = EmitAnalysis.analyzeSignedRem(Rem);
       if (!Plan.supported()) {
@@ -1338,6 +1338,21 @@ private:
     tensorAssign(Result, Indent, [=](ArrayRef<std::string> Indices) {
       return exprAt(Lhs, Indices) + " " + OpText + " " + exprAt(Rhs, Indices);
     });
+    return true;
+  }
+
+  bool printFloatDiv(Value Result, Value Lhs, Value Rhs, StringRef Indent) {
+    auto Expr = [=](ArrayRef<std::string> Indices) {
+      return exprAt(Lhs, Indices) + " * T.ieee_frcp(" +
+             exprAt(Rhs, Indices) + ")";
+    };
+    if (!isa<ShapedType>(Result.getType())) {
+      resultName(Result);
+      OS << Indent << name(Result) << " = " << name(Lhs)
+         << " * T.ieee_frcp(" << name(Rhs) << ")\n";
+      return true;
+    }
+    tensorAssign(Result, Indent, Expr);
     return true;
   }
 
@@ -1675,6 +1690,21 @@ private:
     return false;
   }
 
+  bool valueFeedsPointerOffset(Value V, llvm::SmallPtrSetImpl<Value> &Visited) {
+    if (!V || !Visited.insert(V).second)
+      return false;
+    for (Operation *User : V.getUsers()) {
+      if (auto AddPtr = dyn_cast<tile::AddPtrOp>(User)) {
+        if (AddPtr.getOffset() == V)
+          return true;
+      }
+      if (User->getNumResults() == 1 && isElementwiseExpressionOp(User) &&
+          valueFeedsPointerOffset(User->getResult(0), Visited))
+        return true;
+    }
+    return false;
+  }
+
   bool printLoad(tile::LoadOp Op, StringRef Indent) {
     if (!isa<ShapedType>(Op.getResult().getType())) {
       resultName(Op.getResult());
@@ -1693,10 +1723,31 @@ private:
 
     SmallVector<std::string, 4> LoadStrides;
     std::string LoadBaseOffset;
+    SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
     bool LinearLoad = linearAccess(Op.getPtr(), LoadStrides, LoadBaseOffset);
-    bool SerialLoad = offsetDependsOnLoad(Op.getPtr());
+    bool OffsetDependsOnLoad = offsetDependsOnLoad(Op.getPtr());
+    llvm::SmallPtrSet<Value, 16> PointerOffsetVisited;
+    bool FeedsPointerOffset =
+        valueFeedsPointerOffset(Op.getResult(), PointerOffsetVisited);
+    std::optional<std::string> MaterializedOffset;
+    if (OffsetDependsOnLoad) {
+      MaterializedOffset = freshValue();
+      auto AddPtr = Op.getPtr().getDefiningOp<tile::AddPtrOp>();
+      Type OffsetType = AddPtr ? AddPtr.getOffset().getType()
+                               : Op.getResult().getType();
+      OS << Indent << *MaterializedOffset << " = T.alloc_fragment("
+         << shapeTuple(Op.getResult().getType()) << ", "
+         << tileLangType(elementType(OffsetType)) << ")\n";
+      emitParallel(Shape, Indent,
+                   [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+                     OS << BodyIndent << *MaterializedOffset << "["
+                        << indexList(Indices) << "] = "
+                        << pointerOffsetExpr(Op.getPtr(), Indices) << "\n";
+                   });
+    }
 
-    if (!SerialLoad && inlineableTensor(Op.getResult())) {
+    if (!OffsetDependsOnLoad && !FeedsPointerOffset &&
+        inlineableTensor(Op.getResult())) {
       Value Result = Op.getResult();
       Value Ptr = Op.getPtr();
       Value Mask = Op.getMask();
@@ -1726,25 +1777,27 @@ private:
         }
       }
     }
-    SmallVector<int64_t, 4> Shape = shape(Op.getResult().getType());
     auto EmitBody = [&](ArrayRef<std::string> Indices, StringRef BodyIndent) {
+      std::string OffsetExpr = MaterializedOffset
+                                   ? (*MaterializedOffset + "[" +
+                                      indexList(Indices) + "]")
+                                   : pointerOffsetExpr(Op.getPtr(), Indices);
+      std::string LoadExpr =
+          pointerBaseExpr(Op.getPtr()) + "[" + OffsetExpr + "]";
       if (!Op.getMask()) {
         OS << BodyIndent << exprAt(Op.getResult(), Indices) << " = "
-           << pointerLoad(Op.getPtr(), Indices) << "\n";
+           << LoadExpr << "\n";
         return;
       }
       OS << BodyIndent << "if " << exprAt(Op.getMask(), Indices) << ":\n";
       OS << BodyIndent << "    " << exprAt(Op.getResult(), Indices)
-         << " = " << pointerLoad(Op.getPtr(), Indices) << "\n";
+         << " = " << LoadExpr << "\n";
       OS << BodyIndent << "else:\n"
          << BodyIndent << "    " << exprAt(Op.getResult(), Indices) << " = "
          << (Op.getOther() ? exprAt(Op.getOther(), Indices) : std::string("0"))
          << "\n";
     };
-    if (SerialLoad)
-      emitSerial(Shape, Indent, EmitBody);
-    else
-      emitParallel(Shape, Indent, EmitBody);
+    emitParallel(Shape, Indent, EmitBody);
     return true;
   }
 

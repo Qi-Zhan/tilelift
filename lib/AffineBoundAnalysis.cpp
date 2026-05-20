@@ -10,6 +10,7 @@
 #include "llvm/Support/MathExtras.h"
 
 #include <functional>
+#include <limits>
 
 using namespace mlir;
 
@@ -223,6 +224,99 @@ static void padFlattenedExprs(std::vector<SmallVector<int64_t, 8>> &Exprs,
   }
 }
 
+static void padFlatExpr(SmallVector<int64_t, 8> &Expr, unsigned NumVars) {
+  int64_t Constant = Expr.back();
+  Expr.pop_back();
+  Expr.resize(NumVars, 0);
+  Expr.push_back(Constant);
+}
+
+static FailureOr<int64_t> constantAffineExpr(AffineExpr Expr) {
+  if (auto Constant = Expr.dyn_cast<AffineConstantExpr>())
+    return Constant.getValue();
+  return failure();
+}
+
+static bool collectLinearInputExpr(AffineExpr Expr,
+                                   MutableArrayRef<int64_t> Coeffs,
+                                   int64_t &Constant, unsigned NumDims) {
+  if (auto Dim = Expr.dyn_cast<AffineDimExpr>()) {
+    if (Dim.getPosition() >= NumDims || Dim.getPosition() >= Coeffs.size())
+      return false;
+    ++Coeffs[Dim.getPosition()];
+    return true;
+  }
+
+  if (auto Symbol = Expr.dyn_cast<AffineSymbolExpr>()) {
+    unsigned Pos = NumDims + Symbol.getPosition();
+    if (Pos >= Coeffs.size())
+      return false;
+    ++Coeffs[Pos];
+    return true;
+  }
+
+  if (auto Cst = Expr.dyn_cast<AffineConstantExpr>()) {
+    Constant += Cst.getValue();
+    return true;
+  }
+
+  auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>();
+  if (!Binary)
+    return false;
+
+  if (Binary.getKind() == AffineExprKind::Add)
+    return collectLinearInputExpr(Binary.getLHS(), Coeffs, Constant, NumDims) &&
+           collectLinearInputExpr(Binary.getRHS(), Coeffs, Constant, NumDims);
+
+  if (Binary.getKind() != AffineExprKind::Mul)
+    return false;
+
+  FailureOr<int64_t> LhsConstant = constantAffineExpr(Binary.getLHS());
+  FailureOr<int64_t> RhsConstant = constantAffineExpr(Binary.getRHS());
+  AffineExpr NonConstant;
+  int64_t Scale = 0;
+  if (succeeded(LhsConstant)) {
+    Scale = *LhsConstant;
+    NonConstant = Binary.getRHS();
+  } else if (succeeded(RhsConstant)) {
+    Scale = *RhsConstant;
+    NonConstant = Binary.getLHS();
+  } else {
+    return false;
+  }
+
+  SmallVector<int64_t, 8> Inner(Coeffs.size(), 0);
+  int64_t InnerConstant = 0;
+  if (!collectLinearInputExpr(NonConstant, Inner, InnerConstant, NumDims))
+    return false;
+  for (auto It : llvm::enumerate(Inner))
+    Coeffs[It.index()] += Scale * It.value();
+  Constant += Scale * InnerConstant;
+  return true;
+}
+
+static FailureOr<FlatLinearConstraints>
+buildInputDomain(unsigned NumDims, unsigned NumSymbols, ValueRange Operands,
+                 IntegerValueBoundLookup LookupValueBounds) {
+  if (NumDims + NumSymbols != Operands.size())
+    return failure();
+
+  FlatLinearConstraints Domain(NumDims, NumSymbols, 0);
+  DenseMap<Value, unsigned> ValueToVar;
+  DenseSet<Value> Visited;
+  for (auto It : llvm::enumerate(Operands)) {
+    unsigned Pos = It.index();
+    Value Operand = It.value();
+    auto Existing = ValueToVar.find(Operand);
+    if (Existing != ValueToVar.end())
+      addVarEquality(Domain, Pos, Existing->second);
+    else
+      ValueToVar[Operand] = Pos;
+    addValueFacts(Domain, ValueToVar, Visited, Operand, Pos, LookupValueBounds);
+  }
+  return Domain;
+}
+
 static FailureOr<AffineBoundDomain>
 buildAffineBoundDomain(AffineMap Map, ValueRange Operands,
                        IntegerValueBoundLookup LookupValueBounds) {
@@ -359,6 +453,73 @@ static AffineBoundResult constantBoundResult(AffineMap SourceMap,
       RequiresRuntimeMask};
 }
 
+static bool proveFloorDivAtMost(const FlatLinearConstraints &Domain,
+                                ArrayRef<int64_t> Numerator,
+                                ArrayRef<int64_t> Denominator,
+                                int64_t Bound) {
+  SmallVector<int64_t, 8> Violation;
+  Violation.reserve(Numerator.size());
+  for (auto It : llvm::zip_equal(Numerator, Denominator))
+    Violation.push_back(std::get<0>(It) - (Bound + 1) * std::get<1>(It));
+
+  FlatLinearConstraints MaybeViolation = Domain;
+  MaybeViolation.addInequality(Violation);
+  return MaybeViolation.isIntegerEmpty();
+}
+
+static FailureOr<int64_t>
+proveFloorDivMax(const FlatLinearConstraints &Domain,
+                 ArrayRef<int64_t> Numerator, ArrayRef<int64_t> Denominator) {
+  auto Proven = [&](int64_t Bound) {
+    return proveFloorDivAtMost(Domain, Numerator, Denominator, Bound);
+  };
+
+  if (Proven(0))
+    return 0;
+
+  int64_t Low = 0;
+  int64_t High = 1;
+  while (!Proven(High)) {
+    if (High > (std::numeric_limits<int64_t>::max() - 1) / 2)
+      return failure();
+    Low = High;
+    High = High * 2 + 1;
+  }
+
+  while (Low + 1 < High) {
+    int64_t Mid = Low + (High - Low) / 2;
+    if (Proven(Mid))
+      High = Mid;
+    else
+      Low = Mid;
+  }
+  return High;
+}
+
+static FailureOr<int64_t>
+proveSemiAffineFloorDivMax(const FlatLinearConstraints &Domain, AffineExpr Expr,
+                           unsigned NumDims, unsigned NumInputs) {
+  auto Binary = Expr.dyn_cast<AffineBinaryOpExpr>();
+  if (!Binary || Binary.getKind() != AffineExprKind::FloorDiv)
+    return failure();
+
+  SmallVector<int64_t, 8> Numerator(NumInputs, 0);
+  SmallVector<int64_t, 8> Denominator(NumInputs, 0);
+  int64_t NumeratorConstant = 0;
+  int64_t DenominatorConstant = 0;
+  if (!collectLinearInputExpr(Binary.getLHS(), Numerator, NumeratorConstant,
+                              NumDims) ||
+      !collectLinearInputExpr(Binary.getRHS(), Denominator, DenominatorConstant,
+                              NumDims))
+    return failure();
+
+  Numerator.push_back(NumeratorConstant);
+  Denominator.push_back(DenominatorConstant);
+  padFlatExpr(Numerator, Domain.getNumVars());
+  padFlatExpr(Denominator, Domain.getNumVars());
+  return proveFloorDivMax(Domain, Numerator, Denominator);
+}
+
 static FailureOr<AffineBoundResult>
 computeMaxAffineBoundExpr(AffineMap Map, ValueRange Operands,
                           IntegerValueBoundLookup LookupValueBounds) {
@@ -473,6 +634,30 @@ computeMaxAffineBoundExpr(AffineMap Map, ValueRange Operands,
                            /*RequiresRuntimeMask=*/true};
 }
 
+static FailureOr<AffineBoundResult>
+computeMaxSemiAffineFloorDivBound(AffineMap Map, ValueRange Operands,
+                                  IntegerValueBoundLookup LookupValueBounds) {
+  if (Map.getNumInputs() != Operands.size())
+    return failure();
+
+  FailureOr<FlatLinearConstraints> Domain =
+      buildInputDomain(Map.getNumDims(), Map.getNumSymbols(), Operands,
+                       LookupValueBounds);
+  if (failed(Domain))
+    return failure();
+
+  SmallVector<int64_t, 4> Constants;
+  for (AffineExpr Expr : Map.getResults()) {
+    FailureOr<int64_t> Max =
+        proveSemiAffineFloorDivMax(*Domain, Expr, Map.getNumDims(),
+                                   Map.getNumInputs());
+    if (failed(Max))
+      return failure();
+    Constants.push_back(*Max);
+  }
+  return constantBoundResult(Map, Constants, /*RequiresRuntimeMask=*/true);
+}
+
 FailureOr<AffineBoundResult>
 analyzeAffineBound(AffineMap Map, ValueRange Operands,
                    IntegerValueBoundLookup LookupValueBounds) {
@@ -481,7 +666,12 @@ analyzeAffineBound(AffineMap Map, ValueRange Operands,
   if (succeeded(Uniform))
     return constantBoundResult(Map, *Uniform, /*RequiresRuntimeMask=*/false);
 
-  return computeMaxAffineBoundExpr(Map, Operands, LookupValueBounds);
+  FailureOr<AffineBoundResult> Max =
+      computeMaxAffineBoundExpr(Map, Operands, LookupValueBounds);
+  if (succeeded(Max))
+    return Max;
+
+  return computeMaxSemiAffineFloorDivBound(Map, Operands, LookupValueBounds);
 }
 
 FailureOr<int64_t> analyzeMaxTripCount(Value Lower, Value Upper, Value Step,

@@ -362,7 +362,64 @@ private:
     return std::nullopt;
   }
 
+  std::optional<unsigned> sourceArgFromPointer(Value Ptr) {
+    if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>())
+      return sourceArgFromPointer(AddPtr.getPtr());
+    if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>())
+      return sourceArgFromPointer(Splat.getSrc());
+    if (auto MakePtr = Ptr.getDefiningOp<tile::MakePtrOp>()) {
+      if (auto SourceArg =
+              MakePtr->getAttrOfType<IntegerAttr>("tile.source_arg"))
+        return static_cast<unsigned>(SourceArg.getInt());
+    }
+    auto Arg = dyn_cast<BlockArgument>(Ptr);
+    if (!Arg || !isa<tile::PointerType>(Arg.getType()))
+      return std::nullopt;
+    auto Func = dyn_cast_or_null<func::FuncOp>(Arg.getOwner()->getParentOp());
+    if (!Func || !Func->hasAttr("tile.extracted_block"))
+      return std::nullopt;
+    return Arg.getArgNumber();
+  }
+
+  SmallVector<std::string, 4> autotuneRestoreArgs(func::FuncOp BlockFunc) {
+    DenseSet<unsigned> WrittenArgs;
+    BlockFunc.walk([&](Operation *Op) {
+      if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
+        if (std::optional<unsigned> Source = sourceArgFromPointer(Store.getPtr()))
+          WrittenArgs.insert(*Source);
+        return;
+      }
+      if (auto Atomic = dyn_cast<tile::AtomicRMWOp>(Op)) {
+        if (std::optional<unsigned> Source =
+                sourceArgFromPointer(Atomic.getPtr()))
+          WrittenArgs.insert(*Source);
+      }
+    });
+
+    SmallVector<unsigned, 4> RestoreIndices;
+    for (unsigned Arg : WrittenArgs)
+      RestoreIndices.push_back(Arg);
+    llvm::sort(RestoreIndices);
+
+    SmallVector<std::string, 4> RestoreArgs;
+    for (unsigned Arg : RestoreIndices)
+      RestoreArgs.push_back("\"arg" + std::to_string(Arg) + "\"");
+    return RestoreArgs;
+  }
+
   void printKernelHeader(func::FuncOp HostFunc, func::FuncOp BlockFunc) {
+    OS << "@triton.autotune(\n";
+    OS << "    configs=[\n";
+    OS << "        triton.Config({}, num_warps=4, num_stages=3),\n";
+    OS << "        triton.Config({}, num_warps=8, num_stages=3),\n";
+    OS << "        triton.Config({}, num_warps=4, num_stages=4),\n";
+    OS << "        triton.Config({}, num_warps=8, num_stages=4),\n";
+    OS << "    ],\n";
+    OS << "    key=[],\n";
+    SmallVector<std::string, 4> RestoreArgs = autotuneRestoreArgs(BlockFunc);
+    if (!RestoreArgs.empty())
+      OS << "    restore_value=[" << llvm::join(RestoreArgs, ", ") << "],\n";
+    OS << ")\n";
     OS << "@triton.jit\n";
     OS << "def " << sanitize(HostFunc.getSymName()) << "_kernel(";
     SmallVector<std::string, 8> Args;

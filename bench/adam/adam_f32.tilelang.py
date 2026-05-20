@@ -50,7 +50,7 @@ def launch_hecbench_master_adam_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.
             v28 = T.cast(v24, T.int32)
             v30 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                v30[i0] = (T.if_then_else((((0 + i0) + (v19)) < (v17)), arg3[((0 + i0) + (v19))], 0)) / (256.0)
+                v30[i0] = (T.if_then_else((((0 + i0) + (v19)) < (v17)), arg3[((0 + i0) + (v19))], 0)) * T.ieee_frcp((256.0))
             v33 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
                 v33[i0] = T.if_then_else((((0 + i0) + (v19)) < (v17)), ((v25[i0] * (0.899999976)) + (v30[i0] * (0.100000024))), v25[i0])
@@ -67,7 +67,7 @@ def launch_hecbench_master_adam_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.
             for i0 in T.Parallel(256):
                 v26[i0] = (T.if_then_else((((0 + i0) + (v19)) < (v17)), v36[i0], v26[i0]))
             for i0 in T.Parallel(256):
-                v27[i0] = (T.if_then_else((((0 + i0) + (v19)) < (v17)), (v27[i0] - ((((v33[i0] / (v39)) / (T.sqrt(((v36[i0] / (v41)) + (9.99999993E-9))))) + (v27[i0] * (0.5))) * (0.00100000005))), v27[i0]))
+                v27[i0] = (T.if_then_else((((0 + i0) + (v19)) < (v17)), (v27[i0] - ((((v33[i0] * T.ieee_frcp((v39))) * T.ieee_frcp((T.sqrt(((v36[i0] * T.ieee_frcp((v41))) + (9.99999993E-9)))))) + (v27[i0] * (0.5))) * (0.00100000005))), v27[i0]))
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v19)) < (v17)):
                 arg1[((0 + i0) + (v19))] = v25[i0]

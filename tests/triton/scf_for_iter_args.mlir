@@ -1,5 +1,9 @@
 // RUN: %tilelift-opt %s --tile-print-triton -o - | %FileCheck %s --implicit-check-not="unsupported for op"
 
+// CHECK: @triton.autotune(
+// CHECK: triton.Config({}, num_warps=4, num_stages=3)
+// CHECK: triton.Config({}, num_warps=8, num_stages=4)
+// CHECK: key=[]
 // CHECK: @triton.jit
 // CHECK: for {{v[0-9]+}} in range(
 // CHECK: {{v[0-9]+}} = {{v[0-9]+}} + {{v[0-9]+}}

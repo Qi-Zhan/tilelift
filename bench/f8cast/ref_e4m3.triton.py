@@ -3,6 +3,16 @@ import triton
 import triton.language as tl
 from triton.language.extra import libdevice
 
+@triton.autotune(
+    configs=[
+        triton.Config({}, num_warps=4, num_stages=3),
+        triton.Config({}, num_warps=8, num_stages=3),
+        triton.Config({}, num_warps=4, num_stages=4),
+        triton.Config({}, num_warps=8, num_stages=4),
+    ],
+    key=[],
+    restore_value=["arg0"],
+)
 @triton.jit
 def launch_hecbench_master_f8cast_ref_e4m3_f32_u8_kernel(arg0, arg1, arg2, BLOCK: tl.constexpr):
     v0 = 16384.0

@@ -322,6 +322,19 @@ static bool isSameOrBroadcastOf(Value Mask, Value Base) {
   return false;
 }
 
+static bool maskImplies(Value Mask, Value Required) {
+  if (!Required)
+    return true;
+  if (!Mask)
+    return false;
+  if (isSameOrBroadcastOf(Mask, Required))
+    return true;
+  if (auto And = Mask.getDefiningOp<arith::AndIOp>())
+    return maskImplies(And.getLhs(), Required) ||
+           maskImplies(And.getRhs(), Required);
+  return false;
+}
+
 static bool samePresburgerValues(const affine::FlatAffineValueConstraints &A,
                                  const affine::FlatAffineValueConstraints &B) {
   return A.getMaybeValues(presburger::VarKind::Domain)
@@ -451,9 +464,17 @@ static Value predicatedUpdate(OpBuilder &Builder, Location Loc, Value Old,
 }
 
 static bool canReadStoredMask(Value StoreMask, Value LoadMask) {
-  if (!StoreMask)
-    return true;
-  return LoadMask && isSameOrBroadcastOf(LoadMask, StoreMask);
+  return maskImplies(LoadMask, StoreMask);
+}
+
+static Value mergePredicatedUpdateMask(Value OldMask, Value StoreMask) {
+  if (!StoreMask || !OldMask)
+    return {};
+  if (maskImplies(OldMask, StoreMask))
+    return StoreMask;
+  if (maskImplies(StoreMask, OldMask))
+    return OldMask;
+  return StoreMask;
 }
 
 static int findState(ArrayRef<MemoryState> States, const MemoryAccess &Access) {
@@ -670,7 +691,10 @@ private:
           return false;
         }
         State.Current = NewValue;
-        State.Access.Mask = OriginalMask ? MappedMask : Value();
+        State.Access.Mask =
+            OriginalMask ? mergePredicatedUpdateMask(State.Access.Mask,
+                                                     MappedMask)
+                         : Value();
         bool PromotedStore = Local || State.StoreBackAfterLoop;
         if (PromotedStore && EraseOriginal)
           ToErase.push_back(Store.getOperation());
@@ -1112,6 +1136,9 @@ private:
     if (!loopWritesOnlyCarriedOrPrivateLocalState(For.getOperation(), States))
       return false;
 
+    llvm::SetVector<Value> WrittenBases;
+    collectWrittenLocalBases(For.getOperation(), WrittenBases);
+    size_t StateCount = States.size();
     seedLoopEntryStates(For.getOperation(), Builder, OuterMapping, States);
 
     SmallVector<unsigned, 4> Carried = carriedStateIndices(For, States);
@@ -1145,6 +1172,13 @@ private:
 
     llvm::SetVector<Value> ReadBases;
     collectReadLocalBases(NewFor.getOperation(), ReadBases);
+    for (Value Base : ReadBases) {
+      if (WrittenBases.contains(Base)) {
+        NewFor.erase();
+        States.resize(StateCount);
+        return false;
+      }
+    }
     cancelScheduledStoresForBases(ReadBases);
 
     for (auto It : llvm::enumerate(For.getResults()))
@@ -1168,6 +1202,9 @@ private:
     if (!loopWritesOnlyCarriedOrPrivateLocalState(For.getOperation(), States))
       return false;
 
+    llvm::SetVector<Value> WrittenBases;
+    collectWrittenLocalBases(For.getOperation(), WrittenBases);
+    size_t StateCount = States.size();
     seedLoopEntryStates(For.getOperation(), Builder, OuterMapping, States);
 
     SmallVector<unsigned, 4> Carried = carriedStateIndices(For, States);
@@ -1195,6 +1232,13 @@ private:
 
     llvm::SetVector<Value> ReadBases;
     collectReadLocalBases(NewFor.getOperation(), ReadBases);
+    for (Value Base : ReadBases) {
+      if (WrittenBases.contains(Base)) {
+        NewFor.erase();
+        States.resize(StateCount);
+        return false;
+      }
+    }
     cancelScheduledStoresForBases(ReadBases);
 
     for (auto It : llvm::enumerate(For.getResults()))
@@ -1507,10 +1551,10 @@ private:
           !Load.getMask())
         continue;
       if (ForwardStore->Store.getMask() &&
-          !isSameOrBroadcastOf(Load.getMask(), ForwardStore->Store.getMask()))
+          !canReadStoredMask(ForwardStore->Store.getMask(), Load.getMask()))
         continue;
       if (ForwardStore->Producer.getMask() &&
-          !isSameOrBroadcastOf(Load.getMask(), ForwardStore->Producer.getMask()))
+          !canReadStoredMask(ForwardStore->Producer.getMask(), Load.getMask()))
         continue;
 
       OpBuilder Builder(Load);

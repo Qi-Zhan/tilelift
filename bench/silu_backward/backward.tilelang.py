@@ -41,7 +41,7 @@ def launch_hecbench_master_silu_backward(arg0: T.Tensor((D0_0,), T.float32), arg
         # v18 = ptr(arg2, _6)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v11)) < (v10)):
-                arg2[((0 + i0) + (v11))] = ((T.if_then_else((((0 + i0) + (v11)) < (v10)), arg0[((0 + i0) + (v11))], 0)) * ((((v14[i0] * v15[i0]) / v17[i0]) + (1.0)) / v17[i0]))
+                arg2[((0 + i0) + (v11))] = ((T.if_then_else((((0 + i0) + (v11)) < (v10)), arg0[((0 + i0) + (v11))], 0)) * ((((v14[i0] * v15[i0]) * T.ieee_frcp(v17[i0])) + (1.0)) * T.ieee_frcp(v17[i0])))
 
 _compiled_launch_hecbench_master_silu_backward = None
 def run(*args):

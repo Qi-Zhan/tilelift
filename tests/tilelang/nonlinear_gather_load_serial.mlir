@@ -1,9 +1,12 @@
 // RUN: %tilelift-opt %s --tile-print-tilelang -o - | %FileCheck %s
 
 // CHECK-LABEL: def nonlinear_gather_load_serial
+// CHECK: T.alloc_fragment((8,), T.int32)
+// CHECK: for i0 in T.Parallel(8):
+// CHECK: {{v[0-9]+}}[i0] = {{.*}}T.cast({{v[0-9]+}}[i0], T.int32)
 // CHECK: T.alloc_fragment((8,), T.float32)
-// CHECK: for i0 in T.serial(0, 8):
-// CHECK: arg1[
+// CHECK: for i0 in T.Parallel(8):
+// CHECK: arg1[{{v[0-9]+}}[i0]]
 
 module {
   func.func @nonlinear_gather_load_serial(%out: memref<8xf32>, %data: memref<?xf32>, %indices: memref<8xi64>) {

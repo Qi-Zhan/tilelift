@@ -3,6 +3,16 @@ import triton
 import triton.language as tl
 from triton.language.extra import libdevice
 
+@triton.autotune(
+    configs=[
+        triton.Config({}, num_warps=4, num_stages=3),
+        triton.Config({}, num_warps=8, num_stages=3),
+        triton.Config({}, num_warps=4, num_stages=4),
+        triton.Config({}, num_warps=8, num_stages=4),
+    ],
+    key=[],
+    restore_value=["arg6"],
+)
 @triton.jit
 def launch_hecbench_master_cross_entropy_loss_bwd_f16_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, BLOCK: tl.constexpr):
     v0 = 707292

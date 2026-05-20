@@ -29,7 +29,7 @@ def launch_hecbench_master_attention_kernel2_f32(arg0: T.Tensor((D0_0,), T.float
         # v14 = ptr(arg2, _6)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v10)) < (v9)):
-                arg2[((0 + i0) + (v10))] = ((T.__exp((T.if_then_else((((0 + i0) + (v10)) < (v9)), arg1[((0 + i0) + (v10))], 0)))) / (v13))
+                arg2[((0 + i0) + (v10))] = ((T.__exp((T.if_then_else((((0 + i0) + (v10)) < (v9)), arg1[((0 + i0) + (v10))], 0)))) * T.ieee_frcp((v13)))
 
 _compiled_launch_hecbench_master_attention_kernel2_f32 = None
 def run(*args):

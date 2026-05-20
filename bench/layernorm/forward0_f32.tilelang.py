@@ -61,7 +61,7 @@ def launch_hecbench_master_layernorm_forward0_f32(arg0: T.Tensor((D0_0,), T.floa
         v44 = T.alloc_fragment((1,), T.float32)
         T.annotate_layout({v42: TL.Fragment([256], forward_fn=lambda q: (q % 256, q // 256)), v44: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=256)})
         T.reduce_sum(v42, v44, dim=0, clear=True)
-        v45 = v44[0] / v23
+        v45 = v44[0] * T.ieee_frcp(v23)
         # v46 = ptr(arg1, v21)
         v48 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
@@ -91,10 +91,10 @@ def launch_hecbench_master_layernorm_forward0_f32(arg0: T.Tensor((D0_0,), T.floa
         v61 = T.alloc_fragment((1,), T.float32)
         T.annotate_layout({v60: TL.Fragment([256], forward_fn=lambda q: (q % 256, q // 256)), v61: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=256)})
         T.reduce_sum(v60, v61, dim=0, clear=True)
-        v63 = v61[0] / v23
+        v63 = v61[0] * T.ieee_frcp(v23)
         v64 = v63 + v14
         v65 = T.sqrt(v64)
-        v66 = v3 / v65
+        v66 = v3 * T.ieee_frcp(v65)
         # v68 = ptr(arg2, v21)
         v70 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):

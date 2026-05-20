@@ -27,6 +27,7 @@ struct TileLiftOptimizeTileIRPass
     ModuleOp Module = getOperation();
     constexpr unsigned MaxRounds = 10;
 
+    bool Converged = false;
     for (unsigned RoundIndex = 0; RoundIndex < MaxRounds; ++RoundIndex) {
       OperationFingerPrint Before(Module);
       OpPassManager Round(ModuleOp::getOperationName(),
@@ -37,13 +38,17 @@ struct TileLiftOptimizeTileIRPass
         return;
       }
       OperationFingerPrint After(Module);
-      if (Before == After)
-        return;
+      if (Before == After) {
+        Converged = true;
+        break;
+      }
     }
 
-    Module.emitWarning()
-        << "tilelift-optimize-tile-ir did not converge after " << MaxRounds
-        << " rounds";
+    if (!Converged)
+      Module.emitWarning()
+          << "tilelift-optimize-tile-ir did not converge after " << MaxRounds
+          << " rounds";
+
   }
 
   void addOptimizationRound(OpPassManager &PM) {

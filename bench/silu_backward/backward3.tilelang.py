@@ -51,7 +51,7 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
                 v31[i0, i1] = 0
         v32 = T.alloc_fragment((256, 4), T.float32)
         for i0, i1 in T.Parallel(256, 4):
-            v32[i0, i1] = v29[i0, i1] / ((T.exp((-v31[i0, i1]))) + v29[i0, i1])
+            v32[i0, i1] = v29[i0, i1] * T.ieee_frcp(((T.exp((-v31[i0, i1]))) + v29[i0, i1]))
         # v33 = ptr(arg2, _27)
         for i0, i1 in T.Parallel(256, 4):
             if (((((0 + i0) + (v25)) < (v21)))):
@@ -70,7 +70,7 @@ def launch_hecbench_master_silu_backward3(arg0: T.Tensor((D0_0,), T.float32), ar
                     v43[i0] = 0
             v44 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                v44[i0] = (1.0) / ((T.exp((-v43[i0]))) + (1.0))
+                v44[i0] = (1.0) * T.ieee_frcp(((T.exp((-v43[i0]))) + (1.0)))
             # v45 = ptr(arg0, _68)
             # v46 = ptr(arg2, _68)
             for i0 in T.Parallel(256):

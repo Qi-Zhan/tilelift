@@ -33,7 +33,7 @@ def launch_hecbench_master_silu_backward2(arg0: T.Tensor((D0_0,), T.float32), ar
                 v13[i0] = 0
         v15 = T.alloc_fragment((256,), T.float32)
         for i0 in T.Parallel(256):
-            v15[i0] = (1.0) / ((T.exp((-v13[i0]))) + (1.0))
+            v15[i0] = (1.0) * T.ieee_frcp(((T.exp((-v13[i0]))) + (1.0)))
         # v16 = ptr(arg0, _6)
         # v17 = ptr(arg2, _6)
         for i0 in T.Parallel(256):

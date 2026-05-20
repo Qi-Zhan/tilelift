@@ -33,7 +33,7 @@ def launch_hecbench_master_silu_forward(arg0: T.Tensor((D0_0,), T.float32), arg1
         # v15 = ptr(arg1, _6)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v11)) < (v10)):
-                arg1[((0 + i0) + (v11))] = (v13[i0] / ((T.exp((-v13[i0]))) + (1.0)))
+                arg1[((0 + i0) + (v11))] = (v13[i0] * T.ieee_frcp(((T.exp((-v13[i0]))) + (1.0))))
 
 _compiled_launch_hecbench_master_silu_forward = None
 def run(*args):

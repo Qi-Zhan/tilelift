@@ -38,20 +38,26 @@ def launch_hecbench_master_store_kv_cache_256x1_u64_i32(arg0: T.Tensor((D0_0,), 
         v25 = v24 + v17
         v26 = v16 * v6
         # v27 = ptr(arg2, _36)
-        for v29 in T.serial(0, v18):
-            v30 = T.cast(v29, T.int64)
-            v31 = v30 * v9
-            v32 = v29 * v11
-            # v33 = ptr(arg4, _55)
-            # v34 = ptr(arg0, _58)
+        v28 = T.alloc_fragment((256,), T.int32)
+        for i0 in T.Parallel(256):
+            if (((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)):
+                v28[i0] = arg2[((T.truncdiv((0 + i0), (32))) + (v26))]
+            else:
+                v28[i0] = 0
+        for v30 in T.serial(0, v18):
+            v31 = T.cast(v30, T.int64)
+            v32 = v31 * v9
+            v33 = v30 * v11
+            # v34 = ptr(arg4, _55)
+            # v35 = ptr(arg0, _58)
             for i0 in T.Parallel(256):
                 if (((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)):
-                    arg0[((T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncmod(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) + (v31)), T.int32)) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.if_then_else((((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)), arg2[((T.truncdiv((0 + i0), (32))) + (v26))], 0)), T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg6)), T.int32)))] = (T.if_then_else((((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)), arg4[((((v32) + (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncdiv(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg7)), T.int32))) + ((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32)))), (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32))))) * (-32)))], 0))
-            # v35 = ptr(arg5, _55)
-            # v36 = ptr(arg1, _58)
+                    arg0[((T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncmod(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) + (v32)), T.int32)) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast(v28[i0], T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg6)), T.int32)))] = (T.if_then_else((((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)), arg4[((((v33) + (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncdiv(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg7)), T.int32))) + ((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32)))), (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32))))) * (-32)))], 0))
+            # v36 = ptr(arg5, _55)
+            # v37 = ptr(arg1, _58)
             for i0 in T.Parallel(256):
                 if (((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)):
-                    arg1[((T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncmod(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) + (v31)), T.int32)) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.if_then_else((((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)), arg2[((T.truncdiv((0 + i0), (32))) + (v26))], 0)), T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg6)), T.int32)))] = (T.if_then_else((((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)), arg5[((((v32) + (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncdiv(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg7)), T.int32))) + ((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32)))), (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32))))) * (-32)))], 0))
+                    arg1[((T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncmod(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) + (v32)), T.int32)) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast(v28[i0], T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg6)), T.int32)))] = (T.if_then_else((((((T.truncdiv((0 + i0), (32))) * (-1)) + (v25)) + (-1)) >= (0)), arg5[((((v33) + (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))) + (T.cast(((T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.truncdiv(((v19) + (T.cast((0 + i0), T.int32))), (32))), T.uint32), T.int32), T.uint32), T.int32), T.int64)) * (arg7)), T.int32))) + ((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32)))), (T.truncdiv((T.if_then_else(((T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)) < (0)), ((-1) - (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32))), (T.cast(((v19) + (T.cast((0 + i0), T.int32))), T.int32)))), (32))))) * (-32)))], 0))
 
 _compiled_launch_hecbench_master_store_kv_cache_256x1_u64_i32 = None
 def run(*args):
