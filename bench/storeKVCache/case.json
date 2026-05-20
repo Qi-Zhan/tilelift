@@ -13,7 +13,7 @@
   },
   "sizes": [
     {
-      "batch_size": 16384,
+      "batch_size": 65536,
       "cache_size": 262144,
       "kv_cache_stride": 32,
       "kv_input_stride": 32,
