@@ -24,7 +24,7 @@
     {
       "name": "nqmv64_fp16",
       "kernel": "_nqmv",
-      "diagnosis": "Skipped as frontend unsupported: the extracted wrapper preserves the upstream non-bias LUT-GEMM _nqmv kernel with shared LUT construction, bitpacked uint32 weights, half arithmetic, grouped alpha scaling, and atomicAdd on half2 output, but the half2 atomic accumulation path does not produce usable frontend MLIR."
+      "diagnosis": "Unsupported: the extracted wrapper preserves the upstream non-bias LUT-GEMM _nqmv kernel with shared LUT construction, bitpacked uint32 weights, half arithmetic, grouped alpha scaling, and atomicAdd on half2 output, but the half2 atomic accumulation path does not produce usable frontend MLIR through cgeist."
     }
   ]
 }

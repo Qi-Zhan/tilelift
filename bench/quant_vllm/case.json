@@ -121,12 +121,12 @@
     {
       "name": "dynamic_scaled",
       "kernel": "dynamic_scaled_int8_quant_kernel",
-      "diagnosis": "The upstream dynamic-scale quantization path is copied for tracking in main.cu/reference.h, but it computes per-token scale values and has not been extracted or validated yet."
+      "diagnosis": "Unsupported: the preserved upstream dynamic-scale CUB BlockReduce path fails in cgeist before usable frontend MLIR is emitted."
     },
     {
       "name": "dynamic_scaled_azp",
       "kernel": "dynamic_scaled_int8_azp_quant_kernel",
-      "diagnosis": "The upstream dynamic-scale AZP quantization path is copied for tracking in main.cu/reference.h, but it computes per-token scale and zero-point values and has not been extracted or validated yet."
+      "diagnosis": "Unsupported: the preserved upstream dynamic-scale AZP CUB BlockReduce path fails in cgeist before usable frontend MLIR is emitted."
     }
   ]
 }

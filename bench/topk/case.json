@@ -18,58 +18,12 @@
       "topk": 2048
     }
   ],
-  "implementations": [
+  "implementations": [],
+  "unsupported_implementations": [
     {
       "name": "topk_radix_f32",
-      "dtype": "float32",
-      "output_dtype": "int32",
-      "cuda": "topk_radix_f32.cu",
-      "launch_symbol": "launch_hecbench_master_topk_radix_f32",
-      "cuda_signature": [
-        {
-          "name": "values",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "const float*",
-          "shape": [
-            "batch_size * hidden_size"
-          ]
-        },
-        {
-          "name": "topk_ids",
-          "kind": "tensor",
-          "dtype": "int32",
-          "c_type": "int32_t*",
-          "shape": [
-            "batch_size * topk"
-          ]
-        },
-        {
-          "name": "topk_out",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "float*",
-          "shape": [
-            "batch_size * topk"
-          ]
-        },
-        {
-          "name": "topk",
-          "kind": "scalar",
-          "c_type": "int32_t"
-        },
-        {
-          "name": "batch_size",
-          "kind": "scalar",
-          "c_type": "int32_t"
-        },
-        {
-          "name": "hidden_size",
-          "kind": "scalar",
-          "c_type": "int32_t"
-        }
-      ]
+      "kernel": "radix_topk_one_block_kernel",
+      "diagnosis": "Unsupported: the preserved upstream radix TopK path depends on CUB BlockLoad/BlockStore/BlockScan/BlockReduce helpers, radix workspace reinterpretation, and templated helper-object state. cgeist crashes before producing usable frontend MLIR, so this is outside the current migration scope."
     }
-  ],
-  "unsupported_implementations": []
+  ]
 }

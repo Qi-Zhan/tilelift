@@ -22,7 +22,7 @@
     {
       "name": "scan_large_arrays_pipeline",
       "kernel": "ScanLargeArrays / prefixSum / blockAddition",
-      "diagnosis": "The timed benchmark is a custom multi-kernel scan pipeline: block-wise shared-memory scan, recursive sum-buffer scans, and block-addition kernels. It is not library-only, but activating it needs a metadata representation for the whole multi-kernel pipeline and lowering support for the shared-memory scan tree."
+      "diagnosis": "Not activated: the timed benchmark is a custom multi-kernel scan pipeline with block-wise shared-memory scan, recursive sum-buffer scans, and block-addition kernels. It needs a metadata representation for the whole multi-kernel pipeline before individual kernels should be classified as TileLift failures."
     }
   ]
 }

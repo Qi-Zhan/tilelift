@@ -24,7 +24,7 @@
     {
       "name": "mha_f32",
       "kernel": "mha",
-      "diagnosis": "Skipped as frontend unsupported: cgeist crashes in PolygeistMem2Reg while lowering the CUB BlockReduce temporary path before usable frontend MLIR is emitted, both with and without `-raise-scf-to-affine`."
+      "diagnosis": "Unsupported: cgeist crashes in PolygeistMem2Reg while lowering the CUB BlockReduce temporary path before usable frontend MLIR is emitted, both with and without `-raise-scf-to-affine`."
     }
   ]
 }

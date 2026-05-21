@@ -21,7 +21,7 @@
     {
       "name": "f16_atomic_f16",
       "kernel": "f16AtomicOnGlobalMem",
-      "diagnosis": "Skipped as frontend unsupported: the upstream half2 atomicAdd path does not produce usable frontend MLIR, so this case is not counted in the current migration."
+      "diagnosis": "Unsupported: the upstream half2 atomicAdd path does not produce usable frontend MLIR through cgeist, so this case is outside the current migration scope."
     }
   ]
 }

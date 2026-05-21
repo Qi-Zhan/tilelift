@@ -22,7 +22,7 @@
     {
       "name": "native_fp32",
       "kernel": "scalarProductKernel_native_fp32",
-      "diagnosis": "The extracted wrapper preserves the upstream native FP32-accumulation half2 scalar-product kernel, including half2 input layout, shared-memory float2 reduction, and atomicAdd into the scalar result. The current runner cannot express half2 tensor pointers directly, and lowering still needs shared float2 reduction / local-memory promotion support."
+      "diagnosis": "Unsupported: the preserved upstream half2 scalar-product path requires half2 input ABI support, shared float2 reduction lowering, and atomic scalar-result handling. This is outside the current migration scope and is no longer considered a TileLift backlog item."
     }
   ]
 }

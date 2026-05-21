@@ -21,65 +21,12 @@
       "size_per_head": 64
     }
   ],
-  "implementations": [
+  "implementations": [],
+  "unsupported_implementations": [
     {
       "name": "add_bias_qkv_fp8_bf16",
-      "dtype": "uint8",
-      "output_dtype": "uint8",
-      "cuda": "add_bias_qkv_fp8_bf16.cu",
-      "launch_symbol": "launch_hecbench_master_add_bias_qkv_fp8_bf16",
-      "cuda_signature": [
-        {
-          "name": "qkv_tgt",
-          "kind": "tensor",
-          "dtype": "uint8",
-          "c_type": "__nv_fp8_e4m3*",
-          "shape": ["valid_word_num * 3 * hidden_units"]
-        },
-        {
-          "name": "qkv_src",
-          "kind": "tensor",
-          "dtype": "uint8",
-          "c_type": "const __nv_fp8_e4m3*",
-          "shape": ["valid_word_num * 3 * hidden_units"]
-        },
-        {
-          "name": "qkv_bias",
-          "kind": "tensor",
-          "dtype": "bfloat16",
-          "c_type": "const __nv_bfloat16*",
-          "shape": ["3 * hidden_units"]
-        },
-        {
-          "name": "input_scale",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "const float*",
-          "shape": ["1"]
-        },
-        {
-          "name": "output_scale",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "const float*",
-          "shape": ["1"]
-        },
-        {
-          "name": "valid_word_num",
-          "kind": "scalar",
-          "c_type": "int"
-        },
-        {
-          "name": "head_num",
-          "kind": "scalar",
-          "c_type": "int"
-        },
-        {
-          "name": "size_per_head",
-          "kind": "scalar",
-          "c_type": "int"
-        }
-      ]
+      "kernel": "FP8TrtAddQKVBiasKernel",
+      "diagnosis": "Unsupported: the upstream FP8 E4M3 + BF16 bias path depends on frontend/cgeist handling that does not produce a usable TileLift input without external toolchain work or changing the benchmark semantics."
     }
   ]
 }

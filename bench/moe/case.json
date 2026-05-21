@@ -22,12 +22,12 @@
     {
       "name": "softmax_tpb256",
       "kernel": "moeSoftmax",
-      "diagnosis": "Skipped as frontend unsupported: the extracted wrapper preserves the upstream MoE softmax kernel, including optional finished-row masking, two CUB BlockReduce reductions, shared max/normalization values, and per-row exp normalization, but preserving the CUB reductions crashes cgeist/PolygeistMem2Reg before usable frontend MLIR is emitted."
+      "diagnosis": "Unsupported: the extracted wrapper preserves the upstream MoE softmax kernel, including optional finished-row masking, two CUB BlockReduce reductions, shared max/normalization values, and per-row exp normalization, but preserving the CUB reductions crashes cgeist/PolygeistMem2Reg before usable frontend MLIR is emitted."
     },
     {
       "name": "topk_tpb256",
       "kernel": "moeTopK",
-      "diagnosis": "Skipped as frontend unsupported / pipeline unsupported: the upstream MoE TopK stage is copied for tracking, but the benchmarked path is a softmax-plus-topk two-kernel pipeline with TOPK 1/2/4/8 and the softmax stage is already blocked by frontend CUB BlockReduce lowering."
+      "diagnosis": "Unsupported: the upstream MoE TopK stage is copied for tracking, but the benchmarked path is a softmax-plus-topk two-kernel pipeline with TOPK 1/2/4/8 and the softmax stage is already unsupported due to cgeist/PolygeistMem2Reg CUB BlockReduce lowering failure."
     }
   ]
 }

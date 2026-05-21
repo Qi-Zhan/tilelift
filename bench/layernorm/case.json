@@ -96,12 +96,12 @@
     {
       "name": "forward1_f32",
       "kernel": "layernorm_forward_kernel1",
-      "diagnosis": "The upstream benchmark driver is copied for tracking in main.cu. This cooperative-groups warp-reduce variant is recorded but not activated while frontend artifacts and helper-header support are missing."
+      "diagnosis": "Current fail: cgeist emits frontend MLIR, but cooperative_groups expands into helper-object struct state, NVVM thread/shuffle builtins, and struct GEPs that TileLift lower does not currently support. This is not final unsupported."
     },
     {
       "name": "forward2_f32",
       "kernel": "layernorm_forward_kernel2",
-      "diagnosis": "The upstream benchmark driver is copied for tracking in main.cu. This cooperative-groups warp-reduce variant computes variance as mean(x**2)-mean(x)**2 and is not activated while frontend artifacts and helper-header support are missing."
+      "diagnosis": "Current fail: cgeist emits frontend MLIR, but cooperative_groups expands into helper-object struct state, NVVM thread/shuffle builtins, and struct GEPs that TileLift lower does not currently support. This is not final unsupported."
     }
   ]
 }

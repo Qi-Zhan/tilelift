@@ -39,7 +39,7 @@
     {
       "name": "gemv_int8_quantized",
       "kernel": "gemv_quantized_int8",
-      "diagnosis": "The copied wrapper preserves the existing extracted int8 quantized GEMV kernel body, but it hardcodes a 32x4 launch while upstream runs size=16384 with 512x2, 128x8, and 32x32 launch configurations. Activating this case needs a provenance-preserving wrapper for the upstream configs, and lowering still needs support for the vectorized __half4/int8_2 reinterpret path that becomes LLVM struct GEPs."
+      "diagnosis": "Unsupported: the copied wrapper preserves the existing extracted int8 quantized GEMV kernel body, but it hardcodes a 32x4 launch while upstream runs size=16384 with 512x2, 128x8, and 32x32 launch configurations. A faithful path also depends on vectorized __half4/int8_2 reinterpret lowering that crashes cgeist before usable frontend MLIR is emitted."
     }
   ]
 }

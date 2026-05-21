@@ -21,7 +21,7 @@
     {
       "name": "hmax_half2",
       "kernel": "hmax<half2>",
-      "diagnosis": "The extracted wrapper preserves the upstream half2 max kernel, including __hsub2, sign-bit extraction through reinterpret_cast, __byte_perm selection, and half2 stores. The current metadata runner cannot express half2 tensor pointers directly, and lowering this path still needs byte-level reinterpret-cast / GEP support."
+      "diagnosis": "Unsupported: the upstream half2 max path depends on __hsub2, sign-bit extraction through reinterpret_cast, __byte_perm selection, and half2 stores. Supporting this faithfully would require __byte_perm half2 lowering plus byte-level reinterpret-cast / GEP support."
     }
   ]
 }
