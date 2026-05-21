@@ -1180,7 +1180,7 @@
         {
           "implementation": "geglu_vec",
           "backend": "triton",
-          "status": "failed",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/geglu/geglu_vec.triton.py",
           "results": [
             {
@@ -1188,9 +1188,21 @@
                 "n": 131072,
                 "dim_last": 5120
               },
-              "status": "failed",
-              "error": "at 12:10:\ndef launch_hecbench_master_geglu_vec_f32_kernel(arg0, arg1, arg2, BLOCK: tl.constexpr):\n    v0 = 5120\n    v1 = 2\n    v2 = 2560\n    v3 = 1280\n    v4 = 8\n    v5 = 1.0\n    v6 = 0.707106769\n    v7 = 0.5\n    v8 = tl.program_id(0)\n    v9 = v8\n    v10 = tl.arange(0, 160)\n          ^\narange's range must be a power of 2",
-              "traceback": "Traceback (most recent call last):\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/language/core.py\", line 43, in wrapper\n    return fn(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/language/core.py\", line 1657, in arange\n    return _semantic.arange(start, end)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/language/semantic.py\", line 589, in arange\n    raise ValueError(\"arange's range must be a power of 2\")\nValueError: arange's range must be a power of 2\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"/data/qizhan/tilelift/scripts/run_bench.py\", line 692, in run_impl\n    maybe_out = backend_fn()\n                ^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/scripts/run_bench.py\", line 644, in <lambda>\n    lambda: runner(\n            ^^^^^^^\n  File \"/data/qizhan/tilelift/bench/geglu/geglu_vec.triton.py\", line 82, in launch_hecbench_master_geglu_vec_f32\n    launch_hecbench_master_geglu_vec_f32_kernel[grid](arg0, arg1, arg2, BLOCK=128)\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/jit.py\", line 370, in <lambda>\n    return lambda *args, **kwargs: self.run(grid=grid, warmup=False, *args, **kwargs)\n                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 240, in run\n    benchmark()\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 229, in benchmark\n    timings = {config: self._bench(*args, config=config, **kwargs) for config in pruned_configs}\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 229, in <dictcomp>\n    timings = {config: self._bench(*args, config=config, **kwargs) for config in pruned_configs}\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 164, in _bench\n    return self.do_bench(kernel_call, quantiles=(0.5, 0.2, 0.8))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/testing.py\", line 149, in do_bench\n    fn()\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/autotuner.py\", line 150, in kernel_call\n    self.fn.run(\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/jit.py\", line 739, in run\n    kernel = self._do_compile(key, signature, device, constexprs, options, attrs, warmup)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/runtime/jit.py\", line 884, in _do_compile\n    kernel = self.compile(src, target=target, options=options.__dict__)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/compiler/compiler.py\", line 307, in compile\n    module = src.make_ir(target, options, codegen_fns, module_map, context)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/qizhan/tilelift/.venv/lib/python3.11/site-packages/triton/compiler/compiler.py\", line 80, in make_ir\n    return ast_to_ttir(self.fn, self, context=context, options=options, codegen_fns=codegen_fns,\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntriton.compiler.errors.CompilationError: at 12:10:\ndef launch_hecbench_master_geglu_vec_f32_kernel(arg0, arg1, arg2, BLOCK: tl.constexpr):\n    v0 = 5120\n    v1 = 2\n    v2 = 2560\n    v3 = 1280\n    v4 = 8\n    v5 = 1.0\n    v6 = 0.707106769\n    v7 = 0.5\n    v8 = tl.program_id(0)\n    v9 = v8\n    v10 = tl.arange(0, 160)\n          ^\narange's range must be a power of 2\n"
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 1.9073486328125e-06,
+              "max_rel_err": 1.0,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 1.9073486328125e-06,
+                  "max_rel_err": 1.0
+                }
+              ],
+              "cuda_ms": 4.718837890625,
+              "backend_ms": 4.691722106933594,
+              "speedup_vs_cuda": 1.0057794948365193
             }
           ]
         },
@@ -1209,9 +1221,17 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 4.7214593505859375,
-              "backend_ms": 5.645721435546875,
-              "speedup_vs_cuda": 0.8362898177827989
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 0.0,
+                  "max_rel_err": 0.0
+                }
+              ],
+              "cuda_ms": 4.707369079589844,
+              "backend_ms": 6.466703491210938,
+              "speedup_vs_cuda": 0.7279395268373987
             }
           ]
         }
