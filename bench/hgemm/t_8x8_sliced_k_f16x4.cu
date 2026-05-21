@@ -49,7 +49,7 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_kernel(half *a, half *b, half *c,
   if (load_gmem_a_m >= M || load_gmem_b_n >= N)
     return;
 
-  half r_c[TM][TN] = {__float2half(0.0f)}; // 8x8
+  float r_c[TM][TN] = {0.0f}; // 8x8
   // 2. 先对K进行分块，每块BK大小
   for (int bk = 0; bk < (K + BK - 1) / BK; ++bk) {
     // 加载数据到共享内存smem s_a BM*BK 128*8 vectorize float4
@@ -77,7 +77,8 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_kernel(half *a, half *b, half *c,
           // k from 0~7，0 ~ BK, ty and tx range from 0 to 15, 16x8=128
           int comp_smem_a_m = ty * TM + m; // 128*8 128/TM(8)=16 M方向 16线程
           int comp_smem_b_n = tx * TN + n; // 8*128 128/TN(8)=16 N方向 16线程
-          r_c[m][n] += s_a[comp_smem_a_m][k] * s_b[k][comp_smem_b_n];
+          r_c[m][n] += __half2float(s_a[comp_smem_a_m][k]) *
+                       __half2float(s_b[k][comp_smem_b_n]);
         }
       }
     }
@@ -91,7 +92,10 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_kernel(half *a, half *b, half *c,
     for (int n = 0; n < TN; n += 2) {
       int store_gmem_c_n = bx * BN + tx * TN + n;
       int store_gmem_c_addr = store_gmem_c_m * N + store_gmem_c_n;
-      HALF2(c[store_gmem_c_addr]) = HALF2(r_c[m][n]);
+      half r_store[2];
+      r_store[0] = __float2half(r_c[m][n]);
+      r_store[1] = __float2half(r_c[m][n + 1]);
+      HALF2(c[store_gmem_c_addr]) = HALF2(r_store[0]);
     }
   }
 }

@@ -30,7 +30,7 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_bcf_kernel(half *a, half *b, half *c,
   half r_load_b[TN / 2]; // 4
   half r_comp_a[TM];
   half r_comp_b[TN];
-  half r_c[TM][TN] = {__float2half(0.0f)};
+  float r_c[TM][TN] = {0.0f};
 
   // mapping tid to s_a[BK][BM], for each orginal m-th row, load 4 + 4 K-dim
   // row major values from A matrix, and store it in COL major s_a[BK][BM].
@@ -89,7 +89,8 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_bcf_kernel(half *a, half *b, half *c,
       for (int tm = 0; tm < TM; tm++) {
 #pragma unroll
         for (int tn = 0; tn < TN; tn++) {
-          r_c[tm][tn] += r_comp_a[tm] * r_comp_b[tn];
+          r_c[tm][tn] += __half2float(r_comp_a[tm]) *
+                         __half2float(r_comp_b[tn]);
         }
       }
     }
@@ -101,20 +102,30 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_bcf_kernel(half *a, half *b, half *c,
     int store_c_gmem_m = by * BM + ty * TM / 2 + i;
     int store_c_gmem_n = bx * BN + tx * TN / 2;
     int store_c_gmem_addr = store_c_gmem_m * N + store_c_gmem_n;
-    HALF2(c[store_c_gmem_addr + 0]) = HALF2(r_c[i][0]);
-    HALF2(c[store_c_gmem_addr + 2]) = HALF2(r_c[i][2]);
-    HALF2(c[store_c_gmem_addr + BN / 2 + 0]) = HALF2(r_c[i][4]);
-    HALF2(c[store_c_gmem_addr + BN / 2 + 2]) = HALF2(r_c[i][6]);
+    half r_store[TN];
+#pragma unroll
+    for (int j = 0; j < TN; j++) {
+      r_store[j] = __float2half(r_c[i][j]);
+    }
+    HALF2(c[store_c_gmem_addr + 0]) = HALF2(r_store[0]);
+    HALF2(c[store_c_gmem_addr + 2]) = HALF2(r_store[2]);
+    HALF2(c[store_c_gmem_addr + BN / 2 + 0]) = HALF2(r_store[4]);
+    HALF2(c[store_c_gmem_addr + BN / 2 + 2]) = HALF2(r_store[6]);
   }
 #pragma unroll
   for (int i = 0; i < TM / 2; i++) {
     int store_c_gmem_m = by * BM + BM / 2 + ty * TM / 2 + i;
     int store_c_gmem_n = bx * BN + tx * TN / 2;
     int store_c_gmem_addr = store_c_gmem_m * N + store_c_gmem_n;
-    HALF2(c[store_c_gmem_addr + 0]) = HALF2(r_c[i + TM / 2][0]);
-    HALF2(c[store_c_gmem_addr + 2]) = HALF2(r_c[i + TM / 2][2]);
-    HALF2(c[store_c_gmem_addr + BN / 2 + 0]) = HALF2(r_c[i + TM / 2][4]);
-    HALF2(c[store_c_gmem_addr + BN / 2 + 2]) = HALF2(r_c[i + TM / 2][6]);
+    half r_store[TN];
+#pragma unroll
+    for (int j = 0; j < TN; j++) {
+      r_store[j] = __float2half(r_c[i + TM / 2][j]);
+    }
+    HALF2(c[store_c_gmem_addr + 0]) = HALF2(r_store[0]);
+    HALF2(c[store_c_gmem_addr + 2]) = HALF2(r_store[2]);
+    HALF2(c[store_c_gmem_addr + BN / 2 + 0]) = HALF2(r_store[4]);
+    HALF2(c[store_c_gmem_addr + BN / 2 + 2]) = HALF2(r_store[6]);
   }
 }
 

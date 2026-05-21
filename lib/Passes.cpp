@@ -58,9 +58,6 @@ struct TileLiftOptimizeTileIRPass
     PM.addPass(createTileLiftSLPVectorizePass());
     PM.addPass(createCanonicalizerPass());
     PM.addPass(createCSEPass());
-    PM.addPass(createTileLiftRecognizeDotPass());
-    PM.addPass(createCanonicalizerPass());
-    PM.addPass(createCSEPass());
     PM.addPass(createTileLiftRecognizeLoopReductionsPass());
     PM.addPass(createCanonicalizerPass());
     PM.addPass(createCSEPass());
@@ -107,6 +104,7 @@ void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
   PM.addPass(createTileLiftOptimizeTileIRPass());
+  PM.addPass(createTileLiftRecognizeDotPass());
   PM.addPass(createTileLiftAssignLayoutPass());
   PM.addPass(createTileLiftScheduleReductionsPass());
   PM.addPass(createCanonicalizerPass());

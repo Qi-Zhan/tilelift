@@ -58,7 +58,15 @@ struct TileLangReduceLayoutPlan {
 struct TileLangDotPlan {
   bool Supported = false;
   std::string Diagnostic;
+  mlir::SmallVector<int64_t, 4> AShape;
+  mlir::SmallVector<int64_t, 4> BShape;
+  mlir::SmallVector<int64_t, 4> CShape;
   mlir::SmallVector<int64_t, 4> ResultShape;
+  mlir::SmallVector<int64_t, 4> BatchShape;
+  int64_t BatchSize = 1;
+  int64_t M = 0;
+  int64_t N = 0;
+  int64_t K = 0;
 };
 
 struct TileLangCopyRegionPlan {

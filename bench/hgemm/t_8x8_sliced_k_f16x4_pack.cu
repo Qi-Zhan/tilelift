@@ -50,7 +50,7 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_pack_kernel(half *a, half *b,
   if (load_gmem_a_m >= M || load_gmem_b_n >= N)
     return;
 
-  half r_c[TM][TN] = {__float2half(0.0f)}; // 8x8
+  float r_c[TM][TN] = {0.0f}; // 8x8
   // 2. 先对K进行分块，每块BK大小
   for (int bk = 0; bk < (K + BK - 1) / BK; ++bk) {
     // 加载数据到共享内存smem s_a BM*BK 128*8 vectorize float4
@@ -76,9 +76,8 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_pack_kernel(half *a, half *b,
           // k from 0~7，0 ~ BK, ty and tx range from 0 to 15, 16x8=128
           int comp_smem_a_m = ty * TM + m; // 128*8 128/TM(8)=16 M方向 16线程
           int comp_smem_b_n = tx * TN + n; // 8*128 128/TN(8)=16 N方向 16线程
-          // r_c[m][n] += s_a[comp_smem_a_m][k] * s_b[k][comp_smem_b_n];
-          r_c[m][n] = __hfma(s_a[comp_smem_a_m][k], s_b[k][comp_smem_b_n],
-                             r_c[m][n]); // HFMA(x,y,z)=x*y+z
+          r_c[m][n] += __half2float(s_a[comp_smem_a_m][k]) *
+                       __half2float(s_b[k][comp_smem_b_n]);
         }
       }
     }
@@ -92,7 +91,12 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_pack_kernel(half *a, half *b,
     for (int n = 0; n < TN; n += 4) {
       int store_gmem_c_n = bx * BN + tx * TN + n;
       int store_gmem_c_addr = store_gmem_c_m * N + store_gmem_c_n;
-      LDST64BITS(c[store_gmem_c_addr]) = LDST64BITS(r_c[m][n]);
+      half r_store[4];
+#pragma unroll
+      for (int j = 0; j < 4; j++) {
+        r_store[j] = __float2half(r_c[m][n + j]);
+      }
+      LDST64BITS(c[store_gmem_c_addr]) = LDST64BITS(r_store[0]);
     }
   }
 }

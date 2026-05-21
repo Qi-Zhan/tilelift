@@ -174,8 +174,8 @@ uv run python scripts/generate_artifacts.py bench --backend all --keep-going --j
 | `upsample` | `hecbench-master/upsample: upsample_forward_kernel, upsample_backward_kernel, upsample_forward_kernel2, upsample_backward_kernel2` | `upsample_f32` | migrated, correct | scalar forward1/backward1 active; vectorized forward2/backward2 active with a fixed 16x16 launch |
 | `winograd` | `hecbench-master/winograd: winograd_conv2d` | `conv2d_f32` | blocked before lower | CUDA wrapper, utils, and upstream `main.cu` copied for tracking, but frontend MLIR is missing; later needs local tile-array lowering |
 | `word2vec` | `hecbench-master/word2vec: device_cbow` | `device_cbow` | blocked in lower | CUDA wrapper, helper, and upstream training sources copied for tracking; constant exp table, dynamic shared memory, barriers, warp reduction, and affine.for iter_args are not lowerable yet |
-| `sgemm` | `LEETCUDA sgemm: sgemm_sliced_k_f32_kernel` | `sgemm_f32_mnk` | migrated | imported from legacy LeetCUDA cases, not HeCBench |
-| `hgemm` | `LEETCUDA hgemm: hgemm_sliced_k_f16_kernel` | `hgemm_f16_mnk` | migrated | imported from legacy LeetCUDA cases, not HeCBench |
+| `sgemm` | `LEETCUDA sgemm: sliced-k and 8x8 tiled FP32 variants` | `sgemm_f32_mnk` | migrated, correct | imported from legacy LeetCUDA cases, not HeCBench |
+| `hgemm` | `LEETCUDA hgemm: sliced-k and 8x8 tiled FP16 variants` | `hgemm_f16_mnk` | migrated, correct | imported from legacy LeetCUDA cases, not HeCBench |
 
 ## Source-Level Variant Audit
 
@@ -246,8 +246,8 @@ source directory, not just the implementation currently active in
 | `vadd` | `base_elementwise_add_kernel`, `vectorized_elementwise_add_kernel`, `tv_elementwise_add_kernel` | repaired `base_elementwise_add_kernel`; manual fixed vectorized launch mapping; manual fixed TV-layout launch mapping; upstream `main.cu` copied for variant tracking | None |
 | `winograd` | `winograd_conv2d` F(2x2,3x3) path | `conv2d_f32` and upstream `main.cu` copied for tracking but no MLIR yet | Needs frontend artifact and local scalar-array/tile-array lowering |
 | `word2vec` | `device_cbow` CBOW training kernel with negative sampling | `device_cbow.cu`, `cbow.cu`, `word2vec.cu` copied for tracking | Needs constant global, dynamic shared-memory, barrier, warp-reduction, and affine.for iter_args lowering |
-| `LEETCUDA sgemm` | `sgemm_sliced_k_f32_kernel` from legacy LeetCUDA cases | `sliced_k_f32` | - |
-| `LEETCUDA hgemm` | `hgemm_sliced_k_f16_kernel` from legacy LeetCUDA cases | `sliced_k_f16` | - |
+| `LEETCUDA sgemm` | FP32 naive, sliced-k, 8x8 tiled, bcf, bcf-offset, and one k16 bcf-dbuf variant from legacy LeetCUDA cases | `naive_f32`, `sliced_k_f32`, `t_8x8_sliced_k_f32x4`, `t_8x8_sliced_k_f32x4_bcf`, `t_8x8_sliced_k_f32x4_bcf_offset`, `t_8x8_sliced_k16_f32x4_bcf_dbuf` | Remaining async/dbuf/thread-tile variants are copied for tracking but not active in `case.json` yet |
+| `LEETCUDA hgemm` | FP16 sliced-k, 8x8 tiled, bcf, pack, pack-bcf, and f16x8 pack-bcf variants from legacy LeetCUDA cases | `sliced_k_f16`, `t_8x8_sliced_k_f16x4`, `t_8x8_sliced_k_f16x4_bcf`, `t_8x8_sliced_k_f16x4_pack`, `t_8x8_sliced_k_f16x4_pack_bcf`, `t_8x8_sliced_k_f16x8_pack_bcf` | CUDA baselines use f32 accumulation to match lifted MLIR semantics |
 
 ## Full Backlog
 
