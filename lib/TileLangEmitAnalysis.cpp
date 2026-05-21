@@ -90,11 +90,54 @@ TileLangEmitAnalysis::analyzeSignedRem(arith::RemSIOp Op) const {
 
 TileLangDotPlan TileLangEmitAnalysis::analyzeDot(tile::DotOp Op) const {
   TileLangDotPlan Plan;
+  Plan.AShape = shape(Op.getA().getType());
+  Plan.BShape = shape(Op.getB().getType());
+  Plan.CShape = shape(Op.getC().getType());
   Plan.ResultShape = shape(Op.getResult().getType());
-  if (Plan.ResultShape.size() != 2) {
-    Plan.Diagnostic = "TileLang printer only supports rank-2 tt.dot";
+  unsigned Rank = Plan.ResultShape.size();
+  if (Rank < 2) {
+    Plan.Diagnostic = "TileLang printer requires tt.dot rank >= 2";
     return Plan;
   }
+  if (Plan.AShape.size() != Rank || Plan.BShape.size() != Rank ||
+      Plan.CShape.size() != Rank) {
+    Plan.Diagnostic = "TileLang printer requires tt.dot operands to have "
+                      "the same rank as the result";
+    return Plan;
+  }
+
+  Plan.M = Plan.ResultShape[Rank - 2];
+  Plan.N = Plan.ResultShape[Rank - 1];
+  Plan.K = Plan.AShape[Rank - 1];
+  if (Plan.AShape[Rank - 2] != Plan.M ||
+      Plan.BShape[Rank - 2] != Plan.K ||
+      Plan.BShape[Rank - 1] != Plan.N || Plan.CShape != Plan.ResultShape) {
+    Plan.Diagnostic = "TileLang printer only supports batched tt.dot with "
+                      "A[..., M, K], B[..., K, N], C[..., M, N]";
+    return Plan;
+  }
+
+  for (unsigned I = 0; I + 2 < Rank; ++I) {
+    if (Plan.AShape[I] != Plan.ResultShape[I] ||
+        Plan.BShape[I] != Plan.ResultShape[I]) {
+      Plan.Diagnostic = "TileLang printer requires matching tt.dot batch "
+                        "dimensions";
+      return Plan;
+    }
+    Plan.BatchShape.push_back(Plan.ResultShape[I]);
+  }
+
+  for (int64_t Dim : Plan.ResultShape) {
+    if (ShapedType::isDynamic(Dim) || Dim <= 0) {
+      Plan.Diagnostic =
+          "TileLang printer requires static positive tt.dot shapes";
+      return Plan;
+    }
+  }
+
+  for (int64_t Dim : Plan.BatchShape)
+    Plan.BatchSize *= Dim;
+
   Plan.Supported = true;
   return Plan;
 }

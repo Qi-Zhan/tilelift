@@ -1,6 +1,7 @@
-// RUN: ! %tilelift-opt %s --tile-print-tilelang -o - 2>&1 | %FileCheck %s
+// RUN: %tilelift-opt %s --tile-print-tilelang -o - | %FileCheck %s
 
-// CHECK: TileLang printer only supports rank-2 tt.dot
+// CHECK: for i0 in T.serial(0, 2):
+// CHECK: T.gemm(T.Buffer((4, 16), T.float32, {{.*}}.data, elem_offset={{.*}}, scope="local.fragment"), T.Buffer((16, 4), T.float32, {{.*}}.data, elem_offset={{.*}}, scope="local.fragment"), T.Buffer((4, 4), T.float32, {{.*}}.data, elem_offset={{.*}}, scope="local.fragment"), clear_accum=False)
 
 module {
   func.func @rank3_dot_fails() {

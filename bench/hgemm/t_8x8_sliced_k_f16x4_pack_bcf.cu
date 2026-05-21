@@ -32,7 +32,7 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_pack_bcf_kernel(half *a, half *b,
   half r_load_b[TN / 2];                   // 4
   half r_comp_a[TM];                       // 8
   half r_comp_b[TN];                       // 8
-  half r_c[TM][TN] = {__float2half(0.0f)}; // 8x8
+  float r_c[TM][TN] = {0.0f};              // 8x8
 
   // mapping tid to s_a[BK][BM], for each orginal m-th row, load 4 + 4 K-dim
   // row major values from A matrix, and store it in COL major s_a[BK][BM].
@@ -163,8 +163,8 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_pack_bcf_kernel(half *a, half *b,
       for (int tm = 0; tm < TM; tm++) {
 #pragma unroll
         for (int tn = 0; tn < TN; tn++) {
-          // r_c[tm][tn] += r_comp_a[tm] * r_comp_b[tn];
-          r_c[tm][tn] = __hfma(r_comp_a[tm], r_comp_b[tn], r_c[tm][tn]);
+          r_c[tm][tn] += __half2float(r_comp_a[tm]) *
+                         __half2float(r_comp_b[tn]);
         }
       }
     }
@@ -176,16 +176,26 @@ __global__ void hgemm_t_8x8_sliced_k_f16x4_pack_bcf_kernel(half *a, half *b,
     int store_c_gmem_m = by * BM + ty * TM / 2 + i;
     int store_c_gmem_n = bx * BN + tx * TN / 2;
     int store_c_gmem_addr = store_c_gmem_m * N + store_c_gmem_n;
-    LDST64BITS(c[store_c_gmem_addr]) = LDST64BITS(r_c[i][0]);
-    LDST64BITS(c[store_c_gmem_addr + BN / 2]) = LDST64BITS(r_c[i][4]);
+    half r_store[TN];
+#pragma unroll
+    for (int j = 0; j < TN; j++) {
+      r_store[j] = __float2half(r_c[i][j]);
+    }
+    LDST64BITS(c[store_c_gmem_addr]) = LDST64BITS(r_store[0]);
+    LDST64BITS(c[store_c_gmem_addr + BN / 2]) = LDST64BITS(r_store[4]);
   }
 #pragma unroll
   for (int i = 0; i < TM / 2; i++) {
     int store_c_gmem_m = by * BM + BM / 2 + ty * TM / 2 + i;
     int store_c_gmem_n = bx * BN + tx * TN / 2;
     int store_c_gmem_addr = store_c_gmem_m * N + store_c_gmem_n;
-    LDST64BITS(c[store_c_gmem_addr]) = LDST64BITS(r_c[i + TM / 2][0]);
-    LDST64BITS(c[store_c_gmem_addr + BN / 2]) = LDST64BITS(r_c[i + TM / 2][4]);
+    half r_store[TN];
+#pragma unroll
+    for (int j = 0; j < TN; j++) {
+      r_store[j] = __float2half(r_c[i + TM / 2][j]);
+    }
+    LDST64BITS(c[store_c_gmem_addr]) = LDST64BITS(r_store[0]);
+    LDST64BITS(c[store_c_gmem_addr + BN / 2]) = LDST64BITS(r_store[4]);
   }
 }
 

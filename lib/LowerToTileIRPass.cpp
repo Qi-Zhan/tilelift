@@ -169,7 +169,7 @@ private:
         .Case<affine::AffineIfOp>(
             [&](auto If) { return executeAffineIf(If); })
         .Case<affine::AffineApplyOp>(
-            [&](auto Apply) { return executeUnsupported(Apply); })
+            [&](auto Apply) { return executeAffineApply(Apply); })
         .Case<scf::ForOp>([&](auto For) { return executeScfFor(For); })
         .Case<scf::IfOp>([&](auto If) { return executeScfIf(If); })
         .Case<scf::ParallelOp>(
@@ -238,6 +238,8 @@ private:
   LogicalResult executeAffineIf(affine::AffineIfOp If) {
     if (ContextStack.empty()) {
       if (If.hasElse() || If.getNumResults() != 0)
+        return executeScalarAffineIf(If);
+      if (If.hasElse() || If.getNumResults() != 0)
         return If.emitError(
             "tilelift lower requires affine.if in a thread context");
       OpBuilder::InsertionGuard Guard(Builder);
@@ -303,6 +305,20 @@ private:
 
     EraseRoots.push_back(If.getOperation());
     EraseRootSet.insert(If.getOperation());
+    return success();
+  }
+
+  LogicalResult executeAffineApply(affine::AffineApplyOp Apply) {
+    AffineMap Map = Apply.getAffineMap();
+    if (Map.getNumResults() != 1)
+      return executeUnsupported(Apply);
+
+    Value Result =
+        emitAffineExpr(Apply.getLoc(), Map.getResult(0), Apply.getOperands(),
+                       Map.getNumDims(), *Apply);
+    bindValue(Apply.getResult(), Result);
+    EraseRoots.push_back(Apply.getOperation());
+    EraseRootSet.insert(Apply.getOperation());
     return success();
   }
 
@@ -531,6 +547,99 @@ private:
     return success();
   }
 
+  bool isScalarIfCloneable(Operation &Op) {
+    return succeeded(llvm::TypeSwitch<Operation *, LogicalResult>(&Op)
+                         .Case<arith::ConstantOp, arith::IndexCastOp,
+                               arith::ExtSIOp, arith::ExtUIOp,
+                               arith::TruncIOp, arith::AddIOp, arith::SubIOp,
+                               arith::MulIOp, arith::DivSIOp, arith::RemSIOp,
+                               arith::AndIOp, arith::OrIOp, arith::XOrIOp,
+                               arith::ShLIOp, arith::ShRSIOp,
+                               arith::ShRUIOp, arith::CmpIOp, arith::SelectOp>(
+                             [](auto) { return success(); })
+                         .Default([](Operation *) { return failure(); }));
+  }
+
+  Value cloneScalarAffineIfYield(Block &Block, Operation &ErrorOp) {
+    auto Yield = dyn_cast<affine::AffineYieldOp>(Block.getTerminator());
+    if (!Yield || Yield.getNumOperands() != 1)
+      fail(ErrorOp, "tilelift lower unsupported scalar affine.if yield");
+
+    IRMapping Mapping;
+    for (Operation &Nested : Block.without_terminator()) {
+      if (!isScalarIfCloneable(Nested))
+        fail(ErrorOp, "tilelift lower unsupported scalar affine.if body");
+      for (Value Operand : Nested.getOperands())
+        if (!Mapping.contains(Operand))
+          Mapping.map(Operand, materializeOperand(Operand, ErrorOp));
+      Operation *Cloned = Builder.clone(Nested, Mapping);
+      for (auto It : llvm::zip_equal(Nested.getResults(), Cloned->getResults()))
+        Mapping.map(std::get<0>(It), std::get<1>(It));
+    }
+
+    Value YieldValue = Yield.getOperand(0);
+    if (Mapping.contains(YieldValue))
+      return Mapping.lookup(YieldValue);
+    return materializeOperand(YieldValue, ErrorOp);
+  }
+
+  Value emitScalarMask(Location Loc, IntegerSet Set, ValueRange Operands,
+                       Operation &ErrorOp) {
+    SmallVector<Value, 4> Inputs;
+    for (Value Operand : Operands)
+      Inputs.push_back(materializeOperand(Operand, ErrorOp));
+
+    Value Mask;
+    for (unsigned I = 0, E = Set.getNumConstraints(); I < E; ++I) {
+      Value ConstraintMask = emitAffineConstraintMask(
+          Loc, Set.getConstraint(I), Set.isEq(I), Inputs, Set.getNumDims(),
+          ErrorOp);
+      if (!ConstraintMask) {
+        Value Constraint =
+            emitAffineExprFallback(Loc, Set.getConstraint(I), Inputs,
+                                   Set.getNumDims(), ErrorOp);
+        Value Zero = Builder.create<arith::ConstantIndexOp>(Loc, 0);
+        coerceBinaryOperands(Loc, Constraint, Zero, ErrorOp);
+
+        arith::CmpIPredicate Predicate =
+            Set.isEq(I) ? arith::CmpIPredicate::eq : arith::CmpIPredicate::sge;
+        ConstraintMask =
+            Builder.create<arith::CmpIOp>(Loc, Predicate, Constraint, Zero);
+      }
+      Mask = Mask ? Builder.create<arith::AndIOp>(Loc, Mask, ConstraintMask)
+                  : ConstraintMask;
+    }
+
+    if (!Mask)
+      Mask = Builder.create<arith::ConstantIntOp>(Loc, 1, 1);
+    return Mask;
+  }
+
+  LogicalResult executeScalarAffineIf(affine::AffineIfOp If) {
+    if (!If.hasElse() || If.getNumResults() != 1)
+      return If.emitError("tilelift lower unsupported scalar affine.if");
+    if (!If.getThenRegion().hasOneBlock() || !If.getElseRegion().hasOneBlock())
+      return executeUnsupported(If);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == If->getBlock())
+      Builder.setInsertionPoint(If);
+
+    Value Condition =
+        emitScalarMask(If.getLoc(), If.getIntegerSet(), If.getOperands(), *If);
+    Value ThenValue = cloneScalarAffineIfYield(If.getThenRegion().front(), *If);
+    Value ElseValue = cloneScalarAffineIfYield(If.getElseRegion().front(), *If);
+    coerceBinaryOperands(If.getLoc(), ThenValue, ElseValue, *If);
+    Value Result =
+        Builder.create<arith::SelectOp>(If.getLoc(), Condition, ThenValue,
+                                        ElseValue);
+    bindValue(If.getResult(0), Result);
+
+    EraseRoots.push_back(If.getOperation());
+    EraseRootSet.insert(If.getOperation());
+    return success();
+  }
+
   Operation *terminatorOrNull(Block &Block) const {
     if (Block.empty())
       return nullptr;
@@ -726,6 +835,8 @@ private:
   LogicalResult executeLeaf(Operation &Op) {
     return llvm::TypeSwitch<Operation *, LogicalResult>(&Op)
         .Case<arith::ConstantOp>([&](auto Constant) {
+          if (ContextStack.empty() && ForceCloneScalarOps)
+            return executePointwise(*Constant);
           if (ContextStack.empty() || !isTileScalarType(Constant.getType()))
             return success();
           SmallVector<int64_t, 4> Shape = currentThreadShape();
@@ -768,6 +879,8 @@ private:
           if (isa<tile::TileDialect>(Leaf->getDialect()))
             return executeExistingTileOp(*Leaf);
           if (ContextStack.empty()) {
+            if (ForceCloneScalarOps)
+              return executePointwise(*Leaf);
             if (llvm::any_of(Leaf->getOperands(), [&](Value Operand) {
                   return ValueMap.contains(Operand);
                 }))
@@ -957,7 +1070,10 @@ private:
                                          Value Rhs) {
     if (!Lhs)
       return Rhs;
-    return Builder.create<arith::AndIOp>(Loc, *Lhs, Rhs).getResult();
+    Value LhsValue = *Lhs;
+    Value RhsValue = Rhs;
+    coerceBinaryOperands(Loc, LhsValue, RhsValue, *Func);
+    return Builder.create<arith::AndIOp>(Loc, LhsValue, RhsValue).getResult();
   }
 
   LogicalResult bindResultsToSelf(Operation &Op) {
@@ -1377,7 +1493,7 @@ private:
 
   LogicalResult executeScfIf(scf::IfOp If) {
     if (ContextStack.empty())
-      return If.emitError("tilelift lower requires scf.if in a thread context");
+      return executeScalarScfIf(If);
     if (If.getNumResults() == 0) {
       if (If.getThenRegion().empty() || !If.getThenRegion().hasOneBlock())
         return executeUnsupported(If);
@@ -1453,6 +1569,46 @@ private:
         If.getLoc(), Condition, ThenValue, ElseValue);
     bindValue(If.getResult(0), Result);
 
+    EraseRoots.push_back(If.getOperation());
+    EraseRootSet.insert(If.getOperation());
+    return success();
+  }
+
+  LogicalResult executeScalarScfIf(scf::IfOp If) {
+    if (If.getNumResults() != 0)
+      return If.emitError("tilelift lower unsupported scalar scf.if results");
+    if (If.getThenRegion().empty() || !If.getThenRegion().hasOneBlock())
+      return executeUnsupported(If);
+    if (!If.getElseRegion().empty() && !If.getElseRegion().hasOneBlock())
+      return executeUnsupported(If);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == If->getBlock())
+      Builder.setInsertionPoint(If);
+
+    Value Condition = materializeOperand(If.getCondition(), *If);
+    std::optional<Value> SavedMask = CurrentMask;
+    bool SavedForceClone = ForceCloneScalarOps;
+    ForceCloneScalarOps = true;
+
+    CurrentMask = combinePredicates(If.getLoc(), SavedMask, Condition);
+    if (failed(executeRegion(If.getThenRegion())))
+      return failure();
+
+    if (!If.getElseRegion().empty()) {
+      Value True = Builder.create<arith::ConstantOp>(
+          If.getLoc(), Builder.getI1Type(), Builder.getBoolAttr(true));
+      if (auto Shape = rankedShape(Condition.getType()))
+        True = coerceToShape(If.getLoc(), True, *Shape, *If);
+      Value ElseCondition =
+          Builder.create<arith::XOrIOp>(If.getLoc(), Condition, True);
+      CurrentMask = combinePredicates(If.getLoc(), SavedMask, ElseCondition);
+      if (failed(executeRegion(If.getElseRegion())))
+        return failure();
+    }
+
+    ForceCloneScalarOps = SavedForceClone;
+    CurrentMask = SavedMask;
     EraseRoots.push_back(If.getOperation());
     EraseRootSet.insert(If.getOperation());
     return success();
@@ -1535,7 +1691,7 @@ private:
       return executeBinaryCall<arith::MaximumFOp>(Call);
     if (Callee == "__nv_fminf")
       return executeBinaryCall<arith::MinimumFOp>(Call);
-    if (Callee == "__nv_fmaf_rn")
+    if (Callee == "__nv_fmaf" || Callee == "__nv_fmaf_rn")
       return executeFmaCall(Call);
     if (Callee == "__nv_max")
       return executeBinaryCall<arith::MaxSIOp>(Call);
@@ -2469,6 +2625,7 @@ private:
   std::map<std::string, Value> LinearValueCache;
   SmallVector<ThreadContext, 4> ContextStack;
   std::optional<Value> CurrentMask;
+  bool ForceCloneScalarOps = false;
   SmallVector<Operation *, 8> EraseRoots;
   SmallPtrSet<Operation *, 8> EraseRootSet;
   SmallVector<std::pair<unsigned, tile::MakePtrOp>, 4> ArgumentPointers;

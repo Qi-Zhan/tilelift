@@ -611,6 +611,16 @@ private:
     Indices.pop_back();
   }
 
+  std::string linearIndex(ArrayRef<std::string> Indices,
+                          ArrayRef<int64_t> Shape) {
+    if (Indices.empty())
+      return "0";
+    std::string Result = Indices.front();
+    for (unsigned I = 1; I < Indices.size(); ++I)
+      Result = addExpr(mulExpr(Result, std::to_string(Shape[I])), Indices[I]);
+    return Result;
+  }
+
   void allocFragment(Value Result, StringRef Indent) {
     OS << Indent << resultName(Result) << " = T.alloc_fragment("
        << shapeTuple(Result.getType()) << ", " << tileLangType(Result.getType())
@@ -1873,12 +1883,51 @@ private:
     materializeTensor(Op.getB(), Indent);
     materializeTensor(Op.getC(), Indent);
     allocFragment(Op.getResult(), Indent);
-    OS << Indent << "for i0, i1 in T.Parallel(" << Shape[0] << ", " << Shape[1]
-       << "):\n";
-    OS << Indent << "    " << name(Op.getResult())
-       << "[i0, i1] = " << exprAt(Op.getC(), {"i0", "i1"}) << "\n";
-    OS << Indent << "T.gemm(" << name(Op.getA()) << ", " << name(Op.getB())
-       << ", " << name(Op.getResult()) << ", clear_accum=False)\n";
+    if (Shape.size() == 2) {
+      OS << Indent << "for i0, i1 in T.Parallel(" << Shape[0] << ", "
+         << Shape[1] << "):\n";
+      OS << Indent << "    " << name(Op.getResult())
+         << "[i0, i1] = " << exprAt(Op.getC(), {"i0", "i1"}) << "\n";
+    } else {
+      copyTensorToName(name(Op.getResult()), Op.getResult().getType(),
+                       Op.getC(), Indent);
+    }
+
+    if (Plan.BatchShape.empty()) {
+      OS << Indent << "T.gemm(" << name(Op.getA()) << ", " << name(Op.getB())
+         << ", " << name(Op.getResult()) << ", clear_accum=False)\n";
+      return true;
+    }
+
+    auto MatrixView = [&](Value Buffer, int64_t Rows, int64_t Cols,
+                          StringRef FlatOffset) {
+      std::string ElemOffset;
+      if (!isZero(FlatOffset))
+        ElemOffset = ", elem_offset=" + FlatOffset.str();
+      return "T.Buffer((" + std::to_string(Rows) + ", " +
+             std::to_string(Cols) + "), " + tileLangType(Buffer.getType()) +
+             ", " + name(Buffer) + ".data" + ElemOffset +
+             ", scope=\"local.fragment\")";
+    };
+
+    emitSerial(Plan.BatchShape, Indent,
+               [&](ArrayRef<std::string> BatchIndices, StringRef BodyIndent) {
+                 std::string Batch = linearIndex(BatchIndices, Plan.BatchShape);
+                 std::string AOffset =
+                     mulExpr(mulExpr(Batch, std::to_string(Plan.M)),
+                             std::to_string(Plan.K));
+                 std::string BOffset =
+                     mulExpr(mulExpr(Batch, std::to_string(Plan.K)),
+                             std::to_string(Plan.N));
+                 std::string COffset =
+                     mulExpr(mulExpr(Batch, std::to_string(Plan.M)),
+                             std::to_string(Plan.N));
+                 OS << BodyIndent << "T.gemm("
+                    << MatrixView(Op.getA(), Plan.M, Plan.K, AOffset) << ", "
+                    << MatrixView(Op.getB(), Plan.K, Plan.N, BOffset) << ", "
+                    << MatrixView(Op.getResult(), Plan.M, Plan.N, COffset)
+                    << ", clear_accum=False)\n";
+               });
     return true;
   }
 
