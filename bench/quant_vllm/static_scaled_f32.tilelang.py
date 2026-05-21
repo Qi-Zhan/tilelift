@@ -21,8 +21,8 @@ def launch_hecbench_master_quant_vllm_static_scaled_f32(arg0: T.Tensor((D0_0,), 
         v7 = block_x
         v8 = T.cast(v7, T.int32)
         for v9 in T.serial(0, 6):
-            v13 = v8 * v1
-            v14 = v9 * v2
+            v13 = v9 * v2
+            v14 = v8 * v1
             # v15 = ptr(arg0, _16)
             v16 = T.alloc_fragment((1024,), T.float32)
             for i0 in T.Parallel(1024):

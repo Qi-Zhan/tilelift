@@ -31,10 +31,10 @@ module {
       %8 = arith.divsi %6, %7 : tensor<1024xindex>
       %9 = tt.splat %arg6 : index -> tensor<1024xindex>
       %10 = arith.cmpi slt, %9, %8 : tensor<1024xindex>
-      %11 = arith.muli %1, %c5137 : index
+      %11 = arith.muli %arg6, %c1024 : index
       %12 = tt.splat %11 : index -> tensor<1024xindex>
       %13 = arith.addi %2, %12 : tensor<1024xindex>
-      %14 = arith.muli %arg6, %c1024 : index
+      %14 = arith.muli %1, %c5137 : index
       %15 = tt.splat %14 : index -> tensor<1024xindex>
       %16 = arith.addi %13, %15 : tensor<1024xindex>
       %17 = tt.addptr %arg0, %16 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>

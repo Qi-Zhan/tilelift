@@ -12,8 +12,8 @@ module {
     %c3 = arith.constant 3 : index
     %c2 = arith.constant 2 : index
     %c1 = arith.constant 1 : index
-    %c12288 = arith.constant 12288 : index
     %c4096 = arith.constant 4096 : index
+    %c12288 = arith.constant 12288 : index
     %c4 = arith.constant 4 : index
     %c12288_i64 = arith.constant 12288 : i64
     %c3072_i32 = arith.constant 3072 : i32
@@ -103,10 +103,10 @@ module {
       }
       %15 = tt.splat %c4 : index -> tensor<1024xindex>
       %16 = arith.muli %4, %15 : tensor<1024xindex>
-      %17 = arith.muli %arg4, %c4096 : index
+      %17 = arith.muli %1, %c12288 : index
       %18 = tt.splat %17 : index -> tensor<1024xindex>
       %19 = arith.addi %16, %18 : tensor<1024xindex>
-      %20 = arith.muli %1, %c12288 : index
+      %20 = arith.muli %arg4, %c4096 : index
       %21 = tt.splat %20 : index -> tensor<1024xindex>
       %22 = arith.addi %19, %21 : tensor<1024xindex>
       %23 = tt.addptr %arg0, %22 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>

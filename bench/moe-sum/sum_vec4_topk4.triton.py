@@ -18,8 +18,8 @@ def launch_hecbench_master_moe_sum_vec4_topk4_f32_kernel(arg0, arg1, arg2, arg3,
     v0 = 3
     v1 = 2
     v2 = 1
-    v3 = 12288
-    v4 = 4096
+    v3 = 4096
+    v4 = 12288
     v5 = 4
     v6 = 12288
     v7 = 3072
@@ -109,10 +109,10 @@ def launch_hecbench_master_moe_sum_vec4_topk4_f32_kernel(arg0, arg1, arg2, arg3,
             v73 = v87
         v88 = tl.full((1024,), v5, tl.int32)
         v89 = v18 * v88
-        v90 = v19 * v4
+        v90 = v15 * v4
         v91 = tl.full((1024,), v90, tl.int32)
         v92 = v89 + v91
-        v93 = v15 * v3
+        v93 = v19 * v3
         v94 = tl.full((1024,), v93, tl.int32)
         v95 = v92 + v94
         v96 = arg0 + v95

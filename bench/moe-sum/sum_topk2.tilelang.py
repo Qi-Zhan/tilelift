@@ -31,12 +31,12 @@ def launch_hecbench_master_moe_sum_topk2_f32(arg0: T.Tensor((D0_0,), T.float32),
                 v16 = v15 * v2
                 v17 = T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast(v16, T.uint32), T.int32), T.uint32), T.int32), T.int64)
                 v18 = v9 + v17
-                # v19 = ptr(arg1, _22)
+                # v19 = ptr(arg1, _23)
                 for i0 in T.Parallel(1024):
                     v14[i0] = (v14[i0] + (arg1[(T.cast(((v18) + (T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.cast(((0 + i0) + (v11)), T.int32)), T.uint32), T.int32), T.uint32), T.int32), T.int64))), T.int32))]))
             v20 = v7 * v1
-            # v21 = ptr(arg0, _14)
-            T.copy(v14, arg0[(v11 + v20):(v11 + v20) + 1024])
+            # v21 = ptr(arg0, _15)
+            T.copy(v14, arg0[(v20 + v11):(v20 + v11) + 1024])
 
 _compiled_launch_hecbench_master_moe_sum_topk2_f32 = None
 def run(*args):

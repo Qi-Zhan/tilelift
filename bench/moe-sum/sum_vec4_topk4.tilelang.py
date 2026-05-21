@@ -15,8 +15,8 @@ def launch_hecbench_master_moe_sum_vec4_topk4_f32(arg0: T.Tensor((D0_0,), T.floa
         v1 = 3
         v2 = 2
         v3 = 1
-        v4 = 12288
-        v5 = 4096
+        v4 = 4096
+        v5 = 12288
         v6 = 4
         v7 = 12288
         v8 = 3072
@@ -76,8 +76,8 @@ def launch_hecbench_master_moe_sum_vec4_topk4_f32(arg0: T.Tensor((D0_0,), T.floa
                 # v56 = ptr(arg1, _43)
                 for i0 in T.Parallel(1024):
                     v49[i0] = (v49[i0] + (arg1[(T.cast(((((v53) + (T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.cast(((0 + i0) + (v20)), T.int32)), T.uint32), T.int32), T.uint32), T.int32), T.int64))) * (4)) + (3)), T.int32))]))
-            v58 = v19 * v5
-            v59 = v16 * v4
+            v58 = v16 * v5
+            v59 = v19 * v4
             # v60 = ptr(arg0, _22)
             for i0 in T.Parallel(1024):
                 arg0[((((0 + i0) * (4)) + (v58)) + (v59))] = v23[i0]
