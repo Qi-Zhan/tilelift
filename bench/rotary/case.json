@@ -19,11 +19,11 @@
   ],
   "implementations": [
     {
-      "name": "rotary_f32_direct",
+      "name": "rotary_f32",
       "dtype": "float32",
       "output_dtype": "float32",
-      "cuda": "rotary_f32_direct.cu",
-      "launch_symbol": "launch_hecbench_master_rotary_f32_direct",
+      "cuda": "rotary_f32.cu",
+      "launch_symbol": "launch_hecbench_master_rotary_f32",
       "cuda_signature": [
         {
           "name": "out1",
@@ -85,13 +85,6 @@
           "c_type": "int64_t"
         }
       ]
-    }
-  ],
-  "unsupported_implementations": [
-    {
-      "name": "rotary_f32",
-      "kernel": "unrolled_elementwise_kernel_for_multi_outputs",
-      "diagnosis": "The original generic lambda/thrust tuple launcher is copied for tracking in rotary_f32.cu with its helper headers, but the active implementation remains the direct repaired two-output wrapper. The generic launcher path has not been activated in the metadata runner or validated yet."
     }
   ]
 }

@@ -21,11 +21,11 @@
   ],
   "implementations": [
     {
-      "name": "write_indices_i64_scalar_dims",
+      "name": "write_indices_i64",
       "dtype": "int64",
       "output_dtype": "int64",
-      "cuda": "write_indices_i64_scalar_dims.cu",
-      "launch_symbol": "launch_hecbench_master_nonzero_write_indices_i64_scalar_dims",
+      "cuda": "write_indices_i64.cu",
+      "launch_symbol": "launch_hecbench_master_nonzero_write_indices_i64",
       "cuda_signature": [
         {
           "name": "indices",
@@ -54,11 +54,5 @@
       ]
     }
   ],
-  "unsupported_implementations": [
-    {
-      "name": "write_indices_i64",
-      "kernel": "write_indices",
-      "diagnosis": "The original upstream TensorDims-by-value wrapper is copied for tracking in write_indices_i64.cu, but the active path uses a scalar-dims repair. The by-value aggregate ABI has not been activated in the metadata runner or validated yet."
-    }
-  ]
+  "unsupported_implementations": []
 }

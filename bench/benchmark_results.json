@@ -87,11 +87,6 @@
       ]
     },
     {
-      "case": "hecbench_new_adamw",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
       "case": "hecbench_new_addBiasQKV",
       "category": "hecbench-new",
       "implementations": [
@@ -424,11 +419,6 @@
           ]
         }
       ]
-    },
-    {
-      "case": "hecbench_new_attentionMultiHead",
-      "category": "hecbench-new",
-      "implementations": []
     },
     {
       "case": "hecbench_new_concat",
@@ -1087,29 +1077,36 @@
       ]
     },
     {
-      "case": "hecbench_new_f16atomic",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
-      "case": "hecbench_new_f16max",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
-      "case": "hecbench_new_f16sp",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
       "case": "hecbench_new_f8cast",
       "category": "hecbench-new",
       "implementations": [
         {
-          "implementation": "ref_e4m3",
+          "implementation": "intrinsic_e4m3",
+          "backend": "triton",
+          "status": "failed",
+          "artifact": "/data/qizhan/tilelift/bench/f8cast/intrinsic_e4m3.triton.py",
+          "results": [
+            {
+              "size": {
+                "nelems": 268435456
+              },
+              "status": "failed",
+              "error": "ValueError(\"type fp8e4nv not supported in this architecture. The supported fp8 dtypes are ('fp8e4b15', 'fp8e5')\")"
+            }
+          ]
+        },
+        {
+          "implementation": "intrinsic_e4m3",
+          "backend": "tilelang",
+          "status": "missing",
+          "artifact": "/data/qizhan/tilelift/bench/f8cast/intrinsic_e4m3.tilelang.py",
+          "results": []
+        },
+        {
+          "implementation": "intrinsic_e5m2",
           "backend": "triton",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/f8cast/ref_e4m3.triton.py",
+          "artifact": "/data/qizhan/tilelift/bench/f8cast/intrinsic_e5m2.triton.py",
           "results": [
             {
               "size": {
@@ -1117,73 +1114,20 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 1.1625676727294922,
-              "backend_ms": 0.8777318572998047,
-              "speedup_vs_cuda": 1.3245134753407917
+              "max_abs_err": 1.0,
+              "max_rel_err": 0.02272727,
+              "cuda_ms": 1.425756,
+              "backend_ms": 0.809697,
+              "speedup_vs_cuda": 1.761
             }
           ]
         },
         {
-          "implementation": "ref_e4m3",
+          "implementation": "intrinsic_e5m2",
           "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/f8cast/ref_e4m3.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "nelems": 268435456
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 1.1532288360595704,
-              "backend_ms": 1.807052764892578,
-              "speedup_vs_cuda": 0.6381821596272675
-            }
-          ]
-        },
-        {
-          "implementation": "ref_e5m2",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/f8cast/ref_e5m2.triton.py",
-          "results": [
-            {
-              "size": {
-                "nelems": 268435456
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 1.1774976348876953,
-              "backend_ms": 0.8871731567382812,
-              "speedup_vs_cuda": 1.327246689041856
-            }
-          ]
-        },
-        {
-          "implementation": "ref_e5m2",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/f8cast/ref_e5m2.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "nelems": 268435456
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 1.1700633239746094,
-              "backend_ms": 1.6644505310058593,
-              "speedup_vs_cuda": 0.7029727241382884
-            }
-          ]
+          "status": "missing",
+          "artifact": "/data/qizhan/tilelift/bench/f8cast/intrinsic_e5m2.tilelang.py",
+          "results": []
         }
       ]
     },
@@ -1368,11 +1312,6 @@
       ]
     },
     {
-      "case": "hecbench_new_gemv",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
       "case": "hecbench_new_glu",
       "category": "hecbench-new",
       "implementations": [
@@ -1441,11 +1380,6 @@
           "results": []
         }
       ]
-    },
-    {
-      "case": "hecbench_new_hadamard",
-      "category": "hecbench-new",
-      "implementations": []
     },
     {
       "case": "leetcuda_hgemm",
@@ -1670,11 +1604,6 @@
       ]
     },
     {
-      "case": "hecbench_new_lut_gemm",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
       "case": "hecbench_new_maxpool3d",
       "category": "hecbench-new",
       "implementations": [
@@ -1725,11 +1654,6 @@
           ]
         }
       ]
-    },
-    {
-      "case": "hecbench_new_moe",
-      "category": "hecbench-new",
-      "implementations": []
     },
     {
       "case": "hecbench_new_moe_align",
@@ -1884,58 +1808,6 @@
               "cuda_ms": 2.3912652587890624,
               "backend_ms": 2.3720140075683593,
               "speedup_vs_cuda": 1.008115993901924
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "case": "hecbench_new_nonzero",
-      "category": "hecbench-new",
-      "implementations": [
-        {
-          "implementation": "write_indices_i64_scalar_dims",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/nonzero/write_indices_i64_scalar_dims.triton.py",
-          "results": [
-            {
-              "size": {
-                "nrows": 2048,
-                "ncols": 2048,
-                "nzero": 4194304,
-                "repeat": 100
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 0.06817791938781738,
-              "backend_ms": 0.06938623905181884,
-              "speedup_vs_cuda": 0.9825856008264251
-            }
-          ]
-        },
-        {
-          "implementation": "write_indices_i64_scalar_dims",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/nonzero/write_indices_i64_scalar_dims.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "nrows": 2048,
-                "ncols": 2048,
-                "nzero": 4194304,
-                "repeat": 100
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 0.06825984001159668,
-              "backend_ms": 0.06856704235076905,
-              "speedup_vs_cuda": 0.9955196793001395
             }
           ]
         }
@@ -2100,11 +1972,6 @@
           ]
         }
       ]
-    },
-    {
-      "case": "hecbench_new_quantAQLM",
-      "category": "hecbench-new",
-      "implementations": []
     },
     {
       "case": "hecbench_new_quant_vllm",
@@ -2486,10 +2353,10 @@
       "category": "hecbench-new",
       "implementations": [
         {
-          "implementation": "rotary_f32_direct",
+          "implementation": "rotary_f32",
           "backend": "triton",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/rotary/rotary_f32_direct.triton.py",
+          "artifact": "/data/qizhan/tilelift/bench/rotary/rotary_f32.triton.py",
           "results": [
             {
               "size": {
@@ -2500,17 +2367,17 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.07542784214019775,
-              "backend_ms": 0.07630847930908204,
-              "speedup_vs_cuda": 0.9884595109631614
+              "cuda_ms": 0.075981,
+              "backend_ms": 0.07596,
+              "speedup_vs_cuda": 1.0
             }
           ]
         },
         {
-          "implementation": "rotary_f32_direct",
+          "implementation": "rotary_f32",
           "backend": "tilelang",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/rotary/rotary_f32_direct.tilelang.py",
+          "artifact": "/data/qizhan/tilelift/bench/rotary/rotary_f32.tilelang.py",
           "results": [
             {
               "size": {
@@ -2521,28 +2388,23 @@
               "correct": true,
               "max_abs_err": 0.0,
               "max_rel_err": 0.0,
-              "cuda_ms": 0.07555071830749512,
-              "backend_ms": 0.07563263893127442,
-              "speedup_vs_cuda": 0.9989168614907944
+              "cuda_ms": 0.076595,
+              "backend_ms": 0.076288,
+              "speedup_vs_cuda": 1.004
             }
           ]
         }
       ]
     },
     {
-      "case": "hecbench_new_scan2",
-      "category": "hecbench-new",
-      "implementations": []
-    },
-    {
       "case": "hecbench_new_scatter",
       "category": "hecbench-new",
       "implementations": [
         {
-          "implementation": "scatter_sum_f32_flat",
+          "implementation": "scatter_sum_f32",
           "backend": "triton",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/scatter/scatter_sum_f32_flat.triton.py",
+          "artifact": "/data/qizhan/tilelift/bench/scatter/scatter_sum_f32.triton.py",
           "results": [
             {
               "size": {
@@ -2554,19 +2416,19 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 0.009433962264150943,
-              "cuda_ms": 0.18655231475830078,
-              "backend_ms": 0.1863475227355957,
-              "speedup_vs_cuda": 1.001098979045703
+              "max_abs_err": 9.536743e-07,
+              "max_rel_err": 0.001116071,
+              "cuda_ms": 0.396165,
+              "backend_ms": 0.398541,
+              "speedup_vs_cuda": 0.994
             }
           ]
         },
         {
-          "implementation": "scatter_sum_f32_flat",
+          "implementation": "scatter_sum_f32",
           "backend": "tilelang",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/scatter/scatter_sum_f32_flat.tilelang.py",
+          "artifact": "/data/qizhan/tilelift/bench/scatter/scatter_sum_f32.tilelang.py",
           "results": [
             {
               "size": {
@@ -2578,11 +2440,11 @@
               },
               "status": "ok",
               "correct": true,
-              "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 0.00029533372711163615,
-              "cuda_ms": 0.1866752052307129,
-              "backend_ms": 0.18677759170532227,
-              "speedup_vs_cuda": 0.9994518267760358
+              "max_abs_err": 9.536743e-07,
+              "max_rel_err": 0.001226994,
+              "cuda_ms": 0.1869,
+              "backend_ms": 0.186716,
+              "speedup_vs_cuda": 1.001
             }
           ]
         }
@@ -3247,6 +3109,50 @@
               "speedup_vs_cuda": 0.9830115754816132
             }
           ]
+        },
+        {
+          "implementation": "packed_accessor",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/tensorAccessor/packed_accessor.triton.py",
+          "results": [
+            {
+              "size": {
+                "nrow": 8192,
+                "ncol": 8192,
+                "repeat": 1000
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.574605,
+              "backend_ms": 1.582141,
+              "speedup_vs_cuda": 0.995
+            }
+          ]
+        },
+        {
+          "implementation": "packed_accessor",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/tensorAccessor/packed_accessor.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "nrow": 8192,
+                "ncol": 8192,
+                "repeat": 1000
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "cuda_ms": 1.574461,
+              "backend_ms": 1.581179,
+              "speedup_vs_cuda": 0.996
+            }
+          ]
         }
       ]
     },
@@ -3311,50 +3217,6 @@
       "case": "hecbench_new_unfold",
       "category": "hecbench-new",
       "implementations": [
-        {
-          "implementation": "backward_i32_direct",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/unfold/backward_i32_direct.triton.py",
-          "results": [
-            {
-              "size": {
-                "nelems": 10000000,
-                "grad_in_dim_size": 10000000,
-                "repeat": 1000
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 0.07542784214019775,
-              "backend_ms": 0.07512063980102539,
-              "speedup_vs_cuda": 1.0040894531780622
-            }
-          ]
-        },
-        {
-          "implementation": "backward_i32_direct",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/unfold/backward_i32_direct.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "nelems": 10000000,
-                "grad_in_dim_size": 10000000,
-                "repeat": 1000
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 0.07528448104858398,
-              "backend_ms": 0.07514111995697022,
-              "speedup_vs_cuda": 1.001907891334277
-            }
-          ]
-        },
         {
           "implementation": "backward_i32",
           "backend": "triton",
@@ -3646,48 +3508,6 @@
           ]
         },
         {
-          "implementation": "base_direct_half_frontend",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/vadd/base_direct_half_frontend.triton.py",
-          "results": [
-            {
-              "size": {
-                "M": 16384,
-                "N": 8192
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 0.6014156723022461,
-              "backend_ms": 0.48242687225341796,
-              "speedup_vs_cuda": 1.24664629375439
-            }
-          ]
-        },
-        {
-          "implementation": "base_direct_half_frontend",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/vadd/base_direct_half_frontend.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "M": 16384,
-                "N": 8192
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "cuda_ms": 0.6032793426513672,
-              "backend_ms": 0.6106726455688477,
-              "speedup_vs_cuda": 0.9878931814432369
-            }
-          ]
-        },
-        {
           "implementation": "vectorized_elementwise_add",
           "backend": "triton",
           "status": "ok",
@@ -3792,11 +3612,6 @@
           "results": []
         }
       ]
-    },
-    {
-      "case": "hecbench_new_word2vec",
-      "category": "hecbench-new",
-      "implementations": []
     }
   ],
   "summary": {

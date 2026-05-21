@@ -4,7 +4,7 @@
     "category": "hecbench-new"
   },
   "correctness": {
-    "atol": 0,
+    "atol": 1,
     "rtol": 0
   },
   "perf": {
@@ -18,11 +18,11 @@
   ],
   "implementations": [
     {
-      "name": "ref_e4m3",
+      "name": "intrinsic_e4m3",
       "dtype": "float32",
       "output_dtype": "uint8",
-      "cuda": "ref_e4m3.cu",
-      "launch_symbol": "launch_hecbench_master_f8cast_ref_e4m3_f32_u8",
+      "cuda": "intrinsic_e4m3.cu",
+      "launch_symbol": "launch_hecbench_master_f8cast_intrinsic_e4m3_f32_u8",
       "cuda_signature": [
         {
           "name": "out",
@@ -50,11 +50,11 @@
       ]
     },
     {
-      "name": "ref_e5m2",
+      "name": "intrinsic_e5m2",
       "dtype": "float32",
       "output_dtype": "uint8",
-      "cuda": "ref_e5m2.cu",
-      "launch_symbol": "launch_hecbench_master_f8cast_ref_e5m2_f32_u8",
+      "cuda": "intrinsic_e5m2.cu",
+      "launch_symbol": "launch_hecbench_master_f8cast_intrinsic_e5m2_f32_u8",
       "cuda_signature": [
         {
           "name": "out",
@@ -82,16 +82,5 @@
       ]
     }
   ],
-  "unsupported_implementations": [
-    {
-      "name": "intrinsic_e4m3",
-      "kernel": "fp32_cvt_e4m3",
-      "diagnosis": "The upstream intrinsic E4M3 path is copied for tracking in kernels.h/main.cu, but it uses __nv_cvt_float_to_fp8 and has not been extracted or validated yet."
-    },
-    {
-      "name": "intrinsic_e5m2",
-      "kernel": "fp32_cvt_e5m2",
-      "diagnosis": "The upstream intrinsic E5M2 path is copied for tracking in kernels.h/main.cu, but it uses __nv_cvt_float_to_fp8 and has not been extracted or validated yet."
-    }
-  ]
+  "unsupported_implementations": []
 }

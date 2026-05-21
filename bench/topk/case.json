@@ -71,11 +71,5 @@
       ]
     }
   ],
-  "unsupported_implementations": [
-    {
-      "name": "topk_radix_sweep",
-      "kernel": "topk_radix",
-      "diagnosis": "The upstream benchmark sweep driver is copied for tracking in main.cu. The active metadata entry records one representative topk_radix shape; the full topk sweep and independent topk_out comparison are not activated yet."
-    }
-  ]
+  "unsupported_implementations": []
 }

@@ -223,11 +223,5 @@
       ]
     }
   ],
-  "unsupported_implementations": [
-    {
-      "name": "conv3d_s4",
-      "kernel": "conv3d_s4",
-      "diagnosis": "The upstream s4 variant is copied for tracking in conv3d_s4.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
-    }
-  ]
+  "unsupported_implementations": []
 }

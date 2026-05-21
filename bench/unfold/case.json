@@ -20,53 +20,6 @@
   ],
   "implementations": [
     {
-      "name": "backward_i32_direct",
-      "dtype": "int32",
-      "output_dtype": "int32",
-      "cuda": "backward_i32_direct.cu",
-      "launch_symbol": "launch_hecbench_master_unfold_backward_i32_direct",
-      "cuda_signature": [
-        {
-          "name": "grad_out",
-          "kind": "tensor",
-          "dtype": "int32",
-          "c_type": "int*",
-          "shape": [
-            "nelems"
-          ]
-        },
-        {
-          "name": "grad_in",
-          "kind": "tensor",
-          "dtype": "int32",
-          "c_type": "const int*",
-          "shape": [
-            "nelems"
-          ]
-        },
-        {
-          "name": "idx_dim",
-          "kind": "tensor",
-          "dtype": "int64",
-          "c_type": "const int64_t*",
-          "shape": [
-            1
-          ],
-          "init": {
-            "type": "values",
-            "values": [
-              0
-            ]
-          }
-        },
-        {
-          "name": "grad_in_dim_size",
-          "kind": "scalar",
-          "c_type": "int64_t"
-        }
-      ]
-    },
-    {
       "name": "backward_i32",
       "dtype": "int32",
       "output_dtype": "int32",

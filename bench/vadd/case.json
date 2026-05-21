@@ -61,48 +61,6 @@
       ]
     },
     {
-      "name": "base_direct_half_frontend",
-      "dtype": "float16",
-      "output_dtype": "float16",
-      "cuda": "base.cu",
-      "launch_symbol": "launch_hecbench_master_vadd_base_f16",
-      "cuda_signature": [
-        {
-          "name": "a",
-          "kind": "tensor",
-          "dtype": "float16",
-          "c_type": "const half*",
-          "shape": [
-            "M * N"
-          ]
-        },
-        {
-          "name": "b",
-          "kind": "tensor",
-          "dtype": "float16",
-          "c_type": "const half*",
-          "shape": [
-            "M * N"
-          ]
-        },
-        {
-          "name": "out",
-          "kind": "tensor",
-          "dtype": "float16",
-          "c_type": "half*",
-          "shape": [
-            "M * N"
-          ]
-        },
-        {
-          "name": "total",
-          "kind": "numel",
-          "tensor": "a",
-          "c_type": "size_t"
-        }
-      ]
-    },
-    {
       "name": "vectorized_elementwise_add",
       "dtype": "float16",
       "output_dtype": "float16",

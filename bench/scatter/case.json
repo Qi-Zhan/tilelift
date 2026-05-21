@@ -22,11 +22,11 @@
   ],
   "implementations": [
     {
-      "name": "scatter_sum_f32_flat",
+      "name": "scatter_sum_f32",
       "dtype": "float32",
       "output_dtype": "float32",
-      "cuda": "scatter_sum_f32_flat.cu",
-      "launch_symbol": "launch_hecbench_master_scatter_sum_f32_flat",
+      "cuda": "scatter_sum_f32.cu",
+      "launch_symbol": "launch_hecbench_master_scatter_sum_f32",
       "cuda_signature": [
         {
           "name": "src_data",
