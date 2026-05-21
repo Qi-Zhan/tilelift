@@ -47,8 +47,9 @@ benchmark target.
 
 5. Mutable tensor arguments are results.
    Tensor arguments whose `c_type` is not `const ...` are treated as outputs or
-   in-place outputs. The runner compares the first mutable tensor between CUDA
-   and the generated backend.
+   in-place outputs. The runner compares every mutable tensor between CUDA and
+   the generated backend; multi-output kernels are only correct when all mutable
+   tensors pass the configured tolerance.
 
 6. Use the upstream benchmark size by default.
    For each migrated kernel, derive `sizes` from the upstream `Makefile` and

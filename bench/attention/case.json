@@ -35,6 +35,8 @@
           "kind": "tensor",
           "dtype": "float32",
           "c_type": "const float*",
+          "random_min": -0.01,
+          "random_max": 0.01,
           "shape": [
             "n * d"
           ]
@@ -44,6 +46,8 @@
           "kind": "tensor",
           "dtype": "float32",
           "c_type": "const float*",
+          "random_min": -0.01,
+          "random_max": 0.01,
           "shape": [
             "d"
           ]
@@ -64,7 +68,13 @@
           "c_type": "float*",
           "shape": [
             "1"
-          ]
+          ],
+          "init": {
+            "type": "values",
+            "values": [
+              0.0
+            ]
+          }
         },
         {
           "name": "n",

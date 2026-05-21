@@ -334,10 +334,24 @@ def max_abs_rel_err(actual: torch.Tensor, expected: torch.Tensor) -> tuple[float
     actual_f = actual.to(torch.float64)
     expected_f = expected.to(torch.float64)
     diff = (actual_f - expected_f).abs()
+    same_nan = torch.isnan(actual_f) & torch.isnan(expected_f)
+    same_posinf = torch.isposinf(actual_f) & torch.isposinf(expected_f)
+    same_neginf = torch.isneginf(actual_f) & torch.isneginf(expected_f)
+    same_nonfinite = same_nan | same_posinf | same_neginf
+    any_nonfinite = ~torch.isfinite(actual_f) | ~torch.isfinite(expected_f)
+    mismatched_nonfinite = any_nonfinite & ~same_nonfinite
+    diff = torch.where(same_nonfinite, torch.zeros_like(diff), diff)
+    diff = torch.where(mismatched_nonfinite, torch.full_like(diff, float("inf")), diff)
     max_abs = diff.max().item()
     denom = expected_f.abs().clamp_min(1e-12)
-    max_rel = torch.nan_to_num(diff / denom, nan=0.0, posinf=float("inf"), neginf=0.0).max().item()
+    max_rel = (diff / denom).max().item()
     return max_abs, max_rel
+
+
+def aggregate_error(values: list[float]) -> float:
+    if any(math.isnan(value) for value in values):
+        return float("nan")
+    return max(values)
 
 
 def benchmark_cuda(fn: Callable[[], Any], warmup: int, iters: int) -> float:
@@ -590,11 +604,45 @@ def tensor_arg_value(state: dict[str, Any], arg: dict[str, Any], target: str) ->
     return state[name]
 
 
-def mutable_result(state: dict[str, Any], impl: ImplConfig, target: str) -> torch.Tensor:
+def mutable_results(state: dict[str, Any], impl: ImplConfig, target: str) -> list[tuple[str, torch.Tensor]]:
+    results = []
     for arg in cuda_signature(impl):
         if is_mutable_tensor_arg(arg):
-            return state[f"{arg['name']}_{target}"]
+            name = str(arg["name"])
+            results.append((name, state[f"{name}_{target}"]))
+    if results:
+        return results
     raise ValueError(f"{impl.name} cuda_signature has no mutable tensor result")
+
+
+def resolve_backend_results(
+    returned: Any,
+    outputs: list[tuple[str, torch.Tensor]],
+) -> list[tuple[str, torch.Tensor]]:
+    if returned is None:
+        return outputs
+    if isinstance(returned, torch.Tensor):
+        return [(outputs[0][0], returned), *outputs[1:]]
+    if isinstance(returned, (list, tuple)):
+        if len(returned) == 0:
+            return outputs
+        if len(returned) != len(outputs):
+            raise ValueError(f"backend returned {len(returned)} tensors for {len(outputs)} mutable results")
+        resolved = []
+        for (name, _), value in zip(outputs, returned, strict=True):
+            if not isinstance(value, torch.Tensor):
+                raise TypeError(f"backend result {name} is {type(value).__name__}, expected torch.Tensor")
+            resolved.append((name, value))
+        return resolved
+    if isinstance(returned, dict):
+        resolved = []
+        for name, fallback in outputs:
+            value = returned.get(name, fallback)
+            if not isinstance(value, torch.Tensor):
+                raise TypeError(f"backend result {name} is {type(value).__name__}, expected torch.Tensor")
+            resolved.append((name, value))
+        return resolved
+    return outputs
 
 
 def signature_tensor_arg(impl: ImplConfig, name: str) -> dict[str, Any]:
@@ -630,8 +678,8 @@ def call_args(
     return args
 
 
-def baseline_plan(impl: ImplConfig, cuda_lib: Any, state: dict[str, Any]) -> tuple[Callable[[], Any], torch.Tensor]:
-    return lambda: cuda_lib.run(*call_args(state, impl, "cuda", include_numel=False)), mutable_result(state, impl, "cuda")
+def baseline_plan(impl: ImplConfig, cuda_lib: Any, state: dict[str, Any]) -> tuple[Callable[[], Any], list[tuple[str, torch.Tensor]]]:
+    return lambda: cuda_lib.run(*call_args(state, impl, "cuda", include_numel=False)), mutable_results(state, impl, "cuda")
 
 
 def backend_plan(
@@ -639,12 +687,12 @@ def backend_plan(
     runner: Callable[..., Any],
     state: dict[str, Any],
     backend: str,
-) -> tuple[Callable[[], Any], torch.Tensor]:
+) -> tuple[Callable[[], Any], list[tuple[str, torch.Tensor]]]:
     return (
         lambda: runner(
             *call_args(state, impl, "backend", include_numel=True, backend=backend)
         ),
-        mutable_result(state, impl, "backend"),
+        mutable_results(state, impl, "backend"),
     )
 
 
@@ -691,9 +739,28 @@ def run_impl(
             backend_fn, out = backend_plan(impl, backend_artifact.runner, state, backend)
             maybe_out = backend_fn()
             torch.cuda.synchronize()
-            actual = maybe_out if isinstance(maybe_out, torch.Tensor) else out
-            max_abs, max_rel = max_abs_rel_err(actual, expected)
-            correct = max_abs <= cfg.atol or max_rel <= cfg.rtol
+            actual_outputs = resolve_backend_results(maybe_out, out)
+            output_results = []
+            for (expected_name, expected_tensor), (actual_name, actual_tensor) in zip(expected, actual_outputs, strict=True):
+                if expected_name != actual_name:
+                    raise ValueError(f"backend result name mismatch: expected {expected_name}, got {actual_name}")
+                output_max_abs, output_max_rel = max_abs_rel_err(actual_tensor, expected_tensor)
+                output_correct = (
+                    not math.isnan(output_max_abs)
+                    and not math.isnan(output_max_rel)
+                    and (output_max_abs <= cfg.atol or output_max_rel <= cfg.rtol)
+                )
+                output_results.append(
+                    {
+                        "name": expected_name,
+                        "correct": output_correct,
+                        "max_abs_err": output_max_abs,
+                        "max_rel_err": output_max_rel,
+                    }
+                )
+            max_abs = aggregate_error([item["max_abs_err"] for item in output_results])
+            max_rel = aggregate_error([item["max_rel_err"] for item in output_results])
+            correct = all(item["correct"] for item in output_results)
             timings = benchmark_interleaved(
                 [("cuda", cuda_fn), (backend, backend_fn)],
                 cfg.warmup,
@@ -710,6 +777,7 @@ def run_impl(
                     "correct": correct,
                     "max_abs_err": max_abs,
                     "max_rel_err": max_rel,
+                    "outputs": output_results,
                     "cuda_ms": cuda_ms,
                     "backend_ms": backend_ms,
                     "speedup_vs_cuda": speedup,
@@ -1020,6 +1088,15 @@ def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None
                     f"{impl['backend']}={item['backend_ms']:.6f} ms "
                     f"speedup={item['speedup_vs_cuda']:.3f}x"
                 )
+                outputs = item.get("outputs", [])
+                if len(outputs) > 1:
+                    for output in outputs:
+                        output_correct = "correct=True" if output["correct"] else red("correct=False")
+                        print(
+                            f"  output {output['name']}: {output_correct} "
+                            f"max_abs_err={output['max_abs_err']:.6e} "
+                            f"max_rel_err={output['max_rel_err']:.6e}"
+                        )
         print()
 
     print("summary:")
