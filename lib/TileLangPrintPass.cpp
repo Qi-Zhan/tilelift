@@ -1756,7 +1756,8 @@ private:
                    });
     }
 
-    if (!OffsetDependsOnLoad && !FeedsPointerOffset &&
+    bool ReusedMaskedLoad = Op.getMask() && !Op.getResult().hasOneUse();
+    if (!ReusedMaskedLoad && !OffsetDependsOnLoad && !FeedsPointerOffset &&
         inlineableTensor(Op.getResult())) {
       Value Result = Op.getResult();
       Value Ptr = Op.getPtr();

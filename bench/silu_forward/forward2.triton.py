@@ -82,20 +82,21 @@ def launch_hecbench_master_silu_forward2_kernel(arg0, arg1, arg2, BLOCK: tl.cons
         v63 = v61 // v62
         v64 = tl.full((256,), v49, tl.int32)
         v65 = v64 < v63
-        v66 = v13 * v0
+        v66 = v49 * v5
         v67 = tl.full((256,), v66, tl.int32)
-        v68 = v24 + v67
-        v69 = v49 * v5
-        v70 = tl.full((256,), v69, tl.int32)
-        v71 = v68 + v70
-        v72 = arg0 + v71
-        v73 = tl.load(v72, mask=v65)
-        v74 = -v73
-        v75 = tl.exp(v74)
-        v76 = v75 + v31
-        v77 = libdevice.fast_dividef(v73, v76)
-        v78 = arg1 + v71
-        tl.store(v78, v77, mask=v65)
+        v68 = v17 + v67
+        v69 = v68 + v23
+        v70 = v13 * v0
+        v71 = tl.full((256,), v70, tl.int32)
+        v72 = v69 + v71
+        v73 = arg0 + v72
+        v74 = tl.load(v73, mask=v65)
+        v75 = -v74
+        v76 = tl.exp(v75)
+        v77 = v76 + v31
+        v78 = libdevice.fast_dividef(v74, v77)
+        v79 = arg1 + v72
+        tl.store(v79, v78, mask=v65)
 
 def launch_hecbench_master_silu_forward2(arg0, arg1, arg2):
     v0 = 255

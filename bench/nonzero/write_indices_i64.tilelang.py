@@ -22,13 +22,19 @@ def launch_hecbench_master_nonzero_write_indices_i64(arg0: T.Tensor((D0_0,), T.i
         v9 = T.cast(arg1, T.int32)
         v10 = v8 * v6
         # v11 = ptr(arg0, _6)
-        # v12 = ptr(arg0, _14)
+        v12 = T.alloc_fragment((256,), T.int64)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v10)) < (v9)):
-                arg0[(((0 + i0) + (v9)) + (v10))] = (T.truncmod((T.if_then_else((((0 + i0) + (v10)) < (v9)), arg0[((0 + i0) + (v10))], 0)), (arg3)))
+                v12[i0] = arg0[((0 + i0) + (v10))]
+            else:
+                v12[i0] = 0
+        # v13 = ptr(arg0, _14)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v10)) < (v9)):
-                arg0[((0 + i0) + (v10))] = (T.truncmod((T.truncdiv((T.if_then_else((((0 + i0) + (v10)) < (v9)), arg0[((0 + i0) + (v10))], 0)), (arg3))), (arg2)))
+                arg0[(((0 + i0) + (v9)) + (v10))] = (T.truncmod(v12[i0], (arg3)))
+        for i0 in T.Parallel(256):
+            if (((0 + i0) + (v10)) < (v9)):
+                arg0[((0 + i0) + (v10))] = (T.truncmod((T.truncdiv(v12[i0], (arg3))), (arg2)))
 
 _compiled_launch_hecbench_master_nonzero_write_indices_i64 = None
 def run(*args):

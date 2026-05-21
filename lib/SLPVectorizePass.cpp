@@ -12,6 +12,7 @@
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "mlir/Pass/Pass.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallPtrSet.h"
 
 #include <memory>
@@ -85,6 +86,11 @@ static std::optional<int64_t> offsetLane(Value Offset, Value Base) {
   if (Offset == Base)
     return 0;
 
+  auto OffsetCast = Offset.getDefiningOp<arith::IndexCastOp>();
+  auto BaseCast = Base.getDefiningOp<arith::IndexCastOp>();
+  if (OffsetCast && BaseCast)
+    return offsetLane(OffsetCast.getIn(), BaseCast.getIn());
+
   auto Add = Offset.getDefiningOp<arith::AddIOp>();
   if (!Add)
     return std::nullopt;
@@ -104,6 +110,17 @@ struct PointerGroup {
   Type OffsetTy;
   SmallVector<int64_t, 4> BaseShape;
   unsigned Width = 0;
+};
+
+struct LaneOffset {
+  Value Base;
+  int64_t Lane = 0;
+};
+
+struct PackedReductionGroup {
+  SmallVector<affine::AffineForOp, 8> Loops;
+  SmallVector<tile::LoadOp, 8> Loads;
+  PointerGroup LoadPtrGroup;
 };
 
 static std::optional<PointerGroup>
@@ -455,6 +472,13 @@ private:
     if (canVectorizeLoadGroup(Values))
       return true;
 
+    PackedReductionGroup ReductionGroup;
+    if (matchPackedReductionGroup(Values, ReductionGroup)) {
+      for (affine::AffineForOp For : ReductionGroup.Loops)
+        TreeOps.insert(For.getOperation());
+      return true;
+    }
+
     Operation *First = Values.front().getDefiningOp();
     if (!isPointwiseVectorizable(First))
       return false;
@@ -479,6 +503,196 @@ private:
         return false;
     }
     return true;
+  }
+
+  bool matchPackedReductionGroup(ArrayRef<Value> Values,
+                                 PackedReductionGroup &Group) {
+    if (Values.empty() || !isSupportedWidth(Values.size()))
+      return false;
+
+    SmallVector<Value, 8> LoadPtrs;
+    SmallVector<Value, 8> LoadMasks;
+    affine::AffineForOp FirstFor;
+    Value FirstInit;
+    tile::LoadOp FirstLoad;
+
+    for (Value V : Values) {
+      auto Result = dyn_cast<OpResult>(V);
+      if (!Result || Result.getResultNumber() != 0)
+        return false;
+
+      auto For = dyn_cast<affine::AffineForOp>(Result.getOwner());
+      if (!For || For.getNumResults() != 1 ||
+          For.getNumRegionIterArgs() != 1)
+        return false;
+
+      if (!FirstFor) {
+        FirstFor = For;
+        FirstInit = For.getInits().front();
+      } else if (!sameAffineLoopBounds(FirstFor, For) ||
+                 For.getInits().front() != FirstInit ||
+                 For->getBlock() != FirstFor->getBlock()) {
+        return false;
+      }
+
+      auto Yield =
+          dyn_cast<affine::AffineYieldOp>(For.getBody()->getTerminator());
+      if (!Yield || Yield.getNumOperands() != 1)
+        return false;
+
+      auto Add = Yield.getOperand(0).getDefiningOp<arith::AddFOp>();
+      if (!Add)
+        return false;
+
+      Value AccArg = For.getRegionIterArgs().front();
+      Value LoadValue;
+      if (Add.getLhs() == AccArg)
+        LoadValue = Add.getRhs();
+      else if (Add.getRhs() == AccArg)
+        LoadValue = Add.getLhs();
+      else
+        return false;
+
+      auto Load = LoadValue.getDefiningOp<tile::LoadOp>();
+      if (!Load || Load.getOther() || Load.getMask())
+        return false;
+      if (!FirstLoad)
+        FirstLoad = Load;
+      if (Load.getCache() != FirstLoad.getCache() ||
+          Load.getEvict() != FirstLoad.getEvict() ||
+          Load.getIsVolatile() != FirstLoad.getIsVolatile())
+        return false;
+
+      Group.Loops.push_back(For);
+      Group.Loads.push_back(Load);
+      LoadPtrs.push_back(Load.getPtr());
+      LoadMasks.push_back(Value());
+    }
+
+    PointerGroup PtrGroup;
+    if (!matchPackedReductionLoadPointers(Group.Loops, LoadPtrs, PtrGroup))
+      return false;
+    if (Operation *BasePtrDef = PtrGroup.BasePtr.getDefiningOp()) {
+      for (affine::AffineForOp For : Group.Loops) {
+        if (For->isAncestor(BasePtrDef))
+          return false;
+      }
+    }
+
+    Group.LoadPtrGroup = PtrGroup;
+    return true;
+  }
+
+  bool matchPackedReductionLoadPointers(ArrayRef<affine::AffineForOp> Loops,
+                                        ArrayRef<Value> Ptrs,
+                                        PointerGroup &Group) {
+    if (Ptrs.empty() || Ptrs.size() != Loops.size() ||
+        !isSupportedWidth(Ptrs.size()))
+      return false;
+
+    auto First = Ptrs.front().getDefiningOp<tile::AddPtrOp>();
+    if (!First)
+      return false;
+
+    auto FirstLane = decomposeLaneOffset(First.getOffset());
+    if (!FirstLane || FirstLane->Lane != 0)
+      return false;
+
+    Group.BasePtr = First.getPtr();
+    Group.BaseOffset = First.getOffset();
+    Group.PtrTy = First.getResult().getType();
+    Group.OffsetTy = First.getOffset().getType();
+    Group.BaseShape = shape(First.getResult().getType());
+    Group.Width = Ptrs.size();
+
+    if (!rankedTensor(Group.PtrTy) || !rankedTensor(Group.OffsetTy))
+      return false;
+
+    for (auto It : llvm::enumerate(Ptrs)) {
+      auto AddPtr = It.value().getDefiningOp<tile::AddPtrOp>();
+      if (!AddPtr || AddPtr.getPtr() != Group.BasePtr ||
+          AddPtr.getResult().getType() != Group.PtrTy ||
+          AddPtr.getOffset().getType() != Group.OffsetTy)
+        return false;
+
+      auto Lane = decomposeLaneOffset(AddPtr.getOffset());
+      if (!Lane || Lane->Lane != static_cast<int64_t>(It.index()))
+        return false;
+      if (!sameLoopExpr(FirstLane->Base, Loops.front(), Lane->Base,
+                        Loops[It.index()]))
+        return false;
+    }
+    return true;
+  }
+
+  std::optional<LaneOffset> decomposeLaneOffset(Value Offset) {
+    if (auto Cast = Offset.getDefiningOp<arith::IndexCastOp>()) {
+      auto Inner = decomposeLaneOffset(Cast.getIn());
+      if (Inner)
+        return Inner;
+    }
+
+    if (auto Add = Offset.getDefiningOp<arith::AddIOp>()) {
+      if (auto Lane = splatInteger(Add.getRhs()))
+        return LaneOffset{Add.getLhs(), *Lane};
+      if (auto Lane = splatInteger(Add.getLhs()))
+        return LaneOffset{Add.getRhs(), *Lane};
+    }
+
+    return LaneOffset{Offset, 0};
+  }
+
+  bool sameLoopExpr(Value Lhs, affine::AffineForOp LhsFor, Value Rhs,
+                    affine::AffineForOp RhsFor) {
+    DenseSet<std::pair<Value, Value>> Visited;
+    return sameLoopExpr(Lhs, LhsFor, Rhs, RhsFor, Visited);
+  }
+
+  bool sameLoopExpr(Value Lhs, affine::AffineForOp LhsFor, Value Rhs,
+                    affine::AffineForOp RhsFor,
+                    DenseSet<std::pair<Value, Value>> &Visited) {
+    if (Lhs == Rhs)
+      return true;
+    if (Lhs == LhsFor.getInductionVar() && Rhs == RhsFor.getInductionVar())
+      return true;
+
+    auto Pair = std::make_pair(Lhs, Rhs);
+    if (!Visited.insert(Pair).second)
+      return true;
+
+    Operation *LhsDef = Lhs.getDefiningOp();
+    Operation *RhsDef = Rhs.getDefiningOp();
+    bool LhsLocal = LhsDef && LhsDef->getBlock() == LhsFor.getBody();
+    bool RhsLocal = RhsDef && RhsDef->getBlock() == RhsFor.getBody();
+    if (!LhsLocal || !RhsLocal)
+      return false;
+    if (LhsDef->getName() != RhsDef->getName() ||
+        LhsDef->getNumOperands() != RhsDef->getNumOperands() ||
+        LhsDef->getNumResults() != RhsDef->getNumResults() ||
+        LhsDef->getResult(0).getType() != RhsDef->getResult(0).getType() ||
+        !sameAttributes(LhsDef, RhsDef) || LhsDef->getNumRegions() != 0 ||
+        RhsDef->getNumRegions() != 0)
+      return false;
+
+    for (auto It : llvm::zip_equal(LhsDef->getOperands(),
+                                   RhsDef->getOperands())) {
+      if (!sameLoopExpr(std::get<0>(It), LhsFor, std::get<1>(It), RhsFor,
+                        Visited))
+        return false;
+    }
+    return true;
+  }
+
+  bool sameAffineLoopBounds(affine::AffineForOp Lhs,
+                            affine::AffineForOp Rhs) {
+    if (Lhs.getStep() != Rhs.getStep() ||
+        Lhs.getLowerBoundMap() != Rhs.getLowerBoundMap() ||
+        Lhs.getUpperBoundMap() != Rhs.getUpperBoundMap())
+      return false;
+    return llvm::equal(Lhs.getLowerBoundOperands(),
+                       Rhs.getLowerBoundOperands()) &&
+           llvm::equal(Lhs.getUpperBoundOperands(),
+                       Rhs.getUpperBoundOperands());
   }
 
   bool canVectorizeLoadGroup(ArrayRef<Value> Values) {
@@ -533,6 +747,11 @@ private:
       return Load;
     }
 
+    if (Value Reduction = buildPackedReductionLoop(Builder, Values)) {
+      VectorMemo[Values.front()] = Reduction;
+      return Reduction;
+    }
+
     Operation *First = Values.front().getDefiningOp();
     if (!First)
       return {};
@@ -556,6 +775,99 @@ private:
     Value Result = NewOp->getResult(0);
     VectorMemo[Values.front()] = Result;
     return Result;
+  }
+
+  Value buildPackedReductionLoop(OpBuilder &Builder, ArrayRef<Value> Values) {
+    PackedReductionGroup Group;
+    if (!matchPackedReductionGroup(Values, Group))
+      return {};
+
+    affine::AffineForOp FirstFor = Group.Loops.front();
+    tile::LoadOp FirstLoad = Group.Loads.front();
+    Location Loc = FirstFor.getLoc();
+    unsigned Width = Values.size();
+
+    Value Init = widenCommonValue(Builder, FirstFor.getInits().front(), Width);
+    if (!Init)
+      return {};
+
+    SmallVector<Value, 4> LowerOperands(FirstFor.getLowerBoundOperands());
+    SmallVector<Value, 4> UpperOperands(FirstFor.getUpperBoundOperands());
+    auto NewFor = Builder.create<affine::AffineForOp>(
+        Loc, LowerOperands, FirstFor.getLowerBoundMap(), UpperOperands,
+        FirstFor.getUpperBoundMap(), FirstFor.getStep(), ValueRange{Init});
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    Builder.setInsertionPointToEnd(NewFor.getBody());
+
+    DenseMap<Value, Value> CloneMap;
+    CloneMap[FirstFor.getInductionVar()] = NewFor.getInductionVar();
+
+    Value BaseOffset =
+        cloneLoopValue(Builder, FirstFor, Group.LoadPtrGroup.BaseOffset,
+                       CloneMap);
+    if (!BaseOffset) {
+      NewFor.erase();
+      return {};
+    }
+
+    Value LoadPtr = buildVectorPointerFromBaseOffset(
+        Builder, FirstLoad.getLoc(), Group.LoadPtrGroup, BaseOffset);
+    if (!LoadPtr) {
+      NewFor.erase();
+      return {};
+    }
+
+    Type LoadTy = appendLaneDim(FirstLoad.getResult().getType(), Width);
+    if (!LoadTy) {
+      NewFor.erase();
+      return {};
+    }
+
+    Value PackedLoad =
+        Builder
+            .create<tile::LoadOp>(FirstLoad.getLoc(), LoadTy, LoadPtr, Value(),
+                                  Value(), FirstLoad.getCacheAttr(),
+                                  FirstLoad.getEvictAttr(),
+                                  FirstLoad.getIsVolatileAttr())
+            .getResult();
+    Value Acc = NewFor.getRegionIterArgs().front();
+    Value Next = Builder.create<arith::AddFOp>(FirstLoad.getLoc(), Acc,
+                                               PackedLoad)
+                     .getResult();
+    Builder.create<affine::AffineYieldOp>(FirstLoad.getLoc(), Next);
+    return NewFor.getResult(0);
+  }
+
+  Value cloneLoopValue(OpBuilder &Builder, affine::AffineForOp For, Value V,
+                       DenseMap<Value, Value> &CloneMap) {
+    if (Value Existing = CloneMap.lookup(V))
+      return Existing;
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def || Def->getBlock() != For.getBody())
+      return V;
+    if (Def->getNumRegions() != 0 || isa<tile::LoadOp, tile::StoreOp,
+                                         tile::AddPtrOp,
+                                         affine::AffineYieldOp>(Def))
+      return {};
+
+    SmallVector<Value, 4> NewOperands;
+    for (Value Operand : Def->getOperands()) {
+      Value NewOperand = cloneLoopValue(Builder, For, Operand, CloneMap);
+      if (!NewOperand)
+        return {};
+      NewOperands.push_back(NewOperand);
+    }
+
+    OperationState State(Def->getLoc(), Def->getName());
+    State.addOperands(NewOperands);
+    State.addTypes(Def->getResultTypes());
+    State.addAttributes(Def->getAttrs());
+    Operation *NewOp = Builder.create(State);
+    for (auto It : llvm::zip_equal(Def->getResults(), NewOp->getResults()))
+      CloneMap[std::get<0>(It)] = std::get<1>(It);
+    return CloneMap.lookup(V);
   }
 
   Value buildLoopVectorValue(OpBuilder &Builder, affine::AffineForOp For,
@@ -730,12 +1042,19 @@ private:
 
   Value buildVectorPointer(OpBuilder &Builder, const PointerGroup &Group) {
     Location Loc = Group.BaseOffset.getLoc();
+    return buildVectorPointerFromBaseOffset(Builder, Loc, Group,
+                                            Group.BaseOffset);
+  }
+
+  Value buildVectorPointerFromBaseOffset(OpBuilder &Builder, Location Loc,
+                                         const PointerGroup &Group,
+                                         Value BaseOffset) {
     SmallVector<int64_t, 4> VectorShape = Group.BaseShape;
     VectorShape.push_back(Group.Width);
 
-    Value BaseOffset = appendMinorDim(Builder, Loc, Group.BaseOffset,
-                                      VectorShape, Group.OffsetTy);
-    if (!BaseOffset)
+    Value VectorBaseOffset =
+        appendMinorDim(Builder, Loc, BaseOffset, VectorShape, Group.OffsetTy);
+    if (!VectorBaseOffset)
       return {};
 
     Type OffsetElemTy = rankedTensor(Group.OffsetTy).getElementType();
@@ -743,7 +1062,7 @@ private:
     if (!Lane)
       return {};
 
-    Value Offset = Builder.create<arith::AddIOp>(Loc, BaseOffset, Lane);
+    Value Offset = Builder.create<arith::AddIOp>(Loc, VectorBaseOffset, Lane);
     Type PtrTy = pointerTensorType(Group.PtrTy, VectorShape);
     return Builder.create<tile::AddPtrOp>(Loc, PtrTy, Group.BasePtr, Offset)
         .getResult();
