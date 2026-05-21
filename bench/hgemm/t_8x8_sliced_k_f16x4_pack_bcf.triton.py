@@ -94,3 +94,4 @@ def launch_hgemm_t_8x8_sliced_k_f16x4_pack_bcf(arg0, arg1, arg2, arg3, arg4, arg
     v7 = int(v5)
     grid = (v6, v7)
     launch_hgemm_t_8x8_sliced_k_f16x4_pack_bcf_kernel[grid](arg0, arg1, arg2, arg3, arg4, arg5, BLOCK=128)
+

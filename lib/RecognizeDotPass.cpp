@@ -718,7 +718,7 @@ struct SymbolicExpr;
 using SymbolicExprRef = std::shared_ptr<SymbolicExpr>;
 
 struct SymbolicExpr {
-  enum class Kind { Unknown, Load, Add, Mul, Fma, Cast, Constant };
+  enum class Kind { Unknown, Load, Add, Mul, Fma, Dot, Cast, Constant };
 
   Kind K;
   std::string Label;
@@ -881,6 +881,8 @@ public:
   unsigned getNumStores() const { return NumStores; }
   unsigned getForwardedLoads() const { return ForwardedLoads; }
   ArrayRef<StoreTrace> getStoreTraces() const { return StoreTraces; }
+  void traceOnly(tile::StoreOp Store) { TraceStore = Store; }
+  void traceOnlyGlobalStores() { TraceOnlyGlobal = true; }
 
 private:
   struct MemoryCell {
@@ -1205,15 +1207,7 @@ private:
         Failed = true;
         return unknown(Dot.getResult());
       }
-
-      SymbolicExprRef Acc = evalElement(Dot.getC(), Indices);
-      for (int64_t K = 0; K < KExtent; ++K) {
-        SymbolicExprRef A = evalElement(Dot.getA(), {Indices[0], K});
-        SymbolicExprRef B = evalElement(Dot.getB(), {K, Indices[1]});
-        Acc = makeSymbolicExpr(SymbolicExpr::Kind::Fma,
-                               SmallVector<SymbolicExprRef, 3>{A, B, Acc});
-      }
-      return Acc;
+      return makeSymbolicExpr(SymbolicExpr::Kind::Dot);
     }
 
     if (AccTy.getRank() == 4 && ATy.getRank() == 4 && BTy.getRank() == 4 &&
@@ -1230,17 +1224,7 @@ private:
         Failed = true;
         return unknown(Dot.getResult());
       }
-
-      SymbolicExprRef Acc = evalElement(Dot.getC(), Indices);
-      for (int64_t K = 0; K < KExtent; ++K) {
-        SymbolicExprRef A =
-            evalElement(Dot.getA(), {Indices[0], Indices[1], Indices[2], K});
-        SymbolicExprRef B =
-            evalElement(Dot.getB(), {Indices[0], Indices[1], K, Indices[3]});
-        Acc = makeSymbolicExpr(SymbolicExpr::Kind::Fma,
-                               SmallVector<SymbolicExprRef, 3>{A, B, Acc});
-      }
-      return Acc;
+      return makeSymbolicExpr(SymbolicExpr::Kind::Dot);
     }
 
     Failed = true;
@@ -1342,16 +1326,19 @@ private:
       MemoryCell Cell = pointerCell(Store.getPtr());
       if (Failed)
         return;
+      bool ShouldTrace = (!TraceStore || Store == TraceStore) &&
+                         (!TraceOnlyGlobal || !Cell.IsLocal);
       TensorWrites.push_back(
           TensorWrite{Cell, Store.getValue(), Shape, NextWriteVersion++});
-      SymbolicExprRef Value = Shape.empty()
-                                  ? eval(Store.getValue())
-                                  : evalElement(Store.getValue(),
-                                                SmallVector<int64_t, 4>(
-                                                    Shape.size(), 0));
-      StoreTraces.push_back(
-          StoreTrace{Cell.Base, Cell.IsLocal, Cell.Analyzed, Value});
-      TensorWrites.push_back(TensorWrite{Cell, Store.getValue(), Shape});
+      if (ShouldTrace) {
+        SymbolicExprRef Value =
+            Shape.empty() ? eval(Store.getValue())
+                          : evalElement(Store.getValue(),
+                                        SmallVector<int64_t, 4>(Shape.size(),
+                                                                0));
+        StoreTraces.push_back(
+            StoreTrace{Cell.Base, Cell.IsLocal, Cell.Analyzed, Value});
+      }
       ++NumStores;
       return;
     }
@@ -1437,14 +1424,19 @@ private:
   unsigned ForwardedLoads = 0;
   unsigned NextWriteVersion = 0;
   std::optional<unsigned> LookupLimit;
+  tile::StoreOp TraceStore;
+  bool TraceOnlyGlobal = false;
   bool Failed = false;
 };
 
 static bool
 isAccumulationStoreTrace(const BoundedSymbolicExecutor::StoreTrace &Trace);
 
-static bool provesSymbolicAccumulation(Operation &Root) {
+static bool provesSymbolicAccumulation(Operation &Root,
+                                       tile::StoreOp TraceStore = {}) {
   BoundedSymbolicExecutor Executor;
+  if (TraceStore)
+    Executor.traceOnly(TraceStore);
   if (!Executor.execute(Root) || Executor.getNumStores() == 0)
     return false;
 
@@ -1459,6 +1451,10 @@ static bool provesSymbolicAccumulation(Operation &Root) {
 
 static bool isAccumulationStoreTrace(
     const BoundedSymbolicExecutor::StoreTrace &Trace) {
+  SymbolicExprRef Expr = stripSymbolicCast(Trace.Expr);
+  if (Expr && Expr->K == SymbolicExpr::Kind::Dot)
+    return true;
+
   SymbolicAccumulation Accum;
   if (!collectSymbolicAccumulation(Trace.Expr, Accum))
     return false;
@@ -1485,6 +1481,7 @@ static bool isAccumulationStoreTrace(
 
 static bool provesGlobalStoreAccumulation(func::FuncOp BlockFunc) {
   BoundedSymbolicExecutor Executor;
+  Executor.traceOnlyGlobalStores();
   if (!Executor.execute(BlockFunc) || Executor.getNumStores() == 0)
     return false;
 
@@ -1582,8 +1579,8 @@ private:
           BTy.getDimSize(3) == CTy.getDimSize(3) &&
           ATy.getDimSize(3) == BTy.getDimSize(2)) {
         Result = CanonicalDotShape{
-            Dot, CTy.getDimSize(0) * CTy.getDimSize(2),
-            CTy.getDimSize(1) * CTy.getDimSize(3), ATy.getDimSize(3)};
+            Dot, CTy.getDimSize(1) * CTy.getDimSize(2),
+            CTy.getDimSize(0) * CTy.getDimSize(3), ATy.getDimSize(3)};
       }
     });
     return Result;
@@ -2192,7 +2189,7 @@ private:
     std::optional<CollapsedDotPlan> Plan = buildCollapsedDotPlan(Candidate);
     if (!Plan)
       return false;
-    if (!provesSymbolicAccumulation(*Plan->KLoop))
+    if (!provesSymbolicAccumulation(*Plan->KLoop, Candidate.Store))
       return false;
 
     OpBuilder Builder(Plan->KLoop);
@@ -2243,7 +2240,7 @@ private:
         buildCollapsedOuterProductPlan(Candidate);
     if (!Plan)
       return false;
-    if (!provesSymbolicAccumulation(*Candidate.ILoop))
+    if (!provesSymbolicAccumulation(*Candidate.ILoop, Candidate.Store))
       return false;
 
     OpBuilder Builder(Candidate.ILoop);

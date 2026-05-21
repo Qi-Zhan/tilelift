@@ -28,7 +28,7 @@ hgemm_t_16x8_sliced_k32_f16x8_pack_dbuf_async_kernel(half *a, half *b, half *c,
   half r_load_a[32];                       // 32
   half r_comp_a[TM];                       // 16
   half r_comp_b[TN];                       // 8
-  half r_c[TM][TN] = {__float2half(0.0f)}; // 16x8
+  float r_c[TM][TN] = {0.0f};              // 16x8
 
   // 0. 先计算shared memory中的索引
   // tid和需要加载的smem s_a[BM][BK] 之间的索引关系 BM=128 BK=32 按行读取
@@ -103,7 +103,8 @@ hgemm_t_16x8_sliced_k32_f16x8_pack_dbuf_async_kernel(half *a, half *b, half *c,
       for (int tm = 0; tm < TM; tm++) {
 #pragma unroll
         for (int tn = 0; tn < TN; tn++) {
-          r_c[tm][tn] = __hfma(r_comp_a[tm], r_comp_b[tn], r_c[tm][tn]);
+          r_c[tm][tn] += __half2float(r_comp_a[tm]) *
+                          __half2float(r_comp_b[tn]);
         }
       }
     }
@@ -131,7 +132,8 @@ hgemm_t_16x8_sliced_k32_f16x8_pack_dbuf_async_kernel(half *a, half *b, half *c,
     for (int tm = 0; tm < TM; tm++) {
 #pragma unroll
       for (int tn = 0; tn < TN; tn++) {
-        r_c[tm][tn] = __hfma(r_comp_a[tm], r_comp_b[tn], r_c[tm][tn]);
+        r_c[tm][tn] += __half2float(r_comp_a[tm]) *
+                        __half2float(r_comp_b[tn]);
       }
     }
   }
@@ -141,7 +143,12 @@ hgemm_t_16x8_sliced_k32_f16x8_pack_dbuf_async_kernel(half *a, half *b, half *c,
     int store_gmem_c_m = by * BM + ty * TM + i;
     int store_gmem_c_n = bx * BN + tx * TN;
     int store_gmem_c_addr = store_gmem_c_m * N + store_gmem_c_n;
-    LDST128BITS(c[store_gmem_c_addr]) = LDST128BITS(r_c[i][0]);
+    half r_store[TN];
+#pragma unroll
+    for (int j = 0; j < TN; j++) {
+      r_store[j] = __float2half(r_c[i][j]);
+    }
+    LDST128BITS(c[store_gmem_c_addr]) = LDST128BITS(r_store[0]);
   }
 }
 
