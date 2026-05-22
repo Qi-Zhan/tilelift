@@ -9,8 +9,9 @@
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/AffineExpr.h"
 #include "mlir/IR/BuiltinOps.h"
-#include "mlir/IR/PatternMatch.h"
 #include "mlir/Pass/Pass.h"
+#include "mlir/IR/PatternMatch.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/TypeSwitch.h"
 
@@ -42,13 +43,17 @@ struct ReductionMatch {
   Value LoopIV;
   Value AccArg;
   Value Init;
+  Value Input;
   Value Yielded;
+  int64_t LowerBound;
   int64_t UpperBound;
   RankedTensorType ReduceTy;
   CombineKind Kind;
   Operation *Combiner = nullptr;
   tile::LoadOp Load;
   SmallVector<Value, 4> InsertIndices;
+  bool InitIsIdentity = false;
+  bool UseGenericExpansion = false;
 };
 
 static bool sameShape(ArrayRef<int64_t> A, ArrayRef<int64_t> B) {
@@ -97,9 +102,198 @@ static FailureOr<TileExprImage> mergeAdd(TileExprImage Lhs, TileExprImage Rhs) {
   return TileExprImage{Expr, std::move(Shape), std::move(Symbols)};
 }
 
+static SmallVector<int64_t, 4> rankedShape(Type Ty) {
+  SmallVector<int64_t, 4> Shape;
+  if (auto Tensor = dyn_cast<RankedTensorType>(Ty))
+    llvm::append_range(Shape, Tensor.getShape());
+  return Shape;
+}
+
+static FailureOr<SmallVector<int64_t, 4>> mergeShapes(ArrayRef<int64_t> A,
+                                                      ArrayRef<int64_t> B) {
+  if (A.empty())
+    return SmallVector<int64_t, 4>(B);
+  if (B.empty())
+    return SmallVector<int64_t, 4>(A);
+  if (!sameShape(A, B))
+    return failure();
+  return SmallVector<int64_t, 4>(A);
+}
+
+static FailureOr<int64_t> constantAffineExpr(AffineExpr Expr) {
+  auto Constant = Expr.dyn_cast<AffineConstantExpr>();
+  if (!Constant)
+    return failure();
+  return Constant.getValue();
+}
+
+static std::optional<int64_t> constantInteger(Value V) {
+  auto Constant = V.getDefiningOp<arith::ConstantOp>();
+  if (!Constant)
+    return std::nullopt;
+  auto Attr = dyn_cast<IntegerAttr>(Constant.getValue());
+  if (!Attr)
+    return std::nullopt;
+  return Attr.getInt();
+}
+
+enum class ReductionExprKind { Add, Sub, Mul, FloorDiv, Mod };
+
+static FailureOr<TileExprImage> parseReductionTileExpr(Value Input);
+
+static FailureOr<TileExprImage>
+parseReductionBinaryExpr(Value Input, ReductionExprKind Kind) {
+  Operation *Op = Input.getDefiningOp();
+  if (!Op || Op->getNumOperands() != 2)
+    return failure();
+
+  FailureOr<TileExprImage> Lhs =
+      parseReductionTileExpr(Op->getOperand(0));
+  FailureOr<TileExprImage> Rhs =
+      parseReductionTileExpr(Op->getOperand(1));
+  if (failed(Lhs) || failed(Rhs))
+    return failure();
+
+  FailureOr<SmallVector<int64_t, 4>> Shape =
+      mergeShapes(Lhs->Shape, Rhs->Shape);
+  if (failed(Shape))
+    return failure();
+
+  SmallVector<Value, 4> Symbols;
+  appendUniqueSymbols(Symbols, Lhs->Symbols);
+  appendUniqueSymbols(Symbols, Rhs->Symbols);
+  AffineExpr LhsExpr = remapSymbols(Lhs->Expr, Lhs->Symbols, Symbols);
+  AffineExpr RhsExpr = remapSymbols(Rhs->Expr, Rhs->Symbols, Symbols);
+
+  AffineExpr Expr;
+  switch (Kind) {
+  case ReductionExprKind::Add:
+    Expr = LhsExpr + RhsExpr;
+    break;
+  case ReductionExprKind::Sub:
+    Expr = LhsExpr - RhsExpr;
+    break;
+  case ReductionExprKind::Mul: {
+    FailureOr<int64_t> LhsConstant = constantAffineExpr(LhsExpr);
+    FailureOr<int64_t> RhsConstant = constantAffineExpr(RhsExpr);
+    if (succeeded(LhsConstant))
+      Expr = RhsExpr * *LhsConstant;
+    else if (succeeded(RhsConstant))
+      Expr = LhsExpr * *RhsConstant;
+    else
+      Expr = LhsExpr * RhsExpr;
+    break;
+  }
+  case ReductionExprKind::FloorDiv: {
+    FailureOr<int64_t> Divisor = constantAffineExpr(RhsExpr);
+    if (failed(Divisor) || *Divisor <= 0)
+      return failure();
+    Expr = LhsExpr.floorDiv(*Divisor);
+    break;
+  }
+  case ReductionExprKind::Mod: {
+    FailureOr<int64_t> Divisor = constantAffineExpr(RhsExpr);
+    if (failed(Divisor) || *Divisor <= 0)
+      return failure();
+    Expr = LhsExpr % *Divisor;
+    break;
+  }
+  }
+
+  Expr = simplifyAffineExpr(Expr, Shape->size(), Symbols.size());
+  return TileExprImage{Expr, std::move(*Shape), std::move(Symbols)};
+}
+
+static FailureOr<TileExprImage> parseReductionTileExpr(Value Input) {
+  MLIRContext *Context = Input.getContext();
+
+  if (auto Range = Input.getDefiningOp<tile::MakeRangeOp>()) {
+    SmallVector<int64_t, 4> Shape = rankedShape(Input.getType());
+    if (Shape.size() != 1)
+      return failure();
+    AffineExpr Expr = getAffineDimExpr(0, Context) + Range.getStart();
+    return TileExprImage{Expr, std::move(Shape), {}};
+  }
+
+  if (auto Expand = Input.getDefiningOp<tile::ExpandDimsOp>()) {
+    FailureOr<TileExprImage> Src = parseReductionTileExpr(Expand.getSrc());
+    if (failed(Src))
+      return failure();
+    SmallVector<int64_t, 4> Shape = rankedShape(Input.getType());
+    SmallVector<AffineExpr, 4> Replacements;
+    for (unsigned I = 0; I < Src->Shape.size(); ++I) {
+      unsigned NewDim = I < static_cast<unsigned>(Expand.getAxis()) ? I : I + 1;
+      Replacements.push_back(getAffineDimExpr(NewDim, Context));
+    }
+    AffineExpr Expr = Src->Expr.replaceDims(Replacements);
+    Expr = simplifyAffineExpr(Expr, Shape.size(), Src->Symbols.size());
+    return TileExprImage{Expr, std::move(Shape), std::move(Src->Symbols)};
+  }
+
+  if (auto Broadcast = Input.getDefiningOp<tile::BroadcastOp>()) {
+    FailureOr<TileExprImage> Src = parseReductionTileExpr(Broadcast.getSrc());
+    if (failed(Src))
+      return failure();
+    SmallVector<int64_t, 4> Shape = rankedShape(Input.getType());
+    if (Shape.size() != Src->Shape.size())
+      return failure();
+    return TileExprImage{Src->Expr, std::move(Shape),
+                         std::move(Src->Symbols)};
+  }
+
+  if (auto Splat = Input.getDefiningOp<tile::SplatOp>()) {
+    SmallVector<int64_t, 4> Shape = rankedShape(Input.getType());
+    if (FailureOr<TileExprImage> Src = parseReductionTileExpr(Splat.getSrc());
+        succeeded(Src) && Src->Shape.empty())
+      return TileExprImage{Src->Expr, std::move(Shape),
+                           std::move(Src->Symbols)};
+    if (std::optional<int64_t> Constant = constantInteger(Splat.getSrc()))
+      return TileExprImage{getAffineConstantExpr(*Constant, Context),
+                           std::move(Shape), {}};
+    return TileExprImage{getAffineSymbolExpr(0, Context), std::move(Shape),
+                         {Splat.getSrc()}};
+  }
+
+  if (auto Constant = Input.getDefiningOp<arith::ConstantOp>()) {
+    auto Attr = dyn_cast<IntegerAttr>(Constant.getValue());
+    if (!Attr)
+      return failure();
+    return TileExprImage{getAffineConstantExpr(Attr.getInt(), Context), {}, {}};
+  }
+
+  if (auto Cast = Input.getDefiningOp<arith::IndexCastOp>())
+    return parseReductionTileExpr(Cast.getIn());
+  if (auto Cast = Input.getDefiningOp<arith::ExtSIOp>())
+    return parseReductionTileExpr(Cast.getIn());
+  if (auto Cast = Input.getDefiningOp<arith::ExtUIOp>())
+    return parseReductionTileExpr(Cast.getIn());
+  if (auto Cast = Input.getDefiningOp<arith::TruncIOp>())
+    return parseReductionTileExpr(Cast.getIn());
+
+  Operation *Def = Input.getDefiningOp();
+  if (isa_and_nonnull<arith::AddIOp>(Def))
+    return parseReductionBinaryExpr(Input, ReductionExprKind::Add);
+  if (isa_and_nonnull<arith::SubIOp>(Def))
+    return parseReductionBinaryExpr(Input, ReductionExprKind::Sub);
+  if (isa_and_nonnull<arith::MulIOp>(Def))
+    return parseReductionBinaryExpr(Input, ReductionExprKind::Mul);
+  if (isa_and_nonnull<arith::DivSIOp, arith::DivUIOp, arith::FloorDivSIOp>(Def))
+    return parseReductionBinaryExpr(Input, ReductionExprKind::FloorDiv);
+  if (isa_and_nonnull<arith::RemSIOp, arith::RemUIOp>(Def))
+    return parseReductionBinaryExpr(Input, ReductionExprKind::Mod);
+
+  if (!isa<RankedTensorType>(Input.getType()))
+    return TileExprImage{getAffineSymbolExpr(0, Context), {}, {Input}};
+
+  return failure();
+}
+
 static FailureOr<PointerImage> analyzePointer(Value Ptr) {
   if (auto Trans = Ptr.getDefiningOp<tile::TransOp>())
     return analyzePointer(Trans.getSrc());
+  if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>())
+    if (isa<tile::PointerType>(Splat.getSrc().getType()))
+      return analyzePointer(Splat.getSrc());
 
   auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>();
   if (!AddPtr) {
@@ -109,6 +303,33 @@ static FailureOr<PointerImage> analyzePointer(Value Ptr) {
   }
 
   FailureOr<PointerImage> Base = analyzePointer(AddPtr.getPtr());
+  FailureOr<TileExprImage> Offset =
+      parseReductionTileExpr(AddPtr.getOffset());
+  if (failed(Base) || failed(Offset))
+    return failure();
+
+  FailureOr<TileExprImage> Total =
+      mergeAdd(std::move(Base->Offset), std::move(*Offset));
+  if (failed(Total))
+    return failure();
+  return PointerImage{Base->Base, std::move(*Total)};
+}
+
+static FailureOr<PointerImage> analyzePointerLegacy(Value Ptr) {
+  if (auto Trans = Ptr.getDefiningOp<tile::TransOp>())
+    return analyzePointerLegacy(Trans.getSrc());
+  if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>())
+    if (isa<tile::PointerType>(Splat.getSrc().getType()))
+      return analyzePointerLegacy(Splat.getSrc());
+
+  auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>();
+  if (!AddPtr) {
+    MLIRContext *Context = Ptr.getContext();
+    return PointerImage{
+        Ptr, TileExprImage{getAffineConstantExpr(0, Context), {}, {}}};
+  }
+
+  FailureOr<PointerImage> Base = analyzePointerLegacy(AddPtr.getPtr());
   FailureOr<TileExprImage> Offset = analyzeTileExpr(AddPtr.getOffset());
   if (failed(Base) || failed(Offset))
     return failure();
@@ -278,7 +499,11 @@ static bool isSignedMaxAttr(Attribute Attr) {
 
 static Attribute constantAttr(Value Value) {
   if (auto Splat = Value.getDefiningOp<tile::SplatOp>())
-    Value = Splat.getSrc();
+    return constantAttr(Splat.getSrc());
+  if (auto Expand = Value.getDefiningOp<tile::ExpandDimsOp>())
+    return constantAttr(Expand.getSrc());
+  if (auto Broadcast = Value.getDefiningOp<tile::BroadcastOp>())
+    return constantAttr(Broadcast.getSrc());
   auto Constant = Value.getDefiningOp<arith::ConstantOp>();
   return Constant ? Constant.getValue() : Attribute();
 }
@@ -345,9 +570,11 @@ matchCombiner(Value Yielded, Value AccArg) {
 }
 
 static bool isAllowedLoopOp(Operation &Op) {
-  return isa<arith::ConstantOp, arith::AddIOp, arith::AddFOp, arith::MulIOp,
-             arith::MulFOp, arith::IndexCastOp, arith::ExtSIOp, arith::ExtUIOp,
-             arith::TruncIOp, arith::DivSIOp, arith::FloorDivSIOp,
+  return isa<arith::ConstantOp, arith::AddIOp, arith::AddFOp, arith::SubIOp,
+             arith::SubFOp, arith::MulIOp, arith::MulFOp, arith::IndexCastOp,
+             arith::ExtSIOp, arith::ExtUIOp, arith::TruncIOp, arith::DivSIOp,
+             arith::FloorDivSIOp,
+             arith::ExtFOp, arith::TruncFOp, arith::SelectOp,
              arith::MaximumFOp, arith::MinimumFOp, arith::MaxSIOp,
              arith::MinSIOp, tile::AddPtrOp, tile::LoadOp, tile::SplatOp,
              tile::MakeRangeOp, tile::ExpandDimsOp, tile::BroadcastOp,
@@ -374,14 +601,14 @@ static bool loopBodyIsPureSlice(Block *Body, Value Yielded) {
   return true;
 }
 
-static tile::LoadOp loadInput(Value Input) {
-  if (auto Ext = Input.getDefiningOp<arith::ExtFOp>())
-    return Ext.getIn().getDefiningOp<tile::LoadOp>();
-  return Input.getDefiningOp<tile::LoadOp>();
-}
-
 static bool sameIndices(ValueRange Lhs, ValueRange Rhs) {
   return Lhs.size() == Rhs.size() && llvm::equal(Lhs, Rhs);
+}
+
+static tile::LoadOp directLoadInput(Value Input) {
+  if (auto Ext = Input.getDefiningOp<arith::ExtFOp>())
+    Input = Ext.getIn();
+  return Input.getDefiningOp<tile::LoadOp>();
 }
 
 static std::optional<std::pair<CombineKind, Value>>
@@ -415,13 +642,33 @@ matchProjectedCombiner(Value Yielded, Value AccArg,
   return std::nullopt;
 }
 
-static FailureOr<Value> buildExpandedLoad(OpBuilder &Builder, Location Loc,
-                                          const ReductionMatch &Match) {
+static bool dependsOn(Value V, Value Needle) {
+  if (V == Needle)
+    return true;
+  Operation *Def = V.getDefiningOp();
+  if (!Def)
+    return false;
+  return llvm::any_of(Def->getOperands(),
+                      [&](Value Operand) { return dependsOn(Operand, Needle); });
+}
+
+static bool containsLoad(Value V) {
+  Operation *Def = V.getDefiningOp();
+  if (!Def)
+    return false;
+  if (isa<tile::LoadOp>(Def))
+    return true;
+  return llvm::any_of(Def->getOperands(), containsLoad);
+}
+
+static FailureOr<Value> buildLegacyExpandedLoad(OpBuilder &Builder,
+                                                Location Loc,
+                                                const ReductionMatch &Match) {
   tile::LoadOp Load = Match.Load;
-  if (Load.getMask() || Load.getOther())
+  if (Match.LowerBound != 0 || Load.getMask() || Load.getOther())
     return failure();
 
-  FailureOr<PointerImage> Ptr = analyzePointer(Load.getPtr());
+  FailureOr<PointerImage> Ptr = analyzePointerLegacy(Load.getPtr());
   if (failed(Ptr))
     return failure();
 
@@ -488,6 +735,289 @@ static FailureOr<Value> buildExpandedLoad(OpBuilder &Builder, Location Loc,
       .getResult();
 }
 
+static Type elementType(Type Ty) {
+  if (auto Tensor = dyn_cast<RankedTensorType>(Ty))
+    return Tensor.getElementType();
+  return Ty;
+}
+
+static bool hasShape(Value V, ArrayRef<int64_t> Shape) {
+  auto Tensor = dyn_cast<RankedTensorType>(V.getType());
+  return Tensor && sameShape(Tensor.getShape(), Shape);
+}
+
+static bool isExpandableElementwise(Operation *Op) {
+  return isa<arith::AddIOp, arith::AddFOp, arith::SubIOp, arith::SubFOp,
+             arith::MulIOp, arith::MulFOp, arith::DivSIOp,
+             arith::FloorDivSIOp, arith::RemSIOp, arith::CmpIOp,
+             arith::AndIOp, arith::OrIOp, arith::XOrIOp, arith::SelectOp,
+             arith::IndexCastOp, arith::ExtSIOp, arith::ExtUIOp,
+             arith::TruncIOp, arith::ExtFOp, arith::TruncFOp>(Op);
+}
+
+struct ExpansionContext {
+  Value LoopIV;
+  int64_t LowerBound;
+  int64_t ActualExtent;
+  int64_t PaddedExtent;
+  SmallVector<int64_t, 4> AccShape;
+  SmallVector<int64_t, 4> ExpandedShape;
+  llvm::DenseMap<Value, Value> Cache;
+
+  unsigned reduceAxis() const { return AccShape.size(); }
+};
+
+static Value broadcastToExpanded(OpBuilder &Builder, Location Loc, Value V,
+                                 ExpansionContext &Ctx) {
+  if (!V)
+    return {};
+  if (hasShape(V, Ctx.ExpandedShape))
+    return V;
+
+  Type ElemTy = elementType(V.getType());
+  Type ExpandedTy = RankedTensorType::get(Ctx.ExpandedShape, ElemTy);
+  if (hasShape(V, Ctx.AccShape)) {
+    SmallVector<int64_t, 4> SingletonShape(Ctx.AccShape);
+    SingletonShape.push_back(1);
+    Type SingletonTy = RankedTensorType::get(SingletonShape, ElemTy);
+    Value Expanded =
+        Builder.create<tile::ExpandDimsOp>(
+                   Loc, SingletonTy, V,
+                   Builder.getI32IntegerAttr(Ctx.reduceAxis()))
+            .getResult();
+    return Builder.create<tile::BroadcastOp>(Loc, ExpandedTy, Expanded)
+        .getResult();
+  }
+
+  if (!isa<RankedTensorType>(V.getType()))
+    return Builder.create<tile::SplatOp>(Loc, ExpandedTy, V).getResult();
+  return {};
+}
+
+static FailureOr<Value> expandExprImage(OpBuilder &Builder, Location Loc,
+                                        TileExprImage Image,
+                                        ExpansionContext &Ctx) {
+  if (!Image.Shape.empty() && !sameShape(Image.Shape, Ctx.AccShape) &&
+      !sameShape(Image.Shape, Ctx.ExpandedShape))
+    return failure();
+
+  SmallVector<Value, 4> Symbols;
+  for (Value Symbol : Image.Symbols) {
+    if (Symbol != Ctx.LoopIV)
+      Symbols.push_back(Symbol);
+  }
+
+  SmallVector<AffineExpr, 4> DimReplacements;
+  DimReplacements.reserve(Image.Shape.size());
+  for (unsigned Dim = 0; Dim < Image.Shape.size(); ++Dim)
+    DimReplacements.push_back(getAffineDimExpr(Dim, Loc.getContext()));
+
+  SmallVector<AffineExpr, 4> SymbolReplacements;
+  SymbolReplacements.reserve(Image.Symbols.size());
+  for (Value Symbol : Image.Symbols) {
+    if (Symbol == Ctx.LoopIV) {
+      AffineExpr LoopExpr = getAffineDimExpr(Ctx.reduceAxis(), Loc.getContext());
+      if (Ctx.LowerBound != 0)
+        LoopExpr = LoopExpr + Ctx.LowerBound;
+      SymbolReplacements.push_back(LoopExpr);
+      continue;
+    }
+    auto SymIt = llvm::find(Symbols, Symbol);
+    SymbolReplacements.push_back(getAffineSymbolExpr(
+        std::distance(Symbols.begin(), SymIt), Loc.getContext()));
+  }
+
+  AffineExpr Expr =
+      Image.Expr.replaceDimsAndSymbols(DimReplacements, SymbolReplacements);
+  Expr = simplifyAffineExpr(Expr, Ctx.ExpandedShape.size(), Symbols.size());
+  Value Result = emitAffineExpr(Builder, Loc, Expr, Symbols, Ctx.ExpandedShape);
+  if (!Result)
+    return failure();
+  return Result;
+}
+
+static FailureOr<Value> expandPointer(OpBuilder &Builder, Location Loc,
+                                      Value Ptr, ExpansionContext &Ctx) {
+  FailureOr<PointerImage> Image = analyzePointer(Ptr);
+  if (failed(Image))
+    return failure();
+  FailureOr<Value> Offset =
+      expandExprImage(Builder, Loc, std::move(Image->Offset), Ctx);
+  if (failed(Offset))
+    return failure();
+
+  Type PtrTy = RankedTensorType::get(Ctx.ExpandedShape,
+                                     elementType(Ptr.getType()));
+  return Builder.create<tile::AddPtrOp>(Loc, PtrTy, Image->Base, *Offset)
+      .getResult();
+}
+
+static Value buildPaddedValidMask(OpBuilder &Builder, Location Loc,
+                                  ExpansionContext &Ctx) {
+  if (Ctx.PaddedExtent == Ctx.ActualExtent)
+    return {};
+  Value Range = emitRangeForShapeAxis(Builder, Loc, Builder.getIndexType(),
+                                      Ctx.ExpandedShape, Ctx.reduceAxis());
+  Value Bound =
+      Builder.create<arith::ConstantIndexOp>(Loc, Ctx.ActualExtent);
+  Bound = broadcastToExpanded(Builder, Loc, Bound, Ctx);
+  return Builder.create<arith::CmpIOp>(Loc, arith::CmpIPredicate::slt, Range,
+                                       Bound);
+}
+
+static Value buildZeroTensor(OpBuilder &Builder, Location Loc, Type ElementTy,
+                             ArrayRef<int64_t> Shape) {
+  Value Zero;
+  if (ElementTy.isIndex()) {
+    Zero = Builder.create<arith::ConstantIndexOp>(Loc, 0);
+  } else {
+    Attribute Attr = Builder.getZeroAttr(ElementTy);
+    if (!Attr)
+      return {};
+    Zero = Builder.create<arith::ConstantOp>(Loc, cast<TypedAttr>(Attr));
+  }
+  Type TensorTy = RankedTensorType::get(Shape, ElementTy);
+  return Builder.create<tile::SplatOp>(Loc, TensorTy, Zero).getResult();
+}
+
+static FailureOr<Value> expandValue(OpBuilder &Builder, Location Loc, Value V,
+                                    ExpansionContext &Ctx);
+
+static FailureOr<Value> expandLoad(OpBuilder &Builder, Location Loc,
+                                   tile::LoadOp Load, ExpansionContext &Ctx) {
+  FailureOr<Value> Ptr = expandPointer(Builder, Loc, Load.getPtr(), Ctx);
+  if (failed(Ptr))
+    return failure();
+  FailureOr<Value> Mask;
+  if (Load.getMask()) {
+    Mask = expandValue(Builder, Loc, Load.getMask(), Ctx);
+    if (failed(Mask))
+      return failure();
+  }
+  if (Value Valid = buildPaddedValidMask(Builder, Loc, Ctx)) {
+    if (Load.getMask()) {
+      Mask = Builder.create<arith::AndIOp>(Loc, *Mask, Valid).getResult();
+    } else {
+      Mask = Valid;
+    }
+  }
+  FailureOr<Value> Other;
+  if (Load.getOther()) {
+    Other = expandValue(Builder, Loc, Load.getOther(), Ctx);
+    if (failed(Other))
+      return failure();
+  } else if (Load.getMask() || Ctx.PaddedExtent != Ctx.ActualExtent) {
+    Other = buildZeroTensor(Builder, Loc, elementType(Load.getResult().getType()),
+                            Ctx.ExpandedShape);
+    if (failed(Other) || !*Other)
+      return failure();
+  }
+
+  Type ResultTy =
+      RankedTensorType::get(Ctx.ExpandedShape,
+                            elementType(Load.getResult().getType()));
+  return Builder
+      .create<tile::LoadOp>(Loc, ResultTy, *Ptr,
+                            (Load.getMask() ||
+                             Ctx.PaddedExtent != Ctx.ActualExtent)
+                                ? *Mask
+                                : Value(),
+                            (Load.getOther() ||
+                             Load.getMask() ||
+                             Ctx.PaddedExtent != Ctx.ActualExtent)
+                                ? *Other
+                                : Value(),
+                            Load.getCache(), Load.getEvict(), Load.getIsVolatile())
+      .getResult();
+}
+
+static FailureOr<Value> expandElementwise(OpBuilder &Builder, Location Loc,
+                                          Operation *Op,
+                                          ExpansionContext &Ctx) {
+  SmallVector<Value, 4> Operands;
+  Operands.reserve(Op->getNumOperands());
+  bool NeedsExpandedType = false;
+  for (Value Operand : Op->getOperands()) {
+    FailureOr<Value> Expanded = expandValue(Builder, Loc, Operand, Ctx);
+    if (failed(Expanded))
+      return failure();
+    if (hasShape(*Expanded, Ctx.ExpandedShape))
+      NeedsExpandedType = true;
+    Operands.push_back(*Expanded);
+  }
+
+  if (NeedsExpandedType) {
+    for (Value &Operand : Operands) {
+      if (!hasShape(Operand, Ctx.ExpandedShape))
+        Operand = broadcastToExpanded(Builder, Loc, Operand, Ctx);
+      if (!Operand)
+        return failure();
+    }
+  }
+
+  OperationState State(Loc, Op->getName());
+  State.addOperands(Operands);
+  State.addAttributes(Op->getAttrs());
+  for (Type Ty : Op->getResultTypes()) {
+    if (NeedsExpandedType)
+      State.addTypes(RankedTensorType::get(Ctx.ExpandedShape, elementType(Ty)));
+    else
+      State.addTypes(Ty);
+  }
+  Operation *Expanded = Builder.create(State);
+  if (Expanded->getNumResults() != 1)
+    return failure();
+  return Expanded->getResult(0);
+}
+
+static FailureOr<Value> expandValue(OpBuilder &Builder, Location Loc, Value V,
+                                    ExpansionContext &Ctx) {
+  auto It = Ctx.Cache.find(V);
+  if (It != Ctx.Cache.end())
+    return It->second;
+
+  Value Result;
+  if (V == Ctx.LoopIV) {
+    Result = emitRangeForShapeAxis(Builder, Loc, V.getType(),
+                                   Ctx.ExpandedShape, Ctx.reduceAxis());
+    if (!Result)
+      return failure();
+    if (Ctx.LowerBound != 0) {
+      Value Lower = Builder.create<arith::ConstantIndexOp>(Loc, Ctx.LowerBound);
+      Lower = broadcastToExpanded(Builder, Loc, Lower, Ctx);
+      Result = Builder.create<arith::AddIOp>(Loc, Result, Lower).getResult();
+    }
+  } else if (hasShape(V, Ctx.ExpandedShape)) {
+    Result = V;
+  } else if (auto Load = V.getDefiningOp<tile::LoadOp>()) {
+    FailureOr<Value> Expanded = expandLoad(Builder, Loc, Load, Ctx);
+    if (failed(Expanded))
+      return failure();
+    Result = *Expanded;
+  } else if (auto Splat = V.getDefiningOp<tile::SplatOp>()) {
+    FailureOr<Value> ExpandedSrc = expandValue(Builder, Loc, Splat.getSrc(), Ctx);
+    if (failed(ExpandedSrc))
+      return failure();
+    if (hasShape(*ExpandedSrc, Ctx.ExpandedShape))
+      Result = *ExpandedSrc;
+    else
+      Result = broadcastToExpanded(Builder, Loc, *ExpandedSrc, Ctx);
+  } else if (Operation *Def = V.getDefiningOp();
+             Def && isExpandableElementwise(Def)) {
+    FailureOr<Value> Expanded = expandElementwise(Builder, Loc, Def, Ctx);
+    if (failed(Expanded))
+      return failure();
+    Result = *Expanded;
+  } else {
+    Result = broadcastToExpanded(Builder, Loc, V, Ctx);
+  }
+
+  if (!Result)
+    return failure();
+  Ctx.Cache[V] = Result;
+  return Result;
+}
+
 static Operation *createScalarCombiner(OpBuilder &Builder, Location Loc,
                                        CombineKind Kind, Value Lhs, Value Rhs) {
   switch (Kind) {
@@ -509,6 +1039,59 @@ static Operation *createScalarCombiner(OpBuilder &Builder, Location Loc,
     return Builder.create<arith::MinSIOp>(Loc, Lhs, Rhs);
   }
   llvm_unreachable("unknown combine kind");
+}
+
+static Value buildIdentityScalar(OpBuilder &Builder, Location Loc,
+                                 CombineKind Kind, Type Ty) {
+  if (auto FloatTy = dyn_cast<FloatType>(Ty)) {
+    const llvm::fltSemantics &Semantics = FloatTy.getFloatSemantics();
+    switch (Kind) {
+    case CombineKind::AddF:
+      return Builder.create<arith::ConstantOp>(
+          Loc, Builder.getFloatAttr(Ty, 0.0));
+    case CombineKind::MulF:
+      return Builder.create<arith::ConstantOp>(
+          Loc, Builder.getFloatAttr(Ty, 1.0));
+    case CombineKind::MaximumF:
+      return Builder.create<arith::ConstantOp>(
+          Loc, FloatAttr::get(Ty, APFloat::getInf(Semantics, true)));
+    case CombineKind::MinimumF:
+      return Builder.create<arith::ConstantOp>(
+          Loc, FloatAttr::get(Ty, APFloat::getInf(Semantics, false)));
+    default:
+      break;
+    }
+  }
+
+  auto IntTy = dyn_cast<IntegerType>(Ty);
+  if (!IntTy && !Ty.isIndex())
+    return {};
+  unsigned Width = Ty.isIndex() ? 64 : IntTy.getWidth();
+  switch (Kind) {
+  case CombineKind::AddI:
+    return Builder.create<arith::ConstantOp>(Loc, Builder.getZeroAttr(Ty));
+  case CombineKind::MulI:
+    return Builder.create<arith::ConstantOp>(
+        Loc, Builder.getIntegerAttr(Ty, 1));
+  case CombineKind::MaxSI:
+    return Builder.create<arith::ConstantOp>(
+        Loc, Builder.getIntegerAttr(Ty, APInt::getSignedMinValue(Width)));
+  case CombineKind::MinSI:
+    return Builder.create<arith::ConstantOp>(
+        Loc, Builder.getIntegerAttr(Ty, APInt::getSignedMaxValue(Width)));
+  default:
+    return {};
+  }
+}
+
+static Value buildIdentityTensor(OpBuilder &Builder, Location Loc,
+                                 CombineKind Kind, Type ElementTy,
+                                 ArrayRef<int64_t> Shape) {
+  Value Scalar = buildIdentityScalar(Builder, Loc, Kind, ElementTy);
+  if (!Scalar)
+    return {};
+  Type TensorTy = RankedTensorType::get(Shape, ElementTy);
+  return Builder.create<tile::SplatOp>(Loc, TensorTy, Scalar).getResult();
 }
 
 static Value createReduce(OpBuilder &Builder, Location Loc,
@@ -540,13 +1123,62 @@ static Value createReduce(OpBuilder &Builder, Location Loc,
 template <typename ForOpT>
 static bool rewriteLoop(ForOpT For, const ReductionMatch &Match) {
   OpBuilder Builder(For);
-  FailureOr<Value> ExpandedLoad =
-      buildExpandedLoad(Builder, For.getLoc(), Match);
-  if (failed(ExpandedLoad))
+  if (!Match.UseGenericExpansion) {
+    FailureOr<Value> ExpandedLoad =
+        buildLegacyExpandedLoad(Builder, For.getLoc(), Match);
+    if (failed(ExpandedLoad))
+      return false;
+
+    Value Reduce = createReduce(Builder, For.getLoc(), Match, *ExpandedLoad);
+    Value Replacement = Reduce;
+    if (!Match.InsertIndices.empty()) {
+      Replacement = Builder
+                        .create<tile::InsertOp>(For.getLoc(),
+                                                For.getResult(0).getType(),
+                                                Reduce, Match.Init,
+                                                Match.InsertIndices)
+                        .getResult();
+    }
+    For.getResult(0).replaceAllUsesWith(Replacement);
+    For.erase();
+    return true;
+  }
+
+  ExpansionContext Ctx;
+  Ctx.LoopIV = Match.LoopIV;
+  Ctx.LowerBound = Match.LowerBound;
+  Ctx.ActualExtent = Match.UpperBound - Match.LowerBound;
+  Ctx.PaddedExtent = ((Ctx.ActualExtent + 3) / 4) * 4;
+  llvm::append_range(Ctx.AccShape, Match.ReduceTy.getShape());
+  Ctx.ExpandedShape = Ctx.AccShape;
+  Ctx.ExpandedShape.push_back(Ctx.PaddedExtent);
+  FailureOr<Value> ExpandedInput =
+      expandValue(Builder, For.getLoc(), Match.Input, Ctx);
+  if (failed(ExpandedInput))
     return false;
 
-  Value Reduce = createReduce(Builder, For.getLoc(), Match, *ExpandedLoad);
+  Value ReduceInput = *ExpandedInput;
+  if (Ctx.PaddedExtent != Ctx.ActualExtent) {
+    Value Valid = buildPaddedValidMask(Builder, For.getLoc(), Ctx);
+    Value Identity =
+        buildIdentityTensor(Builder, For.getLoc(), Match.Kind,
+                            Match.ReduceTy.getElementType(), Ctx.ExpandedShape);
+    if (!Valid || !Identity)
+      return false;
+    ReduceInput =
+        Builder.create<arith::SelectOp>(For.getLoc(), Valid, ReduceInput,
+                                        Identity)
+            .getResult();
+  }
+
+  Value Reduce = createReduce(Builder, For.getLoc(), Match, ReduceInput);
   Value Replacement = Reduce;
+  if (!Match.InitIsIdentity && Match.InsertIndices.empty()) {
+    Operation *Combined =
+        createScalarCombiner(Builder, For.getLoc(), Match.Kind, Match.Init,
+                             Reduce);
+    Replacement = Combined->getResult(0);
+  }
   if (!Match.InsertIndices.empty()) {
     Replacement = Builder
                       .create<tile::InsertOp>(For.getLoc(),
@@ -563,7 +1195,10 @@ static bool rewriteLoop(ForOpT For, const ReductionMatch &Match) {
 static std::optional<ReductionMatch> matchAffineFor(affine::AffineForOp For) {
   if (For.getRegionIterArgs().size() != 1 || For.getNumResults() != 1 ||
       !For.hasConstantLowerBound() || !For.hasConstantUpperBound() ||
-      For.getConstantLowerBound() != 0 || For.getStep() != 1)
+      For.getStep() != 1)
+    return std::nullopt;
+  int64_t Extent = For.getConstantUpperBound() - For.getConstantLowerBound();
+  if (Extent <= 0)
     return std::nullopt;
 
   auto Yield = dyn_cast<affine::AffineYieldOp>(For.getBody()->getTerminator());
@@ -583,22 +1218,33 @@ static std::optional<ReductionMatch> matchAffineFor(affine::AffineForOp For) {
 
   if (!ReduceTy)
     ReduceTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
-  tile::LoadOp Load = loadInput(Combiner->second);
-  if (!ReduceTy || !Load || Load.getResult().getType() != ReduceTy ||
-      !hasIdentityInit(For.getInits().front(), Combiner->first) ||
+  bool InitIsIdentity = hasIdentityInit(For.getInits().front(), Combiner->first);
+  tile::LoadOp Load = directLoadInput(Combiner->second);
+  bool UseGenericExpansion = ReduceTy && ReduceTy.getRank() >= 2;
+  if (!ReduceTy || !InitIsIdentity || !Load ||
+      !containsLoad(Combiner->second) ||
+      !dependsOn(Combiner->second, For.getInductionVar()) ||
       !loopBodyIsPureSlice(For.getBody(), Yield.getOperand(0)))
+    return std::nullopt;
+  if (!UseGenericExpansion &&
+      (Load.getResult().getType() != ReduceTy || Load.getMask() ||
+       Load.getOther() || For.getConstantLowerBound() != 0))
     return std::nullopt;
 
   return ReductionMatch{For.getInductionVar(),
                         AccArg,
                         For.getInits().front(),
+                        Combiner->second,
                         Yield.getOperand(0),
+                        For.getConstantLowerBound(),
                         For.getConstantUpperBound(),
                         ReduceTy,
                         Combiner->first,
                         Yield.getOperand(0).getDefiningOp(),
                         Load,
-                        std::move(InsertIndices)};
+                        std::move(InsertIndices),
+                        InitIsIdentity,
+                        UseGenericExpansion};
 }
 
 static std::optional<int64_t> constantIndexOrInteger(Value V) {
@@ -616,6 +1262,9 @@ static std::optional<ReductionMatch> matchScfFor(scf::ForOp For) {
   std::optional<int64_t> Upper = constantIndexOrInteger(For.getUpperBound());
   std::optional<int64_t> Step = constantIndexOrInteger(For.getStep());
   if (!Lower || !Upper || !Step || *Lower != 0 || *Step != 1)
+    return std::nullopt;
+  int64_t Extent = *Upper - *Lower;
+  if (Extent <= 0)
     return std::nullopt;
 
   auto Yield = dyn_cast<scf::YieldOp>(For.getBody()->getTerminator());
@@ -635,22 +1284,34 @@ static std::optional<ReductionMatch> matchScfFor(scf::ForOp For) {
 
   if (!ReduceTy)
     ReduceTy = dyn_cast<RankedTensorType>(For.getResult(0).getType());
-  tile::LoadOp Load = loadInput(Combiner->second);
-  if (!ReduceTy || !Load || Load.getResult().getType() != ReduceTy ||
-      !hasIdentityInit(For.getInitArgs().front(), Combiner->first) ||
+  bool InitIsIdentity =
+      hasIdentityInit(For.getInitArgs().front(), Combiner->first);
+  tile::LoadOp Load = directLoadInput(Combiner->second);
+  bool UseGenericExpansion = ReduceTy && ReduceTy.getRank() >= 2;
+  if (!ReduceTy || !InitIsIdentity || !Load ||
+      !containsLoad(Combiner->second) ||
+      !dependsOn(Combiner->second, For.getInductionVar()) ||
       !loopBodyIsPureSlice(For.getBody(), Yield.getOperand(0)))
+    return std::nullopt;
+  if (!UseGenericExpansion &&
+      (Load.getResult().getType() != ReduceTy || Load.getMask() ||
+       Load.getOther() || *Lower != 0))
     return std::nullopt;
 
   return ReductionMatch{For.getInductionVar(),
                         AccArg,
                         For.getInitArgs().front(),
+                        Combiner->second,
                         Yield.getOperand(0),
+                        *Lower,
                         *Upper,
                         ReduceTy,
                         Combiner->first,
                         Yield.getOperand(0).getDefiningOp(),
                         Load,
-                        std::move(InsertIndices)};
+                        std::move(InsertIndices),
+                        InitIsIdentity,
+                        UseGenericExpansion};
 }
 
 class LoopReductionRecognizer {

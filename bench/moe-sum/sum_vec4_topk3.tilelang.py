@@ -12,35 +12,32 @@ D1_0 = T.dynamic("D1_0")
 def launch_hecbench_master_moe_sum_vec4_topk3_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.int32, arg3: T.int32):
     v0 = T.cast(arg3, T.int32)
     with T.Kernel(v0, threads=1024) as block_x:
-        v1 = 4096
-        v2 = 12288
-        v3 = 4
-        v4 = 9216
-        v5 = 3072
-        v6 = 1024
-        v7 = 4
-        v8 = 0.0
-        v9 = block_x
-        v10 = T.cast(v9, T.int32)
-        v11 = T.cast(T.cast(T.reinterpret(T.cast(v9, T.uint32), T.int32), T.uint32), T.uint64)
-        v12 = v11 * v4
-        for v13 in T.serial(0, 3):
-            v14 = v13 * v6
-            v17 = v10 * v2
-            v18 = v13 * v1
-            v20 = T.alloc_fragment((1024, 4), T.float32)
-            for i0, i1 in T.Parallel(1024, 4):
-                v20[i0, i1] = (((0.0)))
-            for v19 in T.serial(0, 3):
-                v21 = T.cast(v19, T.int32)
-                v22 = v21 * v5
-                v23 = T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast(v22, T.uint32), T.int32), T.uint32), T.int32), T.int64)
-                v24 = v12 + v23
-                # v26 = ptr(arg1, _43)
-                for i0, i1 in T.Parallel(1024, 4):
-                    v20[i0, i1] = (v20[i0, i1] + (arg1[((((T.cast((((v24) + (T.cast(T.reinterpret(T.cast(T.reinterpret(T.cast((T.cast(((0 + i0) + (v14)), T.int32)), T.uint32), T.int32), T.uint32), T.int32), T.int64))) * (4)), T.int32)))) + (((0 + i1))))]))
-            # v27 = ptr(arg0, _27)
-            T.copy(v20, T.Tensor((T.ceildiv(D0_0, 4), 4), T.float32, arg0.data)[(((v17 + v18)) // 4):(((v17 + v18)) // 4) + 1024, (((v17 + v18)) % 4):(((v17 + v18)) % 4) + 4])
+        v1 = 3
+        v2 = 36864
+        v3 = 12288
+        v4 = 4096
+        v5 = 4
+        v6 = 0.0
+        v7 = block_x
+        v8 = T.cast(v7, T.int32)
+        for v9 in T.serial(0, 3):
+            v11 = v9 * v4
+            v12 = v8 * v3
+            # v17 = ptr(arg1, _33)
+            v20 = T.alloc_fragment((1024, 4, 4), T.float32)
+            for i0, i1, i2 in T.Parallel(1024, 4, 4):
+                if (((((0 + i2)))) < (3)):
+                    v20[i0, i1, i2] = arg1[(((((((((0 + i0)))) * (4)) + ((((0 + i1))))) + (((((0 + i2)))) * (12288))) + ((v8) * (36864))) + ((v9) * (4096)))]
+                else:
+                    v20[i0, i1, i2] = (0.0)
+            v21 = T.alloc_fragment((1024, 4, 4), T.float32)
+            for i0, i1, i2 in T.Parallel(1024, 4, 4):
+                v21[i0, i1, i2] = T.if_then_else((((((0 + i2)))) < (3)), v20[i0, i1, i2], (0.0))
+            v22 = T.alloc_fragment((1024, 4), T.float32)
+            T.annotate_layout({v21: TL.Fragment([1024, 4, 4], forward_fn=lambda p, q, r: (p % 1024, ((p // 1024) * 4 + q) * 4 + r)), v22: TL.Fragment([1024, 4], forward_fn=lambda p, q: (p % 1024, (p // 1024) * 4 + q))})
+            T.reduce_sum(v21, v22, dim=2, clear=True)
+            # v23 = ptr(arg0, _44)
+            T.copy(v22, T.Tensor((T.ceildiv(D0_0, 4), 4), T.float32, arg0.data)[(((v11 + v12)) // 4):(((v11 + v12)) // 4) + 1024, (((v11 + v12)) % 4):(((v11 + v12)) % 4) + 4])
 
 _compiled_launch_hecbench_master_moe_sum_vec4_topk3_f32 = None
 def run(*args):

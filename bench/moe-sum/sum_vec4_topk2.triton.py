@@ -15,65 +15,60 @@ from triton.language.extra import libdevice
 )
 @triton.jit
 def launch_hecbench_master_moe_sum_vec4_topk2_f32_kernel(arg0, arg1, arg2, arg3, BLOCK: tl.constexpr):
-    v0 = 12288
-    v1 = 4096
-    v2 = 4
-    v3 = 6144
-    v4 = 3072
-    v5 = 1024
-    v6 = 4
-    v7 = 0.0
-    v8 = tl.program_id(0)
-    v9 = v8
-    v10 = v8.to(tl.int64)
-    v11 = v10 * v3
-    v12 = tl.arange(0, 1024)
-    for v13 in range(0, 3):
-        v14 = v13 * v5
-        v15 = tl.full((1024,), v14, tl.int32)
-        v16 = v12 + v15
-        v17 = v16
-        v18 = v17.to(tl.int64)
-        v19 = tl.full((1024,), v7, tl.float32)
-        v20 = tl.full((1024,), v2, tl.int32)
-        v21 = v12 * v20
-        v22 = v13 * v1
-        v23 = tl.full((1024,), v22, tl.int32)
-        v24 = v21 + v23
-        v25 = v9 * v0
-        v26 = tl.full((1024,), v25, tl.int32)
-        v27 = v24 + v26
-        v28 = tl.expand_dims(v19, 1)
-        v29 = tl.broadcast_to(v28, (1024, 4))
-        v31 = v29
-        for v30 in range(0, 2):
-            v32 = v30
-            v33 = v32 * v4
-            v34 = v33.to(tl.int64)
-            v35 = v11 + v34
-            v36 = tl.full((1024,), v35, tl.int64)
-            v37 = v36 + v18
-            v38 = tl.full((1024,), v6, tl.int64)
-            v39 = v37 * v38
-            v40 = v39
-            v41 = tl.expand_dims(v40, 1)
-            v42 = tl.broadcast_to(v41, (1024, 4))
-            v43 = tl.arange(0, 4)
-            v44 = tl.expand_dims(v43, 0)
-            v45 = tl.broadcast_to(v44, (1024, 4))
-            v46 = v42 + v45
-            v47 = arg1 + v46
-            v48 = tl.load(v47)
-            v49 = v31 + v48
-            v31 = v49
-        v50 = tl.expand_dims(v27, 1)
-        v51 = tl.broadcast_to(v50, (1024, 4))
-        v52 = tl.arange(0, 4)
-        v53 = tl.expand_dims(v52, 0)
-        v54 = tl.broadcast_to(v53, (1024, 4))
-        v55 = v51 + v54
-        v56 = arg0 + v55
-        tl.store(v56, v31)
+    v0 = 2
+    v1 = 24576
+    v2 = 12288
+    v3 = 4096
+    v4 = 4
+    v5 = 0.0
+    v6 = tl.program_id(0)
+    v7 = v6
+    v8 = tl.arange(0, 1024)
+    for v9 in range(0, 3):
+        v10 = tl.full((1024,), v4, tl.int32)
+        v11 = v8 * v10
+        v12 = v9 * v3
+        v13 = tl.full((1024,), v12, tl.int32)
+        v14 = v11 + v13
+        v15 = v7 * v2
+        v16 = tl.full((1024,), v15, tl.int32)
+        v17 = v14 + v16
+        v18 = tl.expand_dims(v8, 1)
+        v19 = tl.expand_dims(v18, 2)
+        v20 = tl.broadcast_to(v19, (1024, 4, 4))
+        v21 = tl.full((1024, 4, 4), v4, tl.int32)
+        v22 = v20 * v21
+        v23 = tl.arange(0, 4)
+        v24 = tl.expand_dims(v23, 0)
+        v25 = tl.expand_dims(v24, 2)
+        v26 = tl.broadcast_to(v25, (1024, 4, 4))
+        v27 = v22 + v26
+        v28 = tl.expand_dims(v24, 1)
+        v29 = tl.broadcast_to(v28, (1024, 4, 4))
+        v30 = tl.full((1024, 4, 4), v2, tl.int32)
+        v31 = v29 * v30
+        v32 = v27 + v31
+        v33 = tl.full((1024, 4, 4), v7, tl.int32)
+        v34 = tl.full((1024, 4, 4), v1, tl.int32)
+        v35 = v33 * v34
+        v36 = v32 + v35
+        v37 = tl.full((1024, 4, 4), v9, tl.int32)
+        v38 = tl.full((1024, 4, 4), v3, tl.int32)
+        v39 = v37 * v38
+        v40 = v36 + v39
+        v41 = arg1 + v40
+        v42 = tl.full((1024, 4, 4), v0, tl.int32)
+        v43 = v29 < v42
+        v44 = tl.full((1024, 4, 4), v5, tl.float32)
+        v45 = tl.load(v41, mask=v43, other=v44)
+        v46 = tl.where(v43, v45, v44)
+        v47 = tl.sum(v46, axis=2)
+        v48 = tl.expand_dims(v17, 1)
+        v49 = tl.broadcast_to(v48, (1024, 4))
+        v50 = tl.broadcast_to(v24, (1024, 4))
+        v51 = v49 + v50
+        v52 = arg0 + v51
+        tl.store(v52, v47)
 
 def launch_hecbench_master_moe_sum_vec4_topk2_f32(arg0, arg1, arg2, arg3):
     v0 = int(arg3)

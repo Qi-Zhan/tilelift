@@ -78,27 +78,28 @@ def launch_hecbench_master_cross_entropy_loss_bwd_f16_kernel(arg0, arg1, arg2, a
     v60 = v54.to(tl.float32)
     for v61 in range(0, 81):
         v62 = v61
-        v63 = v12 * v0
+        v63 = v61 * v2
         v64 = tl.full((64,), v63, tl.int32)
-        v65 = v21 + v64
-        v66 = v61 * v2
-        v67 = tl.full((64,), v66, tl.int32)
-        v68 = v65 + v67
-        v69 = arg0 + v68
-        v70 = tl.load(v69, mask=v23)
-        v71 = v70.to(tl.float32)
-        v72 = libdevice.fast_expf(v71)
-        v73 = v72.to(tl.float16)
-        v74 = v73.to(tl.float32)
-        v75 = v74 * v59
-        v76 = tl.full((64,), v62, tl.int32)
-        v77 = v76 == v29
-        v78 = v60 - v75
-        v79 = -v75
-        v80 = tl.where(v77, v78, v79)
-        v81 = v80.to(tl.float16)
-        v82 = arg6 + v68
-        tl.store(v82, v81, mask=v23)
+        v65 = v15 + v64
+        v66 = v65 + v20
+        v67 = v12 * v0
+        v68 = tl.full((64,), v67, tl.int32)
+        v69 = v66 + v68
+        v70 = arg0 + v69
+        v71 = tl.load(v70, mask=v23)
+        v72 = v71.to(tl.float32)
+        v73 = libdevice.fast_expf(v72)
+        v74 = v73.to(tl.float16)
+        v75 = v74.to(tl.float32)
+        v76 = v75 * v59
+        v77 = tl.full((64,), v62, tl.int32)
+        v78 = v77 == v29
+        v79 = v60 - v76
+        v80 = -v76
+        v81 = tl.where(v78, v79, v80)
+        v82 = v81.to(tl.float16)
+        v83 = arg6 + v69
+        tl.store(v83, v82, mask=v23)
 
 def launch_hecbench_master_cross_entropy_loss_bwd_f16(arg0, arg1, arg2, arg3, arg4, arg5, arg6):
     grid = (137, 128)

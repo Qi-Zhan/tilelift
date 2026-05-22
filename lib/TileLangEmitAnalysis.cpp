@@ -221,36 +221,126 @@ TileLangReduceLayoutPlan TileLangEmitAnalysis::analyzeReduceLayout(
 
   if (SrcShape.size() == 2 && Axis == 1 && DstShape.size() == 1 &&
       DstShape[0] == SrcShape[0]) {
+    int64_t Lanes = 1;
+    if (SrcShape[0] > 0 && Threads >= SrcShape[0])
+      Lanes = std::min<int64_t>(4, std::max<int64_t>(1, Threads / SrcShape[0]));
+    while (Lanes > 1 && SrcShape[1] % Lanes != 0)
+      --Lanes;
+    std::string Lane = std::to_string(Lanes);
     Plan.Entries.push_back(
         {Src,
          "reduce2_src_" + std::to_string(SrcShape[0]) + "x" +
              std::to_string(SrcShape[1]),
          SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
              ", " + std::to_string(SrcShape[1]) +
-             "], forward_fn=lambda p, q: (p * 4 + q % 4, q // 4))"});
+             "], forward_fn=lambda p, q: (p * " + Lane + " + q % " +
+             Lane + ", q // " + Lane + "))"});
+    std::string DstLayout =
+        DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]);
+    if (Lanes == 1) {
+      DstLayout += "], forward_fn=lambda p: (p, 0))";
+    } else {
+      DstLayout += "], forward_fn=lambda p, rep: (p * " + Lane +
+                   " + rep, 0), replicate=" + Lane + ")";
+    }
+    Plan.Entries.push_back(
+        {Dst, "reduce2_dst_" + std::to_string(DstShape[0]), DstLayout});
+    Plan.Supported = true;
+    return Plan;
+  }
+
+  if (SrcShape.size() == 3 && Axis == 2 && DstShape.size() == 2 &&
+      DstShape[0] == SrcShape[0] && DstShape[1] == SrcShape[1]) {
+    int64_t OuterExtent = SrcShape[0] * SrcShape[1];
+    if (OuterExtent > Threads) {
+      std::string Thread = std::to_string(Threads);
+      std::string LocalBase =
+          "(p // " + Thread + ") * " + std::to_string(SrcShape[1]);
+      Plan.Entries.push_back(
+          {Src,
+           "reduce3_axis2_src_" + std::to_string(SrcShape[0]) + "x" +
+               std::to_string(SrcShape[1]) + "x" +
+               std::to_string(SrcShape[2]),
+           SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
+               ", " + std::to_string(SrcShape[1]) + ", " +
+               std::to_string(SrcShape[2]) +
+               "], forward_fn=lambda p, q, r: (p % " + Thread + ", (" +
+               LocalBase + " + q) * " + std::to_string(SrcShape[2]) +
+               " + r))"});
+      Plan.Entries.push_back(
+          {Dst,
+           "reduce3_axis2_dst_" + std::to_string(SrcShape[0]) + "x" +
+               std::to_string(SrcShape[1]),
+           DstName.str() + ": TL.Fragment([" +
+               std::to_string(DstShape[0]) + ", " +
+               std::to_string(DstShape[1]) +
+               "], forward_fn=lambda p, q: (p % " + Thread + ", " +
+               LocalBase + " + q))"});
+      Plan.Supported = true;
+      return Plan;
+    }
+
+    int64_t Lanes = 1;
+    if (OuterExtent > 0 && Threads >= OuterExtent)
+      Lanes = std::min<int64_t>(4, std::max<int64_t>(1, Threads / OuterExtent));
+    while (Lanes > 1 && SrcShape[2] % Lanes != 0)
+      --Lanes;
+    std::string Outer = "(" + std::to_string(SrcShape[1]) + " * p + q)";
+    std::string Lane = std::to_string(Lanes);
+    Plan.Entries.push_back(
+        {Src,
+         "reduce3_axis2_src_" + std::to_string(SrcShape[0]) + "x" +
+             std::to_string(SrcShape[1]) + "x" +
+             std::to_string(SrcShape[2]),
+         SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
+             ", " + std::to_string(SrcShape[1]) + ", " +
+             std::to_string(SrcShape[2]) +
+             "], forward_fn=lambda p, q, r: (" + Outer + " * " + Lane +
+             " + r % " + Lane + ", r // " + Lane + "))"});
+    std::string DstLayout =
+        DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
+        ", " + std::to_string(DstShape[1]);
+    if (Lanes == 1) {
+      DstLayout += "], forward_fn=lambda p, q: (" + Outer + ", 0))";
+    } else {
+      DstLayout += "], forward_fn=lambda p, q, rep: (" + Outer + " * " +
+                   Lane + " + rep, 0), replicate=" + Lane + ")";
+    }
     Plan.Entries.push_back(
         {Dst,
-         "reduce2_dst_" + std::to_string(DstShape[0]),
-         DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
-             "], forward_fn=lambda p, rep: (p * 4 + rep, 0), replicate=4)"});
+         "reduce3_axis2_dst_" + std::to_string(DstShape[0]) + "x" +
+             std::to_string(DstShape[1]),
+         DstLayout});
     Plan.Supported = true;
     return Plan;
   }
 
   if (SrcShape.size() == 2 && Axis == 0 && DstShape.size() == 1 &&
       DstShape[0] == SrcShape[1]) {
+    int64_t Lanes = 1;
+    if (SrcShape[1] > 0 && Threads >= SrcShape[1])
+      Lanes = std::min<int64_t>(4, std::max<int64_t>(1, Threads / SrcShape[1]));
+    while (Lanes > 1 && SrcShape[0] % Lanes != 0)
+      --Lanes;
+    std::string Lane = std::to_string(Lanes);
     Plan.Entries.push_back(
         {Src,
          "reduce2_axis0_src_" + std::to_string(SrcShape[0]) + "x" +
              std::to_string(SrcShape[1]),
          SrcName.str() + ": TL.Fragment([" + std::to_string(SrcShape[0]) +
              ", " + std::to_string(SrcShape[1]) +
-             "], forward_fn=lambda p, q: (q * 4 + p % 4, p // 4))"});
+             "], forward_fn=lambda p, q: (q * " + Lane + " + p % " +
+             Lane + ", p // " + Lane + "))"});
+    std::string DstLayout =
+        DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]);
+    if (Lanes == 1) {
+      DstLayout += "], forward_fn=lambda q: (q, 0))";
+    } else {
+      DstLayout += "], forward_fn=lambda q, rep: (q * " + Lane +
+                   " + rep, 0), replicate=" + Lane + ")";
+    }
     Plan.Entries.push_back(
-        {Dst,
-         "reduce2_axis0_dst_" + std::to_string(DstShape[0]),
-         DstName.str() + ": TL.Fragment([" + std::to_string(DstShape[0]) +
-             "], forward_fn=lambda q, rep: (q * 4 + rep, 0), replicate=4)"});
+        {Dst, "reduce2_axis0_dst_" + std::to_string(DstShape[0]), DstLayout});
     Plan.Supported = true;
     return Plan;
   }
