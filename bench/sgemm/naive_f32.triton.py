@@ -43,32 +43,33 @@ def launch_sgemm_naive_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: tl.
     v25 = tl.full((1024,), v3, tl.float32)
     v27 = v25
     for v26 in range(0, v6):
-        v28 = tl.full((1024,), v26, tl.int32)
-        v29 = tl.full((1024,), v6, tl.int32)
-        v30 = v19 * v29
-        v31 = v28 + v30
-        v32 = arg0 + v31
-        v33 = arg3
-        v34 = tl.full((1024,), v33, tl.int32)
-        v35 = v19 < v34
-        v36 = v13 < v21
-        v37 = v35 & v36
-        v38 = tl.load(v32, mask=v37)
+        v28 = arg3
+        v29 = tl.full((1024,), v28, tl.int32)
+        v30 = v19 < v29
+        v31 = v13 < v21
+        v32 = v30 & v31
+        v33 = tl.full((1024,), v26, tl.int32)
+        v34 = tl.full((1024,), v6, tl.int32)
+        v35 = v19 * v34
+        v36 = v33 + v35
+        v37 = arg0 + v36
+        v38 = tl.load(v37, mask=v32)
         v39 = v26 * v20
         v40 = tl.full((1024,), v39, tl.int32)
         v41 = v40 + v9
         v42 = v41 + v12
         v43 = arg1 + v42
-        v44 = tl.load(v43, mask=v37)
+        v44 = tl.load(v43, mask=v32)
         v45 = v38 * v44
         v46 = v27 + v45
-        v27 = v46
-    v47 = arg3
-    v48 = tl.full((1024,), v47, tl.int32)
-    v49 = v19 < v48
-    v50 = v13 < v21
-    v51 = v49 & v50
-    tl.store(v24, v27, mask=v51)
+        v47 = tl.where(v32, v46, v27)
+        v27 = v47
+    v48 = arg3
+    v49 = tl.full((1024,), v48, tl.int32)
+    v50 = v19 < v49
+    v51 = v13 < v21
+    v52 = v50 & v51
+    tl.store(v24, v27, mask=v52)
 
 def launch_sgemm_naive_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 32

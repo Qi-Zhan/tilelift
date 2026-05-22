@@ -348,6 +348,13 @@ class TileExtractBlockPass
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileExtractBlockPass)
 
+  TileExtractBlockPass() = default;
+  TileExtractBlockPass(const TileExtractBlockPass &Other)
+      : PassWrapper(Other) {
+    RootFunction = Other.RootFunction;
+  }
+  explicit TileExtractBlockPass(StringRef Root) { RootFunction = Root.str(); }
+
   StringRef getArgument() const final { return "tilelift-extract-block"; }
 
   StringRef getDescription() const final {
@@ -369,6 +376,8 @@ public:
          llvm::make_early_inc_range(Module.getOps<func::FuncOp>())) {
       if (Func.isDeclaration())
         continue;
+      if (!RootFunction.empty() && Func.getSymName() != RootFunction)
+        continue;
       unwrapUnusedAsyncExecute(Func);
       Operation *BlockOp = findBlockParallel(Func);
       if (!BlockOp)
@@ -388,12 +397,18 @@ public:
       signalPassFailure();
     }
   }
+
+private:
+  Option<std::string> RootFunction{
+      *this, "root",
+      llvm::cl::desc("Only extract a block program from this function"),
+      llvm::cl::init("")};
 };
 
 } // namespace
 
-std::unique_ptr<Pass> createTileExtractBlockPass() {
-  return std::make_unique<TileExtractBlockPass>();
+std::unique_ptr<Pass> createTileExtractBlockPass(StringRef RootFunction) {
+  return std::make_unique<TileExtractBlockPass>(RootFunction);
 }
 
 } // namespace tile_lift

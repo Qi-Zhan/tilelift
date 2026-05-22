@@ -58,9 +58,9 @@
   ],
   "unsupported_implementations": [
     {
-      "name": "optimized_softmax2",
+      "name": "optimized_softmax2_f32",
       "kernel": "softMax2",
-      "diagnosis": "The upstream optimized cooperative-groups warp softmax path is copied for tracking in main.cu, but it has not been extracted as a standalone metadata-runner wrapper or validated yet."
+      "diagnosis": "Unsupported: the upstream optimized softmax kernel uses cooperative_groups warp-level collectives. cgeist currently crashes before emitting MLIR for this frontend path, so this is treated as an external frontend hard block."
     }
   ]
 }

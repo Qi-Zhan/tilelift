@@ -80,6 +80,16 @@ static Value memsetMemRefOperand(func::CallOp Call) {
   return MemRefToPointer->getOperand(0);
 }
 
+static std::optional<int64_t> constantIntValue(Value V) {
+  auto Constant = V.getDefiningOp<arith::ConstantOp>();
+  if (!Constant)
+    return std::nullopt;
+  auto Int = dyn_cast<IntegerAttr>(Constant.getValue());
+  if (!Int)
+    return std::nullopt;
+  return Int.getInt();
+}
+
 class TritonPrinter {
 public:
   TritonPrinter(ModuleOp Module, raw_ostream &OS, TritonPrintOptions Options)
@@ -141,6 +151,14 @@ private:
 
     auto Func = dyn_cast_or_null<func::FuncOp>(Arg.getOwner()->getParentOp());
     return Func && Func->hasAttr("tile.extracted_block");
+  }
+
+  bool canElideKernelScalarCast(Value ResultValue, Value OperandValue) {
+    if (!isKernelScalarBlockArgument(OperandValue))
+      return false;
+    Type ResultTy = getElementTypeOrSelf(ResultValue.getType());
+    Type OperandTy = getElementTypeOrSelf(OperandValue.getType());
+    return isa<FloatType>(ResultTy) == isa<FloatType>(OperandTy);
   }
 
   std::string freshValue() { return "v" + std::to_string(NextValueName++); }
@@ -438,7 +456,7 @@ private:
   void printHost(func::FuncOp Func) {
     resetNames();
 
-    affine::AffineParallelOp Launch;
+    Operation *Launch = nullptr;
     func::CallOp LaunchCall;
     for (Operation &Op : Func.getBody().front().without_terminator()) {
       if (auto Call = dyn_cast<func::CallOp>(Op)) {
@@ -451,16 +469,24 @@ private:
       }
 
       auto Parallel = dyn_cast<affine::AffineParallelOp>(Op);
-      if (!Parallel)
-        continue;
-      for (Operation &Nested : Parallel.getBody()->without_terminator()) {
-        if (auto Call = dyn_cast<func::CallOp>(Nested)) {
-          Launch = Parallel;
-          LaunchCall = Call;
-          break;
+      if (Parallel) {
+        for (Operation &Nested : Parallel.getBody()->without_terminator()) {
+          if (auto Call = dyn_cast<func::CallOp>(Nested)) {
+            Launch = Parallel.getOperation();
+            LaunchCall = Call;
+            break;
+          }
+        }
+      } else if (auto ScfParallel = dyn_cast<scf::ParallelOp>(Op)) {
+        for (Operation &Nested : ScfParallel.getBody()->without_terminator()) {
+          if (auto Call = dyn_cast<func::CallOp>(Nested)) {
+            Launch = ScfParallel.getOperation();
+            LaunchCall = Call;
+            break;
+          }
         }
       }
-      if (Launch)
+      if (LaunchCall)
         break;
     }
 
@@ -505,9 +531,9 @@ private:
     }
   }
 
-  void printPrefix(func::FuncOp Func, affine::AffineParallelOp Launch) {
+  void printPrefix(func::FuncOp Func, Operation *Launch) {
     for (Operation &Op : Func.getBody().front().without_terminator()) {
-      if (&Op == Launch.getOperation())
+      if (&Op == Launch)
         break;
       if (printScalarOperation(Op, "    ", /*Host=*/true))
         continue;
@@ -726,6 +752,13 @@ private:
          << ")\n";
       return true;
     }
+    if (auto Floor = dyn_cast<math::FloorOp>(Op)) {
+      std::string Result = freshValue();
+      bind(Floor.getResult(), Result);
+      OS << Indent << Result << " = tl.floor(" << name(Floor.getOperand())
+         << ")\n";
+      return true;
+    }
     if (auto Pow = dyn_cast<math::PowFOp>(Op)) {
       std::string Result = freshValue();
       bind(Pow.getResult(), Result);
@@ -852,7 +885,7 @@ private:
       else
         OS << Indent << Result << " = int(" << Operand << ")\n";
       markHostScalar(ResultValue);
-    } else if (isKernelScalarBlockArgument(OperandValue)) {
+    } else if (canElideKernelScalarCast(ResultValue, OperandValue)) {
       OS << Indent << Result << " = " << Operand << "\n";
     } else {
       OS << Indent << Result << " = " << Operand << ".to(" << TritonType
@@ -1261,6 +1294,7 @@ private:
       OS << Indent << "# unsupported reduce arity: ";
       Op.print(OS, OpPrintingFlags().skipRegions());
       OS << "\n";
+      Failed = true;
       return;
     }
 
@@ -1269,6 +1303,7 @@ private:
       OS << Indent << "# unsupported reduce combiner: ";
       Op.print(OS, OpPrintingFlags().skipRegions());
       OS << "\n";
+      Failed = true;
       return;
     }
 
@@ -1594,7 +1629,20 @@ private:
     return Ty;
   }
 
-  void printLauncher(func::FuncOp Func, affine::AffineParallelOp Launch,
+  std::string scfParallelTripCount(Value Lower, Value Upper, Value Step) {
+    std::optional<int64_t> LowerValue = constantIntValue(Lower);
+    std::optional<int64_t> StepValue = constantIntValue(Step);
+    if (LowerValue && *LowerValue == 0 && StepValue && *StepValue == 1)
+      return name(Upper);
+
+    std::string LowerName = name(Lower);
+    std::string UpperName = name(Upper);
+    std::string StepName = name(Step);
+    return "triton.cdiv(" + UpperName + " - " + LowerName + ", " + StepName +
+           ")";
+  }
+
+  void printLauncher(func::FuncOp Func, Operation *Launch,
                      func::CallOp LaunchCall, func::FuncOp BlockFunc) {
     resetNames();
     OS << "\n";
@@ -1608,7 +1656,7 @@ private:
 
     for (Operation &Op : Func.getBody().front().without_terminator()) {
       Operation *LaunchOp =
-          Launch ? Launch.getOperation() : LaunchCall.getOperation();
+          Launch ? Launch : LaunchCall.getOperation();
       if (&Op == LaunchOp)
         break;
       if (auto Call = dyn_cast<func::CallOp>(Op)) {
@@ -1621,14 +1669,14 @@ private:
     }
 
     SmallVector<std::string, 3> Grid;
-    if (Launch) {
-      AffineMap UpperMap = Launch.getUpperBoundsMap();
+    if (auto AffineLaunch = dyn_cast_or_null<affine::AffineParallelOp>(Launch)) {
+      AffineMap UpperMap = AffineLaunch.getUpperBoundsMap();
       std::optional<int64_t> LaneExtent = staticLaneExtent(BlockFunc);
       for (auto It : llvm::enumerate(UpperMap.getResults())) {
         AffineExpr Expr = It.value();
         SmallVector<std::string, 4> Dims;
         SmallVector<std::string, 4> Symbols;
-        for (Value Operand : Launch.getUpperBoundsOperands())
+        for (Value Operand : AffineLaunch.getUpperBoundsOperands())
           Symbols.push_back(name(Operand));
         if (It.index() == 0 && LaneExtent) {
           if (std::optional<std::string> Stripped =
@@ -1638,6 +1686,13 @@ private:
           }
         }
         Grid.push_back(affineExpr(Expr, Dims, Symbols));
+      }
+    } else if (auto ScfLaunch = dyn_cast_or_null<scf::ParallelOp>(Launch)) {
+      for (auto It :
+           llvm::seq<unsigned>(0, ScfLaunch.getInductionVars().size())) {
+        Grid.push_back(scfParallelTripCount(ScfLaunch.getLowerBound()[It],
+                                            ScfLaunch.getUpperBound()[It],
+                                            ScfLaunch.getStep()[It]));
       }
     } else {
       Grid.push_back("1");

@@ -46,13 +46,14 @@ def launch_hecbench_master_attention_kernel1_f32_kernel(arg0, arg1, arg2, arg3, 
         v24 = tl.where(v12, v28, tl.full((256,), 0, tl.float32))
         v29 = v21 * v24
         v30 = v15 + v29
-        v15 = v30
-    v31 = arg2 + v10
-    tl.store(v31, v15, mask=v12)
-    v32 = libdevice.fast_expf(v15)
-    v33 = arg3 + v2
-    v34 = v33 + tl.full((256,), 0, tl.int32)
-    v35 = tl.atomic_add(v34, v32, sem="relaxed", mask=v12)
+        v31 = tl.where(v12, v30, v15)
+        v15 = v31
+    v32 = arg2 + v10
+    tl.store(v32, v15, mask=v12)
+    v33 = libdevice.fast_expf(v15)
+    v34 = arg3 + v2
+    v35 = v34 + tl.full((256,), 0, tl.int32)
+    v36 = tl.atomic_add(v35, v33, sem="relaxed", mask=v12)
 
 def launch_hecbench_master_attention_kernel1_f32(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 256

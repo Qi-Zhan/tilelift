@@ -15,17 +15,17 @@ module {
     return
   }
   func.func @launch_hecbench_master_unfold_backward_i32_block(%arg0: !tt.ptr<i32>, %arg1: !tt.ptr<i32>, %arg2: !tt.ptr<i64>, %arg3: i64) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 64>, tile.block_threads = 64 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_unfold_backward_i32} {
-    %c64 = arith.constant 64 : index
     %c256 = arith.constant 256 : index
+    %c64 = arith.constant 64 : index
     %0 = tt.get_program_id x : i32
     %1 = arith.index_cast %0 : i32 to index
     %2 = arith.index_cast %arg3 : i64 to index
     %3 = tt.make_range 0 to 64 : tensor<64xindex>
     affine.for %arg4 = 0 to 4 {
-      %4 = arith.muli %1, %c256 : index
+      %4 = arith.muli %arg4, %c64 : index
       %5 = tt.splat %4 : index -> tensor<64xindex>
       %6 = arith.addi %3, %5 : tensor<64xindex>
-      %7 = arith.muli %arg4, %c64 : index
+      %7 = arith.muli %1, %c256 : index
       %8 = tt.splat %7 : index -> tensor<64xindex>
       %9 = arith.addi %6, %8 : tensor<64xindex>
       %10 = tt.splat %2 : index -> tensor<64xindex>

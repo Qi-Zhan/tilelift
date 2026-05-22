@@ -43,35 +43,36 @@ def launch_hgemm_naive_f16_kernel(arg0, arg1, arg2, arg3, arg4, arg5, BLOCK: tl.
     v25 = tl.full((1024,), v3, tl.float32)
     v27 = v25
     for v26 in range(0, v6):
-        v28 = tl.full((1024,), v26, tl.int32)
-        v29 = tl.full((1024,), v6, tl.int32)
-        v30 = v19 * v29
-        v31 = v28 + v30
-        v32 = arg0 + v31
-        v33 = arg3
-        v34 = tl.full((1024,), v33, tl.int32)
-        v35 = v19 < v34
-        v36 = v13 < v21
-        v37 = v35 & v36
-        v38 = tl.load(v32, mask=v37)
+        v28 = arg3
+        v29 = tl.full((1024,), v28, tl.int32)
+        v30 = v19 < v29
+        v31 = v13 < v21
+        v32 = v30 & v31
+        v33 = tl.full((1024,), v26, tl.int32)
+        v34 = tl.full((1024,), v6, tl.int32)
+        v35 = v19 * v34
+        v36 = v33 + v35
+        v37 = arg0 + v36
+        v38 = tl.load(v37, mask=v32)
         v39 = v38.to(tl.float32)
         v40 = v26 * v20
         v41 = tl.full((1024,), v40, tl.int32)
         v42 = v41 + v9
         v43 = v42 + v12
         v44 = arg1 + v43
-        v45 = tl.load(v44, mask=v37)
+        v45 = tl.load(v44, mask=v32)
         v46 = v45.to(tl.float32)
         v47 = v39 * v46
         v48 = v27 + v47
-        v27 = v48
-    v49 = v27.to(tl.float16)
-    v50 = arg3
-    v51 = tl.full((1024,), v50, tl.int32)
-    v52 = v19 < v51
-    v53 = v13 < v21
-    v54 = v52 & v53
-    tl.store(v24, v49, mask=v54)
+        v49 = tl.where(v32, v48, v27)
+        v27 = v49
+    v50 = v27.to(tl.float16)
+    v51 = arg3
+    v52 = tl.full((1024,), v51, tl.int32)
+    v53 = v19 < v52
+    v54 = v13 < v21
+    v55 = v53 & v54
+    tl.store(v24, v50, mask=v55)
 
 def launch_hgemm_naive_f16(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 32

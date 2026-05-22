@@ -108,7 +108,10 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
           %48 = tt.load %47 mask %17 : tensor<256xi1> : tensor<256x!tt.ptr<i32>> -> tensor<256xi32>
           %49 = arith.muli %48, %40 : tensor<256xi32>
           %50 = arith.addi %arg12, %49 : tensor<256xi32>
-          scf.yield %50, %45, %35 : tensor<256xi32>, tensor<256xi32>, tensor<256xi32>
+          %51 = arith.select %17, %50, %arg12 : tensor<256xi1>, tensor<256xi32>
+          %52 = arith.select %17, %45, %arg13 : tensor<256xi1>, tensor<256xi32>
+          %53 = arith.select %17, %35, %arg14 : tensor<256xi1>, tensor<256xi32>
+          scf.yield %51, %52, %53 : tensor<256xi32>, tensor<256xi32>, tensor<256xi32>
         }
         %24 = arith.addi %12#0, %23#1 : tensor<256xi32>
         %25 = arith.index_cast %24 : tensor<256xi32> to tensor<256xindex>

@@ -15,8 +15,8 @@ from triton.language.extra import libdevice
 )
 @triton.jit
 def launch_hecbench_master_pool_avgpool2d_grad_f32_kernel(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, BLOCK: tl.constexpr):
-    v0 = 3
-    v1 = 0
+    v0 = 0
+    v1 = 3
     v2 = -256
     v3 = 256
     v4 = -1
@@ -119,7 +119,7 @@ def launch_hecbench_master_pool_avgpool2d_grad_f32_kernel(arg0, arg1, arg2, arg3
         v101 = v89
         v102 = v81
         v104 = v91
-        for v103 in range(v1, v0, v7):
+        for v103 in range(v0, v1, v7):
             v105 = tl.full((256,), v103, tl.int32)
             v106 = v100 + v105
             v107 = v106 < v99
@@ -132,7 +132,7 @@ def launch_hecbench_master_pool_avgpool2d_grad_f32_kernel(arg0, arg1, arg2, arg3
             v114 = v110 + v113
             v115 = v109 * v88
             v117 = v104
-            for v116 in range(v1, v0, v7):
+            for v116 in range(v0, v1, v7):
                 v118 = tl.full((256,), v116, tl.int32)
                 v119 = v102 + v118
                 v120 = v119 < v101

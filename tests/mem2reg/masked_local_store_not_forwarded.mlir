@@ -2,7 +2,7 @@
 
 // CHECK-LABEL: func.func @masked_local_store_not_forwarded
 // CHECK: tt.store {{.*}} mask
-// CHECK: %[[LOAD:.*]] = tt.load {{.*}} mask
+// CHECK: %[[LOAD:.*]] = tt.load
 // CHECK: tt.store {{.*}}, %[[LOAD]] mask
 
 module {
@@ -16,7 +16,7 @@ module {
     %value = tt.splat %zero : f32 -> tensor<4xf32>
     %local_ptr = tt.addptr %local, %idx : !tt.ptr<f32>, tensor<4xindex> -> tensor<4x!tt.ptr<f32>>
     tt.store %local_ptr, %value mask %mask : tensor<4xi1> : tensor<4x!tt.ptr<f32>>, tensor<4xf32>
-    %loaded = tt.load %local_ptr mask %mask : tensor<4xi1> : tensor<4x!tt.ptr<f32>> -> tensor<4xf32>
+    %loaded = tt.load %local_ptr : tensor<4x!tt.ptr<f32>> -> tensor<4xf32>
     %out_ptr = tt.addptr %out, %idx : !tt.ptr<f32>, tensor<4xindex> -> tensor<4x!tt.ptr<f32>>
     tt.store %out_ptr, %loaded mask %mask : tensor<4xi1> : tensor<4x!tt.ptr<f32>>, tensor<4xf32>
     return

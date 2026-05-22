@@ -35,7 +35,8 @@
       "Updated adam_f32, attention/kernel2_f32, and storeKVCache/store_256x1 rows after benchmark-size retuning on CUDA_VISIBLE_DEVICES=0.",
       "Updated geglu_scalar_repaired to use the recorded dim_last=5120 shape instead of the stale 1280 wrapper constant.",
       "Updated benchmark results from report.json generated on 2026-05-20.",
-      "Updated benchmark results from report.json generated on 2026-05-21 after merging dot-symbolic recognition artifacts."
+      "Updated benchmark results from report.json generated on 2026-05-21 after merging dot-symbolic recognition artifacts.",
+      "Updated convolutionDeformable/im2col_f32 after rooted extraction: Triton correct on GPU1 repeat=1; TileLang artifact builds but fails prim_func generation on loop-carried tensor pointer emission."
     ]
   },
   "reports": [
@@ -144,16 +145,60 @@
         {
           "implementation": "post_ln_v1_f32",
           "backend": "triton",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/addBiasResidualLayerNorm/post_ln_v1_f32.triton.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "m": 4096,
+                "n": 8192
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 7.62939453125e-06,
+              "max_rel_err": 0.011673141304297073,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 7.62939453125e-06,
+                  "max_rel_err": 0.011673141304297073
+                }
+              ],
+              "cuda_ms": 0.012881920337677003,
+              "backend_ms": 0.03256319999694824,
+              "speedup_vs_cuda": 0.39559749468370037
+            }
+          ]
         },
         {
           "implementation": "post_ln_v1_f32",
           "backend": "tilelang",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/addBiasResidualLayerNorm/post_ln_v1_f32.tilelang.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "m": 4096,
+                "n": 8192
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 7.62939453125e-06,
+              "max_rel_err": 0.0024653686177864747,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 7.62939453125e-06,
+                  "max_rel_err": 0.0024653686177864747
+                }
+              ],
+              "cuda_ms": 0.012799999713897704,
+              "backend_ms": 0.01376255989074707,
+              "speedup_vs_cuda": 0.9300595104042729
+            }
+          ]
         }
       ]
     },
@@ -957,16 +1002,77 @@
         {
           "implementation": "im2col_f32",
           "backend": "triton",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/convolutionDeformable/im2col_f32.triton.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "batch_size": 1,
+                "num_channels": 64,
+                "height": 56,
+                "width": 56,
+                "kernel_h": 3,
+                "kernel_w": 3,
+                "pad_h": 1,
+                "pad_w": 1,
+                "stride_h": 1,
+                "stride_w": 1,
+                "dilation_h": 1,
+                "dilation_w": 1,
+                "deformable_group": 1,
+                "channel_per_deformable_group": 64,
+                "height_col": 56,
+                "width_col": 56,
+                "n": 200704
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "outputs": [
+                {
+                  "name": "data_col",
+                  "correct": true,
+                  "max_abs_err": 0.0,
+                  "max_rel_err": 0.0
+                }
+              ],
+              "cuda_ms": 0.018944000005722047,
+              "backend_ms": 0.04014080047607422,
+              "speedup_vs_cuda": 0.47193877005550877
+            }
+          ]
         },
         {
           "implementation": "im2col_f32",
           "backend": "tilelang",
-          "status": "missing",
+          "status": "failed",
           "artifact": "/data/qizhan/tilelift/bench/convolutionDeformable/im2col_f32.tilelang.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "batch_size": 1,
+                "num_channels": 64,
+                "height": 56,
+                "width": 56,
+                "kernel_h": 3,
+                "kernel_w": 3,
+                "pad_h": 1,
+                "pad_w": 1,
+                "stride_h": 1,
+                "stride_w": 1,
+                "dilation_h": 1,
+                "dilation_w": 1,
+                "deformable_group": 1,
+                "channel_per_deformable_group": 64,
+                "height_col": 56,
+                "width_col": 56,
+                "n": 200704
+              },
+              "status": "failed",
+              "error": "NameError while building TileLang prim_func: name 'v34' is not defined; loop-carried tensor pointer emission is still unsupported"
+            }
+          ]
         }
       ]
     },
@@ -6566,41 +6672,41 @@
     "by_backend": {
       "triton": {
         "num_implementations": 114,
-        "num_missing": 21,
+        "num_missing": 19,
         "num_failed": 2,
-        "num_size_points": 93,
-        "num_correct": 92,
-        "num_perf_results": 92,
-        "geomean_speedup": 1.4842929783179541
+        "num_size_points": 95,
+        "num_correct": 94,
+        "num_perf_results": 94,
+        "geomean_speedup": 1.4458273660662229
       },
       "tilelang": {
         "num_implementations": 114,
-        "num_missing": 18,
-        "num_failed": 0,
-        "num_size_points": 96,
-        "num_correct": 94,
-        "num_perf_results": 96,
-        "geomean_speedup": 0.6854060925562871
+        "num_missing": 16,
+        "num_failed": 2,
+        "num_size_points": 98,
+        "num_correct": 95,
+        "num_perf_results": 97,
+        "geomean_speedup": 0.6875663076807049
       },
       "best": {
         "num_implementations": 114,
         "num_missing": 0,
         "num_failed": 0,
-        "num_size_points": 97,
-        "num_correct": 97,
-        "num_perf_results": 97,
-        "geomean_speedup": 1.4796568456166772
+        "num_size_points": 99,
+        "num_correct": 99,
+        "num_perf_results": 99,
+        "geomean_speedup": 1.4558319758774987
       }
     },
     "best": {
       "num_implementations": 114,
       "num_missing": 0,
       "num_failed": 0,
-      "num_size_points": 97,
-      "num_correct": 97,
-      "num_perf_results": 97,
-      "geomean_speedup": 1.4796568456166772
+      "num_size_points": 99,
+      "num_correct": 99,
+      "num_perf_results": 99,
+      "geomean_speedup": 1.4558319758774987
     },
-    "geomean_speedup": 1.4796568456166772
+    "geomean_speedup": 1.4558319758774987
   }
 }

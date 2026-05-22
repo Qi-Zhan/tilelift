@@ -76,6 +76,16 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
+def pipeline_candidates_for_impl(pipeline: str, impl: Impl) -> list[str]:
+    if pipeline != DEFAULT_PIPELINE:
+        return [pipeline]
+    launch_symbol = impl.metadata.get("launch_symbol")
+    if not launch_symbol:
+        return [pipeline]
+    rooted = f"builtin.module(tilelift-pipeline{{extract-root={launch_symbol}}})"
+    return [rooted, pipeline]
+
+
 def lower_to_tile_ir(opt: Path, impl: Impl, pipeline: str) -> dict:
     if not impl.mlir.exists():
         return {
@@ -85,15 +95,27 @@ def lower_to_tile_ir(opt: Path, impl: Impl, pipeline: str) -> dict:
             "input": str(impl.mlir),
         }
 
-    cmd = [
-        str(opt),
-        f"--pass-pipeline={pipeline}",
-        str(impl.mlir),
-        "-o",
-        str(impl.lifted_mlir),
-    ]
     impl.output_dir.mkdir(parents=True, exist_ok=True)
-    result = run(cmd)
+    last_cmd: list[str] | None = None
+    last_result: subprocess.CompletedProcess[str] | None = None
+    for candidate in pipeline_candidates_for_impl(pipeline, impl):
+        cmd = [
+            str(opt),
+            f"--pass-pipeline={candidate}",
+            str(impl.mlir),
+            "-o",
+            str(impl.lifted_mlir),
+        ]
+        result = run(cmd)
+        if result.returncode == 0:
+            break
+        last_cmd = cmd
+        last_result = result
+        if "tilelift-extract-block found no gpu_kernel.block noop" not in result.stderr:
+            break
+    else:
+        result = last_result
+        cmd = last_cmd or []
     if result.returncode != 0:
         return {
             "case": impl.case_name,

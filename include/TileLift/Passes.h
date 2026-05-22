@@ -16,7 +16,8 @@ class raw_ostream;
 
 namespace tile_lift {
 
-std::unique_ptr<mlir::Pass> createTileExtractBlockPass();
+std::unique_ptr<mlir::Pass>
+createTileExtractBlockPass(llvm::StringRef RootFunction = "");
 std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
 std::unique_ptr<mlir::Pass> createTileLiftSimplifyIndexArithPass();
@@ -42,7 +43,8 @@ createTritonPrintPass(llvm::raw_ostream &OS,
 void registerTileLiftPasses();
 
 void addTileLiftPipeline(mlir::OpPassManager &PM,
-                         llvm::StringRef CPUifyMethod = "distribute-mincut");
+                         llvm::StringRef CPUifyMethod = "distribute-mincut",
+                         llvm::StringRef ExtractRoot = "");
 
 } // namespace tile_lift
 

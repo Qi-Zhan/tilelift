@@ -57,21 +57,21 @@ def launch_hecbench_maxpool3d(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
         for i0 in T.Parallel(256):
             v47[i0] = (0.0)
         for v46 in T.serial(0, 2):
-            v49 = T.alloc_fragment((256,), T.float32)
+            v49 = v29 * v26
+            v50 = v30 * v25
+            v52 = T.alloc_fragment((256,), T.float32)
             for i0 in T.Parallel(256):
-                v49[i0] = v47[i0]
-            for v48 in T.serial(0, 2):
-                v51 = v32 * v20
-                v52 = v35 * v20
-                v53 = T.cast(arg3, T.int32)
-                v54 = T.cast(arg2, T.int32)
-                # v55 = ptr(arg0, _74)
-                v57 = v29 * v26
-                v58 = v30 * v25
+                v52[i0] = v47[i0]
+            for v51 in T.serial(0, 2):
+                v54 = v32 * v20
+                v55 = v35 * v20
+                v56 = T.cast(arg3, T.int32)
+                v57 = T.cast(arg2, T.int32)
+                # v58 = ptr(arg0, _92)
                 for i0 in T.Parallel(256):
-                    v49[i0] = (T.max(v49[i0], (T.if_then_else(((T.if_then_else((T.if_then_else(((v43) <= (((0 + i0) & (7)) + (v33))), (True), (((v57) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v58) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)), arg0[((((v48) + (((0 + i0) & (7)) * (2))) + (v51)) + (((((v46) + ((((0 + i0) >> (3)) & (7)) * (2))) + (v52)) + ((((0 + i0) >> (6)) + (v39)) * (v53))) * (v54)))], 0))))
+                    v52[i0] = (T.if_then_else(((T.if_then_else((T.if_then_else(((v43) <= (((0 + i0) & (7)) + (v33))), (True), (((v49) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v50) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)), (T.max(v52[i0], (T.if_then_else(((T.if_then_else((T.if_then_else(((v43) <= (((0 + i0) & (7)) + (v33))), (True), (((v49) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v50) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)), arg0[((((v51) + (((0 + i0) & (7)) * (2))) + (v54)) + (((((v46) + ((((0 + i0) >> (3)) & (7)) * (2))) + (v55)) + ((((0 + i0) >> (6)) + (v39)) * (v56))) * (v57)))], 0)))), v52[i0]))
             for i0 in T.Parallel(256):
-                v47[i0] = v49[i0]
+                v47[i0] = (T.if_then_else(((T.if_then_else((T.if_then_else(((v43) <= (((0 + i0) & (7)) + (v33))), (True), (((v49) + (T.cast((((0 + i0) >> (3)) & (7)), T.int32))) >= (v40)))), (True), (((v50) + (T.cast(((0 + i0) >> (6)), T.int32))) >= (arg4)))) != (True)), v52[i0], v47[i0]))
         v60 = v29 * v26
         v61 = v30 * v25
         for i0 in T.Parallel(256):

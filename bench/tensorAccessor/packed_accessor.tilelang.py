@@ -32,7 +32,7 @@ def launch_hecbench_master_tensor_accessor_packed(arg0: T.Tensor((D0_0,), T.floa
             # v16 = ptr(arg1, _16)
             # v17 = ptr(arg2, v14)
             for i0 in T.Parallel(256):
-                v15[i0] = (v15[i0] + ((T.if_then_else((((0 + i0) + (v12)) < (v10)), arg1[((v14) + (((0 + i0) + (v12)) * (v11)))], 0)) * (T.if_then_else((((0 + i0) + (v12)) < (v10)), arg2[v14], 0))))
+                v15[i0] = (T.if_then_else((((0 + i0) + (v12)) < (v10)), (v15[i0] + ((T.if_then_else((((0 + i0) + (v12)) < (v10)), arg1[((v14) + (((0 + i0) + (v12)) * (v11)))], 0)) * (T.if_then_else((((0 + i0) + (v12)) < (v10)), arg2[v14], 0)))), v15[i0]))
         # v19 = ptr(arg0, _7)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v12)) < (v10)):

@@ -59,16 +59,16 @@ def launch_hecbench_master_cross_entropy_loss_bwd_f16(arg0: T.Tensor((D0_0,), T.
                 v30[i0] = 0
         for v31 in T.serial(0, 81):
             v32 = T.cast(v31, T.int32)
-            v33 = v31 * v2
-            v34 = v12 * v0
-            # v35 = ptr(arg0, _59)
+            v33 = v12 * v0
+            v34 = v31 * v2
+            # v35 = ptr(arg0, _58)
             v36 = T.alloc_fragment((64,), T.float32)
             for i0 in T.Parallel(64):
-                v36[i0] = (T.cast((T.cast((T.__exp((T.cast((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg0[((((0 + i0) + (v33)) + (v15)) + (v34))], 0)), T.float32)))), T.float16)), T.float32)) * (T.cast((v27[i0] * v30[i0]), T.float32))
-            # v37 = ptr(arg6, _59)
+                v36[i0] = (T.cast((T.cast((T.__exp((T.cast((T.if_then_else((((0 + i0) + (v15)) <= (8731)), arg0[((((0 + i0) + (v15)) + (v33)) + (v34))], 0)), T.float32)))), T.float16)), T.float32)) * (T.cast((v27[i0] * v30[i0]), T.float32))
+            # v37 = ptr(arg6, _58)
             for i0 in T.Parallel(64):
                 if (((0 + i0) + (v15)) <= (8731)):
-                    arg6[((((0 + i0) + (v33)) + (v15)) + (v34))] = (T.cast((T.if_then_else(((v32) == (T.reinterpret(T.cast(v19[i0], T.uint32), T.int32))), ((T.cast(v27[i0], T.float32)) - v36[i0]), (-v36[i0]))), T.float16))
+                    arg6[((((0 + i0) + (v15)) + (v33)) + (v34))] = (T.cast((T.if_then_else(((v32) == (T.reinterpret(T.cast(v19[i0], T.uint32), T.int32))), ((T.cast(v27[i0], T.float32)) - v36[i0]), (-v36[i0]))), T.float16))
 
 _compiled_launch_hecbench_master_cross_entropy_loss_bwd_f16 = None
 def run(*args):

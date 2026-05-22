@@ -78,11 +78,11 @@ def launch_hecbench_master_tensorT_transpose(arg0: T.Tensor((D0_0,), T.int32), a
                     # v47 = ptr(arg6, v39)
                     # v49 = ptr(arg5, v39)
                     for i0 in T.Parallel(256):
-                        v40[i0] = (v40[i0] + ((T.if_then_else((((0 + i0) + (v36)) < (5863)), arg5[v39], 0)) * (v42[i0] - ((T.cast(((T.cast(v42[i0], T.float32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg3[v39], 0))), T.int32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg1[v39], 0))))))
+                        v40[i0] = (T.if_then_else((((0 + i0) + (v36)) < (5863)), (v40[i0] + ((T.if_then_else((((0 + i0) + (v36)) < (5863)), arg5[v39], 0)) * (v42[i0] - ((T.cast(((T.cast(v42[i0], T.float32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg3[v39], 0))), T.int32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg1[v39], 0)))))), v40[i0]))
                     for i0 in T.Parallel(256):
-                        v41[i0] = (v41[i0] + ((T.if_then_else((((0 + i0) + (v36)) < (5863)), arg6[v39], 0)) * (v42[i0] - ((T.cast(((T.cast(v42[i0], T.float32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg3[v39], 0))), T.int32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg1[v39], 0))))))
+                        v41[i0] = (T.if_then_else((((0 + i0) + (v36)) < (5863)), (v41[i0] + ((T.if_then_else((((0 + i0) + (v36)) < (5863)), arg6[v39], 0)) * (v42[i0] - ((T.cast(((T.cast(v42[i0], T.float32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg3[v39], 0))), T.int32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg1[v39], 0)))))), v41[i0]))
                     for i0 in T.Parallel(256):
-                        v42[i0] = (T.cast(((T.cast(v42[i0], T.float32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg3[v39], 0))), T.int32))
+                        v42[i0] = (T.if_then_else((((0 + i0) + (v36)) < (5863)), (T.cast(((T.cast(v42[i0], T.float32)) * (T.if_then_else((((0 + i0) + (v36)) < (5863)), arg3[v39], 0))), T.int32)), v42[i0]))
                 # v51 = ptr(v11, _26)
                 # v52 = ptr(arg8, _25)
                 for i0 in T.Parallel(256):

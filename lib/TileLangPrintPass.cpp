@@ -38,6 +38,16 @@ using tilelang::shapeTuple;
 using tilelang::tileLangType;
 using tilelang::valueLiteral;
 
+static std::optional<int64_t> constantIntValue(Value V) {
+  auto Constant = V.getDefiningOp<arith::ConstantOp>();
+  if (!Constant)
+    return std::nullopt;
+  auto Int = dyn_cast<IntegerAttr>(Constant.getValue());
+  if (!Int)
+    return std::nullopt;
+  return Int.getInt();
+}
+
 class TileLangPrinter {
 public:
   TileLangPrinter(ModuleOp Module, raw_ostream &OS) : Module(Module), OS(OS) {}
@@ -238,9 +248,9 @@ private:
                arith::TruncIOp, arith::ExtFOp, arith::TruncFOp,
                arith::SIToFPOp, arith::FPToSIOp, arith::FPToUIOp,
                arith::BitcastOp, math::AbsFOp, math::ExpOp, math::SinOp,
-               math::CosOp, math::SqrtOp, math::LogOp, math::TanhOp,
-               math::ErfOp, math::RsqrtOp, math::RoundEvenOp, math::PowFOp,
-               tile::CastOp, tile::SelectOp, tile::SplatOp,
+               math::CosOp, math::SqrtOp, math::LogOp, math::FloorOp,
+               math::TanhOp, math::ErfOp, math::RsqrtOp, math::RoundEvenOp,
+               math::PowFOp, tile::CastOp, tile::SelectOp, tile::SplatOp,
                tile::ExpandDimsOp, tile::BroadcastOp, tile::ReshapeOp,
                tile::TransOp>(Op);
   }
@@ -800,20 +810,27 @@ private:
   bool printHost(func::FuncOp Func) {
     resetNames();
 
-    affine::AffineParallelOp Launch;
+    Operation *Launch = nullptr;
     func::CallOp LaunchCall;
     for (Operation &Op : Func.getBody().front().without_terminator()) {
-      auto Parallel = dyn_cast<affine::AffineParallelOp>(Op);
-      if (!Parallel)
-        continue;
-      for (Operation &Nested : Parallel.getBody()->without_terminator()) {
-        if (auto Call = dyn_cast<func::CallOp>(Nested)) {
-          Launch = Parallel;
-          LaunchCall = Call;
-          break;
+      if (auto Parallel = dyn_cast<affine::AffineParallelOp>(Op)) {
+        for (Operation &Nested : Parallel.getBody()->without_terminator()) {
+          if (auto Call = dyn_cast<func::CallOp>(Nested)) {
+            Launch = Parallel.getOperation();
+            LaunchCall = Call;
+            break;
+          }
+        }
+      } else if (auto Parallel = dyn_cast<scf::ParallelOp>(Op)) {
+        for (Operation &Nested : Parallel.getBody()->without_terminator()) {
+          if (auto Call = dyn_cast<func::CallOp>(Nested)) {
+            Launch = Parallel.getOperation();
+            LaunchCall = Call;
+            break;
+          }
         }
       }
-      if (Launch)
+      if (LaunchCall)
         break;
     }
 
@@ -876,9 +893,9 @@ private:
     OS << llvm::join(Args, ", ") << "):\n";
   }
 
-  void printPrefix(func::FuncOp Func, affine::AffineParallelOp Launch) {
+  void printPrefix(func::FuncOp Func, Operation *Launch) {
     for (Operation &Op : Func.getBody().front().without_terminator()) {
-      if (&Op == Launch.getOperation())
+      if (&Op == Launch)
         break;
       if (recordHostPrefix(Op, Func))
         continue;
@@ -890,20 +907,47 @@ private:
     }
   }
 
-  void printKernel(func::FuncOp HostFunc, affine::AffineParallelOp Launch,
+  std::string scfParallelTripCount(Value Lower, Value Upper, Value Step) {
+    std::optional<int64_t> LowerValue = constantIntValue(Lower);
+    std::optional<int64_t> StepValue = constantIntValue(Step);
+    if (LowerValue && *LowerValue == 0 && StepValue && *StepValue == 1)
+      return name(Upper);
+
+    std::string LowerName = name(Lower);
+    std::string UpperName = name(Upper);
+    std::string StepName = name(Step);
+    return "T.ceildiv(" + UpperName + " - " + LowerName + ", " + StepName + ")";
+  }
+
+  void printKernel(func::FuncOp HostFunc, Operation *Launch,
                    func::CallOp LaunchCall, func::FuncOp BlockFunc) {
     SmallVector<std::string, 3> Grid;
-    AffineMap UpperMap = Launch.getUpperBoundsMap();
-    for (AffineExpr Expr : UpperMap.getResults()) {
-      SmallVector<std::string, 4> Dims;
-      SmallVector<std::string, 4> Symbols;
-      for (Value Operand : Launch.getUpperBoundsOperands())
-        Symbols.push_back(name(Operand));
-      Grid.push_back(affineExpr(Expr, Dims, Symbols));
+    if (auto AffineLaunch = dyn_cast<affine::AffineParallelOp>(Launch)) {
+      AffineMap UpperMap = AffineLaunch.getUpperBoundsMap();
+      for (AffineExpr Expr : UpperMap.getResults()) {
+        SmallVector<std::string, 4> Dims;
+        SmallVector<std::string, 4> Symbols;
+        for (Value Operand : AffineLaunch.getUpperBoundsOperands())
+          Symbols.push_back(name(Operand));
+        Grid.push_back(affineExpr(Expr, Dims, Symbols));
+      }
+    } else if (auto ScfLaunch = dyn_cast<scf::ParallelOp>(Launch)) {
+      for (auto It :
+           llvm::seq<unsigned>(0, ScfLaunch.getInductionVars().size())) {
+        Grid.push_back(scfParallelTripCount(ScfLaunch.getLowerBound()[It],
+                                            ScfLaunch.getUpperBound()[It],
+                                            ScfLaunch.getStep()[It]));
+      }
     }
 
     SmallVector<std::string, 3> Blocks;
-    for (auto It : llvm::enumerate(Launch.getIVs())) {
+    SmallVector<Value, 3> IVs;
+    if (auto AffineLaunch = dyn_cast<affine::AffineParallelOp>(Launch))
+      IVs.append(AffineLaunch.getIVs().begin(), AffineLaunch.getIVs().end());
+    else if (auto ScfLaunch = dyn_cast<scf::ParallelOp>(Launch))
+      IVs.append(ScfLaunch.getInductionVars().begin(),
+                 ScfLaunch.getInductionVars().end());
+    for (auto It : llvm::enumerate(IVs)) {
       std::string Block = "block_" + std::string(1, char('x' + It.index()));
       Blocks.push_back(Block);
       BlockIds.push_back(Block);
@@ -1117,6 +1161,9 @@ private:
                             Indent);
     if (auto Log = dyn_cast<math::LogOp>(Op))
       return printCallUnary(Log.getResult(), "T.log", Log.getOperand(), Indent);
+    if (auto Floor = dyn_cast<math::FloorOp>(Op))
+      return printCallUnary(Floor.getResult(), "T.floor", Floor.getOperand(),
+                            Indent);
     if (auto Tanh = dyn_cast<math::TanhOp>(Op))
       return printCallUnary(Tanh.getResult(), "T.tanh", Tanh.getOperand(),
                             Indent);

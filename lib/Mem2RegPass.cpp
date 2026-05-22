@@ -597,6 +597,14 @@ public:
       eraseDeadLocalMakePtrs();
     }
 
+    bool LocalForwardChanged = runLocalStoreForwardPhase();
+    Changed |= LocalForwardChanged;
+    if (LocalForwardChanged) {
+      eraseDeadLocalStores();
+      eraseDeadLocalAddressOps();
+      eraseDeadLocalMakePtrs();
+    }
+
     bool StagedChanged = runStagedLocalForwardPhase();
     Changed |= StagedChanged;
     if (StagedChanged) {
@@ -1577,6 +1585,89 @@ private:
       return true;
     }
     return false;
+  }
+
+  bool hasInterveningAliasStore(tile::StoreOp Store, tile::LoadOp Load,
+                                const MemoryAccess &LoadAccess) {
+    for (Operation *Op = Store->getNextNode(); Op && Op != Load.getOperation();
+         Op = Op->getNextNode()) {
+      bool HasAlias = false;
+      Op->walk([&](tile::StoreOp NestedStore) {
+        if (HasAlias)
+          return;
+        FailureOr<MemoryAccess> StoreAccess = accessFor(NestedStore, Analysis);
+        if (succeeded(StoreAccess) &&
+            classifyAlias(*StoreAccess, LoadAccess) != AliasResult::NoAlias)
+          HasAlias = true;
+      });
+      if (HasAlias)
+        return true;
+    }
+    return false;
+  }
+
+  bool forwardOneLocalStoreLoad(tile::LoadOp Load) {
+    if (Load.getOther())
+      return false;
+
+    FailureOr<MemoryAccess> LoadAccess = accessFor(Load, Analysis);
+    if (failed(LoadAccess) || !isLocalAccess(*LoadAccess))
+      return false;
+
+    SmallVector<tile::StoreOp, 8> LocalStores;
+    Func.walk([&](tile::StoreOp Store) {
+      FailureOr<MemoryAccess> StoreAccess = accessFor(Store, Analysis);
+      if (succeeded(StoreAccess) &&
+          StoreAccess->Image.Base == LoadAccess->Image.Base)
+        LocalStores.push_back(Store);
+    });
+
+    for (tile::StoreOp Store : llvm::reverse(LocalStores)) {
+      if (Store->getBlock() != Load->getBlock() ||
+          !Store->isBeforeInBlock(Load))
+        continue;
+
+      FailureOr<MemoryAccess> StoreAccess = accessFor(Store, Analysis);
+      if (failed(StoreAccess))
+        return false;
+
+      AliasResult Alias = classifyAlias(*StoreAccess, *LoadAccess);
+      if (Alias == AliasResult::NoAlias)
+        continue;
+      if (Alias != AliasResult::MustAlias ||
+          !canReadStoredMask(StoreAccess->Mask, LoadAccess->Mask))
+        return false;
+      if (hasInterveningAliasStore(Store, Load, *LoadAccess))
+        return false;
+
+      OpBuilder Builder(Load);
+      IRMapping Mapping;
+      MemoryState State{*StoreAccess, Store.getValue()};
+      Value Replacement =
+          materializeRead(State, *LoadAccess, Load, Builder, Mapping);
+      if (!Replacement)
+        return false;
+
+      Load.getResult().replaceAllUsesWith(Replacement);
+      Load.erase();
+      return true;
+    }
+    return false;
+  }
+
+  bool runLocalStoreForwardPhase() {
+    SmallVector<tile::LoadOp, 32> Loads;
+    Func.walk([&](tile::LoadOp Load) {
+      if (localMakePtrBase(Load.getPtr()))
+        Loads.push_back(Load);
+    });
+
+    bool Changed = false;
+    for (tile::LoadOp Load : Loads) {
+      if (Load->getBlock())
+        Changed |= forwardOneLocalStoreLoad(Load);
+    }
+    return Changed;
   }
 
   bool runStagedLocalForwardPhase() {

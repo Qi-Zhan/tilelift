@@ -103,13 +103,15 @@ def launch_hecbench_master_upsample_backward1_kernel(arg0, arg1, arg2, arg3, arg
             v85 = arg1 + v84
             v86 = tl.load(v85, mask=v69)
             v87 = v77 + v86
-            v77 = v87
-        v74 = v77
-    v88 = v64 + v57
-    v89 = v88 + v48
-    v90 = v89 + v38
-    v91 = arg0 + v90
-    tl.store(v91, v74, mask=v69)
+            v88 = tl.where(v69, v87, v77)
+            v77 = v88
+        v89 = tl.where(v69, v77, v74)
+        v74 = v89
+    v90 = v64 + v57
+    v91 = v90 + v48
+    v92 = v91 + v38
+    v93 = arg0 + v92
+    tl.store(v93, v74, mask=v69)
 
 def launch_hecbench_master_upsample_backward1(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 255

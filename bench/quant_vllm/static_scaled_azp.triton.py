@@ -37,10 +37,10 @@ def launch_hecbench_master_quant_vllm_static_scaled_azp_f32_kernel(arg0, arg1, a
         v19 = v17 // v18
         v20 = tl.full((1024,), v13, tl.int32)
         v21 = v20 < v19
-        v22 = v13 * v1
+        v22 = v11 * v0
         v23 = tl.full((1024,), v22, tl.int32)
         v24 = v12 + v23
-        v25 = v11 * v0
+        v25 = v13 * v1
         v26 = tl.full((1024,), v25, tl.int32)
         v27 = v24 + v26
         v28 = arg0 + v27

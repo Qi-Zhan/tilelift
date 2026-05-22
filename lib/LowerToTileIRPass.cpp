@@ -22,6 +22,7 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -173,9 +174,8 @@ private:
         .Case<scf::ForOp>([&](auto For) { return executeScfFor(For); })
         .Case<scf::IfOp>([&](auto If) { return executeScfIf(If); })
         .Case<scf::ParallelOp>(
-            [&](auto Parallel) { return executeUnsupported(Parallel); })
-        .Case<scf::WhileOp>(
-            [&](auto While) { return executeUnsupported(While); })
+            [&](auto Parallel) { return executeScfParallel(Parallel); })
+        .Case<scf::WhileOp>([&](auto While) { return executeScfWhile(While); })
         .Case<memref::AllocaScopeOp>(
             [&](auto Scope) { return executeAllocaScope(Scope); })
         .Default([&](Operation *Leaf) { return executeLeaf(*Leaf); });
@@ -237,6 +237,80 @@ private:
     EraseRoots.push_back(Parallel.getOperation());
     EraseRootSet.insert(Parallel.getOperation());
     return success();
+  }
+
+  LogicalResult executeScfParallel(scf::ParallelOp Parallel) {
+    FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>> Bounds =
+        lowerScfParallelBounds(Parallel);
+    if (failed(Bounds))
+      return failure();
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == Parallel->getBlock())
+      Builder.setInsertionPoint(Parallel);
+
+    ThreadContext Context;
+    Context.Scope = Parallel.getOperation();
+    Context.Bounds = std::move(*Bounds);
+
+    for (auto It : llvm::enumerate(Parallel.getInductionVars())) {
+      Value IV = It.value();
+      Value Coordinate = emitDomainCoordinate(
+          Parallel.getLoc(), IV.getType(), Context.Bounds, It.index(), *Parallel);
+      bindValue(IV, Coordinate);
+      Context.IVs.push_back(IV);
+      Context.Coordinates.push_back(Coordinate);
+    }
+    Context.LaneIndex = Context.Coordinates.front();
+    Context.LaneAxis = 0;
+
+    ContextStack.push_back(std::move(Context));
+    std::optional<Value> SavedMask = CurrentMask;
+    if (failed(executeRegion(Parallel.getRegion())))
+      return failure();
+    CurrentMask = SavedMask;
+    for (Value IV : ContextStack.back().IVs)
+      ValueMap.erase(IV);
+    ContextStack.pop_back();
+
+    EraseRoots.push_back(Parallel.getOperation());
+    EraseRootSet.insert(Parallel.getOperation());
+    return success();
+  }
+
+  FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>>
+  lowerScfParallelBounds(scf::ParallelOp Parallel) {
+    if (Parallel.getNumReductions() != 0)
+      return Parallel.emitError(
+          "tilelift lower does not support scf.parallel reductions");
+
+    if (Parallel.getLowerBound().size() != Parallel.getInductionVars().size() ||
+        Parallel.getUpperBound().size() != Parallel.getInductionVars().size() ||
+        Parallel.getStep().size() != Parallel.getInductionVars().size())
+      return Parallel.emitError(
+          "tilelift lower requires one scf.parallel bound per IV");
+
+    SmallVector<std::pair<int64_t, int64_t>, 4> Bounds;
+    for (auto It : llvm::seq<unsigned>(0, Parallel.getInductionVars().size())) {
+      Value Lower = materializeLoopBound(Parallel.getLowerBound()[It], *Parallel);
+      Value Upper = materializeLoopBound(Parallel.getUpperBound()[It], *Parallel);
+      Value Step = materializeLoopBound(Parallel.getStep()[It], *Parallel);
+
+      std::optional<int64_t> LowerValue = constantIntValue(Lower);
+      std::optional<int64_t> UpperValue = constantIntValue(Upper);
+      std::optional<int64_t> StepValue = constantIntValue(Step);
+      if (!LowerValue || !UpperValue || !StepValue)
+        return Parallel.emitError(
+            "tilelift lower requires statically bounded scf.parallel");
+      if (*StepValue != 1)
+        return Parallel.emitError(
+            "tilelift lower requires unit-step scf.parallel");
+      if (*UpperValue <= *LowerValue)
+        return Parallel.emitError(
+            "tilelift lower requires positive scf.parallel bounds");
+      Bounds.push_back({*LowerValue, *UpperValue});
+    }
+    return Bounds;
   }
 
   FailureOr<SmallVector<std::pair<int64_t, int64_t>, 4>>
@@ -520,24 +594,34 @@ private:
     if (!MaxTrip) {
       auto LookupValueBounds = [&](Value V) { return integerBoundsForValue(V); };
       FailureOr<int64_t> AnalyzedTrip =
-          analyzeMaxTripCount(Lower, Upper, Step, LookupValueBounds);
+          analyzeMaxTripCount(For.getLowerBound(), For.getUpperBound(),
+                              For.getStep(), LookupValueBounds);
       if (succeeded(AnalyzedTrip))
         MaxTrip = *AnalyzedTrip;
     }
-    if (!MaxTrip)
-      return For.emitError("tilelift lower requires scalar loop bounds");
 
     OpBuilder::InsertionGuard Guard(Builder);
     if (Builder.getInsertionBlock() == For->getBlock())
       Builder.setInsertionPoint(For);
 
+    Value Max;
+    if (MaxTrip) {
+      Max = Builder.create<arith::ConstantIndexOp>(For.getLoc(), *MaxTrip);
+    } else {
+      Max = buildDynamicNormalizedTripCount(For, Upper, Step);
+      if (!Max)
+        return For.emitError("tilelift lower requires scalar loop bounds");
+    }
+
     Value Zero = Builder.create<arith::ConstantIndexOp>(For.getLoc(), 0);
-    Value Max = Builder.create<arith::ConstantIndexOp>(For.getLoc(), *MaxTrip);
     Value One = Builder.create<arith::ConstantIndexOp>(For.getLoc(), 1);
     auto NewFor = Builder.create<scf::ForOp>(For.getLoc(), Zero, Max, One, Inits);
 
     Operation *Terminator = terminatorOrNull(*NewFor.getBody());
-    Builder.setInsertionPoint(Terminator);
+    if (Terminator)
+      Builder.setInsertionPoint(Terminator);
+    else
+      Builder.setInsertionPointToEnd(NewFor.getBody());
     Value Iter = NewFor.getInductionVar();
     Value ScaledIter = Iter;
     coerceBinaryOperands(For.getLoc(), ScaledIter, Step, *For);
@@ -578,6 +662,203 @@ private:
     return success();
   }
 
+  Value integerConstantLike(Location Loc, Type Ty, int64_t Value,
+                            Operation &ErrorOp) {
+    if (Ty.isIndex())
+      return Builder.create<arith::ConstantIndexOp>(Loc, Value);
+    if (auto IntTy = dyn_cast<IntegerType>(Ty))
+      return Builder.create<arith::ConstantIntOp>(Loc, Value, IntTy.getWidth());
+    fail(ErrorOp, "tilelift lower requires integer loop bounds");
+  }
+
+  std::optional<int64_t> constantLowerBound(Value V) const {
+    if (std::optional<IntegerValueBounds> Bounds = integerBoundsForValue(V))
+      if (Bounds->Lower)
+        return *Bounds->Lower;
+
+    if (std::optional<int64_t> Constant = constantIntValue(V))
+      return *Constant;
+
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+      return constantLowerBound(Cast.getIn());
+    if (auto Cast = V.getDefiningOp<arith::IndexCastUIOp>())
+      return constantLowerBound(Cast.getIn());
+    if (auto Ext = V.getDefiningOp<arith::ExtSIOp>())
+      return constantLowerBound(Ext.getIn());
+    if (auto Ext = V.getDefiningOp<arith::ExtUIOp>())
+      return constantLowerBound(Ext.getIn());
+    if (auto Trunc = V.getDefiningOp<arith::TruncIOp>())
+      return constantLowerBound(Trunc.getIn());
+
+    if (auto Add = V.getDefiningOp<arith::AddIOp>()) {
+      std::optional<int64_t> Lhs = constantLowerBound(Add.getLhs());
+      std::optional<int64_t> Rhs = constantLowerBound(Add.getRhs());
+      if (Lhs && Rhs)
+        return *Lhs + *Rhs;
+    }
+
+    if (auto Sub = V.getDefiningOp<arith::SubIOp>()) {
+      std::optional<int64_t> Lhs = constantLowerBound(Sub.getLhs());
+      std::optional<int64_t> RhsMax = constantUpperBound(Sub.getRhs());
+      if (Lhs && RhsMax)
+        return *Lhs - *RhsMax;
+    }
+
+    if (auto Mul = V.getDefiningOp<arith::MulIOp>()) {
+      Value Factor = Mul.getLhs();
+      std::optional<int64_t> Constant = constantIntValue(Mul.getRhs());
+      if (!Constant) {
+        Factor = Mul.getRhs();
+        Constant = constantIntValue(Mul.getLhs());
+      }
+      if (Constant && *Constant >= 0) {
+        std::optional<int64_t> FactorLower = constantLowerBound(Factor);
+        if (FactorLower)
+          return *FactorLower * *Constant;
+      }
+    }
+
+    if (auto Rem = V.getDefiningOp<arith::RemSIOp>()) {
+      std::optional<int64_t> Divisor = constantIntValue(Rem.getRhs());
+      std::optional<int64_t> DividendLower = constantLowerBound(Rem.getLhs());
+      if (Divisor && *Divisor > 0 && DividendLower && *DividendLower >= 0)
+        return 0;
+    }
+
+    if (auto Rem = V.getDefiningOp<arith::RemUIOp>()) {
+      std::optional<int64_t> Divisor = constantIntValue(Rem.getRhs());
+      if (Divisor && *Divisor > 0)
+        return 0;
+    }
+
+    if (auto Div = V.getDefiningOp<arith::DivSIOp>()) {
+      std::optional<int64_t> Divisor = constantIntValue(Div.getRhs());
+      std::optional<int64_t> DividendLower = constantLowerBound(Div.getLhs());
+      if (Divisor && *Divisor > 0 && DividendLower && *DividendLower >= 0)
+        return *DividendLower / *Divisor;
+    }
+
+    if (auto Select = V.getDefiningOp<arith::SelectOp>()) {
+      std::optional<int64_t> TrueLower =
+          constantLowerBound(Select.getTrueValue());
+      std::optional<int64_t> FalseLower =
+          constantLowerBound(Select.getFalseValue());
+      if (TrueLower && FalseLower)
+        return std::min(*TrueLower, *FalseLower);
+    }
+
+    return std::nullopt;
+  }
+
+  std::optional<int64_t> constantUpperBound(Value V) const {
+    if (std::optional<IntegerValueBounds> Bounds = integerBoundsForValue(V))
+      if (Bounds->Upper)
+        return *Bounds->Upper;
+
+    if (std::optional<int64_t> Constant = constantIntValue(V))
+      return *Constant;
+
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+      return constantUpperBound(Cast.getIn());
+    if (auto Cast = V.getDefiningOp<arith::IndexCastUIOp>())
+      return constantUpperBound(Cast.getIn());
+    if (auto Ext = V.getDefiningOp<arith::ExtSIOp>())
+      return constantUpperBound(Ext.getIn());
+    if (auto Ext = V.getDefiningOp<arith::ExtUIOp>())
+      return constantUpperBound(Ext.getIn());
+    if (auto Trunc = V.getDefiningOp<arith::TruncIOp>())
+      return constantUpperBound(Trunc.getIn());
+
+    if (auto Add = V.getDefiningOp<arith::AddIOp>()) {
+      std::optional<int64_t> Lhs = constantUpperBound(Add.getLhs());
+      std::optional<int64_t> Rhs = constantUpperBound(Add.getRhs());
+      if (Lhs && Rhs)
+        return *Lhs + *Rhs;
+    }
+
+    if (auto Sub = V.getDefiningOp<arith::SubIOp>()) {
+      std::optional<int64_t> Lhs = constantUpperBound(Sub.getLhs());
+      std::optional<int64_t> RhsLower = constantLowerBound(Sub.getRhs());
+      if (Lhs && RhsLower)
+        return *Lhs - *RhsLower;
+    }
+
+    if (auto Mul = V.getDefiningOp<arith::MulIOp>()) {
+      Value Factor = Mul.getLhs();
+      std::optional<int64_t> Constant = constantIntValue(Mul.getRhs());
+      if (!Constant) {
+        Factor = Mul.getRhs();
+        Constant = constantIntValue(Mul.getLhs());
+      }
+      if (Constant && *Constant >= 0) {
+        std::optional<int64_t> FactorUpper = constantUpperBound(Factor);
+        if (FactorUpper)
+          return *FactorUpper * *Constant;
+      }
+    }
+
+    if (auto Rem = V.getDefiningOp<arith::RemSIOp>()) {
+      std::optional<int64_t> Divisor = constantIntValue(Rem.getRhs());
+      std::optional<int64_t> DividendLower = constantLowerBound(Rem.getLhs());
+      if (Divisor && *Divisor > 0 && DividendLower && *DividendLower >= 0)
+        return *Divisor - 1;
+    }
+
+    if (auto Rem = V.getDefiningOp<arith::RemUIOp>()) {
+      std::optional<int64_t> Divisor = constantIntValue(Rem.getRhs());
+      if (Divisor && *Divisor > 0)
+        return *Divisor - 1;
+    }
+
+    if (auto Div = V.getDefiningOp<arith::DivSIOp>()) {
+      std::optional<int64_t> Divisor = constantIntValue(Div.getRhs());
+      std::optional<int64_t> DividendUpper = constantUpperBound(Div.getLhs());
+      if (Divisor && *Divisor > 0 && DividendUpper && *DividendUpper >= 0)
+        return *DividendUpper / *Divisor;
+    }
+
+    if (auto Select = V.getDefiningOp<arith::SelectOp>()) {
+      std::optional<int64_t> TrueUpper =
+          constantUpperBound(Select.getTrueValue());
+      std::optional<int64_t> FalseUpper =
+          constantUpperBound(Select.getFalseValue());
+      if (TrueUpper && FalseUpper)
+        return std::max(*TrueUpper, *FalseUpper);
+    }
+
+    return std::nullopt;
+  }
+
+  Value buildDynamicNormalizedTripCount(scf::ForOp For, Value Upper,
+                                        Value Step) {
+    if (isa<ShapedType>(Upper.getType()))
+      return Value();
+
+    std::optional<int64_t> StepValue = constantIntValue(Step);
+    if (!StepValue || *StepValue <= 0)
+      return Value();
+
+    std::optional<int64_t> LowerMin = constantLowerBound(For.getLowerBound());
+    if (!LowerMin)
+      return Value();
+
+    Location Loc = For.getLoc();
+    Value LowerMinValue = integerConstantLike(Loc, Upper.getType(), *LowerMin, *For);
+    Value Span = Builder.create<arith::SubIOp>(Loc, Upper, LowerMinValue);
+    Value Zero = integerConstantLike(Loc, Upper.getType(), 0, *For);
+    Value IsNegative = Builder.create<arith::CmpIOp>(
+        Loc, arith::CmpIPredicate::slt, Span, Zero);
+    Value PositiveSpan =
+        Builder.create<arith::SelectOp>(Loc, IsNegative, Zero, Span);
+    Value StepMinusOne =
+        integerConstantLike(Loc, Upper.getType(), *StepValue - 1, *For);
+    Value Numerator =
+        Builder.create<arith::AddIOp>(Loc, PositiveSpan, StepMinusOne);
+    Value StepValueOp = integerConstantLike(Loc, Upper.getType(), *StepValue, *For);
+    return Builder.create<arith::DivSIOp>(Loc, Numerator, StepValueOp)
+        .getResult();
+  }
+
   LogicalResult lowerLoopBody(Region &OldRegion, Block *NewBody,
                               ResultRange NewResults,
                               StringRef YieldOpName) {
@@ -603,11 +884,24 @@ private:
     Builder.setInsertionPointToEnd(NewBody);
 
     SmallVector<Value, 4> YieldValues;
-    for (auto It : llvm::zip_equal(OldTerminator->getOperands(), NewResults)) {
-      Value YieldValue = materializeOperand(std::get<0>(It), *OldTerminator);
-      YieldValues.push_back(coerceValueToType(
-          OldTerminator->getLoc(), YieldValue, std::get<1>(It).getType(),
-          *OldTerminator));
+    for (auto It : llvm::enumerate(
+             llvm::zip_equal(OldTerminator->getOperands(), NewResults))) {
+      Value YieldValue =
+          materializeOperand(std::get<0>(It.value()), *OldTerminator);
+      YieldValue = coerceValueToType(
+          OldTerminator->getLoc(), YieldValue, std::get<1>(It.value()).getType(),
+          *OldTerminator);
+      if (CurrentMask && NewBody->getNumArguments() > It.index() + 1) {
+        Value Previous = NewBody->getArgument(It.index() + 1);
+        Value Mask = *CurrentMask;
+        coerceBinaryOperands(OldTerminator->getLoc(), YieldValue, Previous,
+                             *OldTerminator);
+        coerceBinaryOperands(OldTerminator->getLoc(), Mask, YieldValue,
+                             *OldTerminator);
+        YieldValue = Builder.create<arith::SelectOp>(
+            OldTerminator->getLoc(), Mask, YieldValue, Previous);
+      }
+      YieldValues.push_back(YieldValue);
     }
 
     if (YieldOpName == affine::AffineYieldOp::getOperationName()) {
@@ -1563,6 +1857,184 @@ private:
     return success();
   }
 
+  bool isConstantInt(Value V, int64_t Expected) const {
+    std::optional<int64_t> Value = constantIntValue(V);
+    return Value && *Value == Expected;
+  }
+
+  bool predicateContainsOneTripGuard(Value Predicate,
+                                     BlockArgument Counter) const {
+    if (auto And = Predicate.getDefiningOp<arith::AndIOp>())
+      return predicateContainsOneTripGuard(And.getLhs(), Counter) ||
+             predicateContainsOneTripGuard(And.getRhs(), Counter);
+
+    auto Cmp = Predicate.getDefiningOp<arith::CmpIOp>();
+    if (!Cmp)
+      return false;
+    if ((Cmp.getPredicate() == arith::CmpIPredicate::slt ||
+         Cmp.getPredicate() == arith::CmpIPredicate::ult) &&
+        Cmp.getLhs() == Counter && isConstantInt(Cmp.getRhs(), 1))
+      return true;
+    return false;
+  }
+
+  bool isIncrementOf(Value V, Value Base) const {
+    auto Add = V.getDefiningOp<arith::AddIOp>();
+    if (!Add)
+      return false;
+    return (Add.getLhs() == Base && isConstantInt(Add.getRhs(), 1)) ||
+           (Add.getRhs() == Base && isConstantInt(Add.getLhs(), 1));
+  }
+
+  std::optional<unsigned> forwardedIndexForBeforeArg(scf::ConditionOp Condition,
+                                                     BlockArgument Arg) const {
+    for (auto It : llvm::enumerate(Condition.getArgs())) {
+      if (It.value() == Arg)
+        return It.index();
+    }
+    return std::nullopt;
+  }
+
+  bool isAtMostOneScfWhile(scf::WhileOp While) const {
+    if (!While.getBefore().hasOneBlock() || !While.getAfter().hasOneBlock())
+      return false;
+
+    auto Condition =
+        dyn_cast<scf::ConditionOp>(While.getBeforeBody()->getTerminator());
+    auto Yield = dyn_cast<scf::YieldOp>(While.getAfterBody()->getTerminator());
+    if (!Condition || !Yield)
+      return false;
+
+    for (auto It : llvm::enumerate(While.getBeforeBody()->getArguments())) {
+      BlockArgument BeforeArg = It.value();
+      if (!isConstantInt(While.getOperand(It.index()), 0))
+        continue;
+      if (!predicateContainsOneTripGuard(Condition.getCondition(), BeforeArg))
+        continue;
+
+      std::optional<unsigned> ForwardedIndex =
+          forwardedIndexForBeforeArg(Condition, BeforeArg);
+      if (!ForwardedIndex || *ForwardedIndex >=
+                                While.getAfterBody()->getNumArguments())
+        continue;
+
+      BlockArgument AfterArg =
+          While.getAfterBody()->getArgument(*ForwardedIndex);
+      if (It.index() < Yield.getNumOperands() &&
+          isIncrementOf(Yield.getOperand(It.index()), AfterArg))
+        return true;
+    }
+    return false;
+  }
+
+  struct WhileBeforeState {
+    Value Condition;
+    SmallVector<Value, 4> Forwarded;
+  };
+
+  FailureOr<WhileBeforeState> evaluateWhileBefore(scf::WhileOp While,
+                                                  ValueRange BeforeValues) {
+    Block &Before = *While.getBeforeBody();
+    if (Before.getNumArguments() != BeforeValues.size())
+      return failure();
+
+    SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
+    for (auto It : llvm::zip_equal(Before.getArguments(), BeforeValues)) {
+      saveBinding(std::get<0>(It), SavedBindings);
+      bindValue(std::get<0>(It), std::get<1>(It));
+    }
+
+    for (Operation &Op : llvm::make_early_inc_range(Before.without_terminator())) {
+      alignInsertionPointBefore(Op);
+      if (failed(executeOperation(Op))) {
+        restoreBindings(SavedBindings);
+        return failure();
+      }
+    }
+
+    auto Condition = dyn_cast<scf::ConditionOp>(Before.getTerminator());
+    if (!Condition) {
+      restoreBindings(SavedBindings);
+      return failure();
+    }
+
+    WhileBeforeState State;
+    State.Condition = materializeOperand(Condition.getCondition(), *While);
+    for (Value Operand : Condition.getArgs())
+      State.Forwarded.push_back(materializeOperand(Operand, *While));
+
+    restoreBindings(SavedBindings);
+    return State;
+  }
+
+  LogicalResult executeScfWhile(scf::WhileOp While) {
+    if (!isAtMostOneScfWhile(While))
+      return executeUnsupported(While);
+
+    SmallVector<Value, 4> InitialBefore = lowerLoopInits(While.getInits(), *While);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == While->getBlock())
+      Builder.setInsertionPoint(While);
+
+    FailureOr<WhileBeforeState> Initial =
+        evaluateWhileBefore(While, InitialBefore);
+    if (failed(Initial))
+      return failure();
+
+    Block &After = *While.getAfterBody();
+    auto Yield = dyn_cast<scf::YieldOp>(After.getTerminator());
+    if (!Yield)
+      return executeUnsupported(While);
+
+    SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
+    for (auto It : llvm::zip_equal(After.getArguments(), Initial->Forwarded)) {
+      saveBinding(std::get<0>(It), SavedBindings);
+      bindValue(std::get<0>(It), std::get<1>(It));
+    }
+
+    std::optional<Value> SavedMask = CurrentMask;
+    CurrentMask = combinePredicates(While.getLoc(), SavedMask, Initial->Condition);
+    for (Operation &Op : llvm::make_early_inc_range(After.without_terminator())) {
+      alignInsertionPointBefore(Op);
+      if (failed(executeOperation(Op))) {
+        CurrentMask = SavedMask;
+        restoreBindings(SavedBindings);
+        return failure();
+      }
+    }
+
+    SmallVector<Value, 4> NextBefore;
+    for (Value Operand : Yield.getOperands())
+      NextBefore.push_back(materializeOperand(Operand, *While));
+    CurrentMask = SavedMask;
+    restoreBindings(SavedBindings);
+
+    FailureOr<WhileBeforeState> AfterOne = evaluateWhileBefore(While, NextBefore);
+    if (failed(AfterOne))
+      return failure();
+
+    if (Initial->Forwarded.size() != While.getNumResults() ||
+        AfterOne->Forwarded.size() != While.getNumResults())
+      return executeUnsupported(While);
+
+    for (auto It : llvm::seq<unsigned>(0, While.getNumResults())) {
+      Value ThenValue = AfterOne->Forwarded[It];
+      Value ElseValue = Initial->Forwarded[It];
+      coerceBinaryOperands(While.getLoc(), ThenValue, ElseValue, *While);
+      Value Condition = Initial->Condition;
+      if (auto Shape = rankedShape(ThenValue.getType()))
+        Condition = coerceToShape(While.getLoc(), Condition, *Shape, *While);
+      Value Result = Builder.create<arith::SelectOp>(
+          While.getLoc(), Condition, ThenValue, ElseValue);
+      bindValue(While.getResult(It), Result);
+    }
+
+    EraseRoots.push_back(While.getOperation());
+    EraseRootSet.insert(While.getOperation());
+    return success();
+  }
+
   LogicalResult executeScfIf(scf::IfOp If) {
     if (ContextStack.empty())
       return executeScalarScfIf(If);
@@ -1775,6 +2247,8 @@ private:
       return executeUnaryCall<math::ExpOp>(Call);
     if (Callee == "__nv_logf")
       return executeUnaryCall<math::LogOp>(Call);
+    if (Callee == "__nv_floorf")
+      return executeUnaryCall<math::FloorOp>(Call);
     if (Callee == "__nv_sqrtf")
       return executeUnaryCall<math::SqrtOp>(Call);
     if (Callee == "__nv_tanhf")
@@ -1793,9 +2267,55 @@ private:
       return executeBitcastCall(Call);
     if (Callee == "__nvvm_ldg_f")
       return executeNvvmLdgF(Call);
+    if (Callee == "__nvvm_shfl_sync_idx_f32")
+      return executeNvvmShflSyncIdx(Call);
     if (Callee == "__builtin_inff")
       return executeInfCall(Call);
     return executeUnsupported(Call);
+  }
+
+  bool isUniformOnLaneAxis(Value V) const {
+    if (!isa<ShapedType>(V.getType()))
+      return true;
+    if (V.getDefiningOp<tile::SplatOp>())
+      return true;
+
+    if (auto Expand = V.getDefiningOp<tile::ExpandDimsOp>()) {
+      if (!ContextStack.empty() &&
+          Expand.getAxis() == static_cast<int64_t>(ContextStack.back().LaneAxis))
+        return true;
+      return isUniformOnLaneAxis(Expand.getSrc());
+    }
+
+    if (auto Broadcast = V.getDefiningOp<tile::BroadcastOp>()) {
+      if (ContextStack.empty())
+        return false;
+      unsigned Axis = ContextStack.back().LaneAxis;
+      auto SrcTy = dyn_cast<RankedTensorType>(Broadcast.getSrc().getType());
+      if (!SrcTy)
+        return true;
+      if (Axis < static_cast<unsigned>(SrcTy.getRank()) &&
+          SrcTy.getDimSize(Axis) == 1)
+        return true;
+    }
+
+    return false;
+  }
+
+  LogicalResult executeNvvmShflSyncIdx(func::CallOp Call) {
+    if (Call.getNumOperands() != 4 || Call.getNumResults() != 1)
+      return executeUnsupported(Call);
+    std::optional<int64_t> SourceLane = constantIntValue(Call.getOperand(2));
+    if (!SourceLane || *SourceLane != 0)
+      return executeUnsupported(Call);
+
+    Value Src = materializeOperand(Call.getOperand(1), *Call);
+    if (!isUniformOnLaneAxis(Src))
+      return executeUnsupported(Call);
+    bindValue(Call.getResult(0), Src);
+    EraseRoots.push_back(Call.getOperation());
+    EraseRootSet.insert(Call.getOperation());
+    return success();
   }
 
   LogicalResult executeNvvmLdgF(func::CallOp Call) {
@@ -2442,10 +2962,12 @@ private:
     Value Offset = emitElementOffset(Loc, MemRef, IndexValues, ErrorOp);
 
     Value Base = materializeOperand(MemRef, ErrorOp);
-    if (!isa<tile::PointerType>(Base.getType()))
+    if (!tilePointerPointeeType(Base.getType()))
       fail(ErrorOp, "tilelift lower requires memref base to map to tt.ptr");
 
-    Type PtrTy = tilePointerTypeForOffset(Offset.getType(), ElementTy, ErrorOp);
+    Type PtrTy =
+        tilePointerTypeForAddPtr(Base.getType(), Offset.getType(), ElementTy,
+                                 ErrorOp);
     return Builder.create<tile::AddPtrOp>(Loc, PtrTy, Base, Offset).getResult();
   }
 

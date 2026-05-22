@@ -76,28 +76,27 @@ module {
     %51 = arith.extf %45 : tensor<64xf16> to tensor<64xf32>
     affine.for %arg7 = 0 to 81 {
       %52 = arith.index_cast %arg7 : index to i32
-      %53 = arith.muli %arg7, %c8732 : index
+      %53 = arith.muli %3, %c707292 : index
       %54 = tt.splat %53 : index -> tensor<64xindex>
-      %55 = arith.addi %6, %54 : tensor<64xindex>
-      %56 = arith.addi %55, %11 : tensor<64xindex>
-      %57 = arith.muli %3, %c707292 : index
-      %58 = tt.splat %57 : index -> tensor<64xindex>
-      %59 = arith.addi %56, %58 : tensor<64xindex>
-      %60 = tt.addptr %arg0, %59 : !tt.ptr<f16>, tensor<64xindex> -> tensor<64x!tt.ptr<f16>>
-      %61 = tt.load %60 mask %14 : tensor<64xi1> : tensor<64x!tt.ptr<f16>> -> tensor<64xf16>
-      %62 = arith.extf %61 : tensor<64xf16> to tensor<64xf32>
-      %63 = math.exp %62 {tilelift.fast_math} : tensor<64xf32>
-      %64 = arith.truncf %63 : tensor<64xf32> to tensor<64xf16>
-      %65 = arith.extf %64 : tensor<64xf16> to tensor<64xf32>
-      %66 = arith.mulf %65, %50 : tensor<64xf32>
-      %67 = tt.splat %52 : i32 -> tensor<64xi32>
-      %68 = arith.cmpi eq, %67, %20 : tensor<64xi32>
-      %69 = arith.subf %51, %66 : tensor<64xf32>
-      %70 = arith.negf %66 : tensor<64xf32>
-      %71 = arith.select %68, %69, %70 : tensor<64xi1>, tensor<64xf32>
-      %72 = arith.truncf %71 : tensor<64xf32> to tensor<64xf16>
-      %73 = tt.addptr %arg6, %59 : !tt.ptr<f16>, tensor<64xindex> -> tensor<64x!tt.ptr<f16>>
-      tt.store %73, %72 mask %14 : tensor<64xi1> : tensor<64x!tt.ptr<f16>>, tensor<64xf16>
+      %55 = arith.addi %12, %54 : tensor<64xindex>
+      %56 = arith.muli %arg7, %c8732 : index
+      %57 = tt.splat %56 : index -> tensor<64xindex>
+      %58 = arith.addi %55, %57 : tensor<64xindex>
+      %59 = tt.addptr %arg0, %58 : !tt.ptr<f16>, tensor<64xindex> -> tensor<64x!tt.ptr<f16>>
+      %60 = tt.load %59 mask %14 : tensor<64xi1> : tensor<64x!tt.ptr<f16>> -> tensor<64xf16>
+      %61 = arith.extf %60 : tensor<64xf16> to tensor<64xf32>
+      %62 = math.exp %61 {tilelift.fast_math} : tensor<64xf32>
+      %63 = arith.truncf %62 : tensor<64xf32> to tensor<64xf16>
+      %64 = arith.extf %63 : tensor<64xf16> to tensor<64xf32>
+      %65 = arith.mulf %64, %50 : tensor<64xf32>
+      %66 = tt.splat %52 : i32 -> tensor<64xi32>
+      %67 = arith.cmpi eq, %66, %20 : tensor<64xi32>
+      %68 = arith.subf %51, %65 : tensor<64xf32>
+      %69 = arith.negf %65 : tensor<64xf32>
+      %70 = arith.select %67, %68, %69 : tensor<64xi1>, tensor<64xf32>
+      %71 = arith.truncf %70 : tensor<64xf32> to tensor<64xf16>
+      %72 = tt.addptr %arg6, %58 : !tt.ptr<f16>, tensor<64xindex> -> tensor<64x!tt.ptr<f16>>
+      tt.store %72, %71 mask %14 : tensor<64xi1> : tensor<64x!tt.ptr<f16>>, tensor<64xf16>
     }
     return
   }

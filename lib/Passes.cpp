@@ -15,6 +15,14 @@ using namespace mlir;
 namespace tile_lift {
 namespace {
 
+struct TileLiftPipelineOptions
+    : public PassPipelineOptions<TileLiftPipelineOptions> {
+  Option<std::string> ExtractRoot{
+      *this, "extract-root",
+      llvm::cl::desc("Only extract a block program from this function"),
+      llvm::cl::init("")};
+};
+
 struct TileLiftOptimizeTileIRPass
     : PassWrapper<TileLiftOptimizeTileIRPass, OperationPass<ModuleOp>> {
   StringRef getArgument() const final { return "tilelift-optimize-tile-ir"; }
@@ -88,13 +96,17 @@ void registerTileLiftPasses() {
   registerPass([] { return createTileLiftAssignLayoutPass(); });
   registerPass([] { return createTileLiftScheduleReductionsPass(); });
   registerPass([] { return createTileLiftOptimizeTileIRPass(); });
-  PassPipelineRegistration<> Pipeline(
+  PassPipelineRegistration<TileLiftPipelineOptions> Pipeline(
       "tilelift-pipeline", "Run the TileLift pipeline",
-      [](OpPassManager &PM) { addTileLiftPipeline(PM); });
+      [](OpPassManager &PM, const TileLiftPipelineOptions &Options) {
+        addTileLiftPipeline(PM, /*CPUifyMethod=*/"distribute-mincut",
+                            Options.ExtractRoot);
+      });
 }
 
-void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod) {
-  PM.addPass(createTileExtractBlockPass());
+void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod,
+                         StringRef ExtractRoot) {
+  PM.addPass(createTileExtractBlockPass(ExtractRoot));
   PM.addPass(createTileLiftLiftReductionsPass());
   PM.addPass(polygeist::createCPUifyPass(CPUifyMethod));
   PM.addPass(createCanonicalizerPass());

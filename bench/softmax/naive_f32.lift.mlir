@@ -35,7 +35,8 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
       %19 = tt.addptr %arg2, %18 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
       %20 = tt.load %19 mask %9 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
       %21 = arith.maximumf %arg5, %20 : tensor<256xf32>
-      affine.yield %21 : tensor<256xf32>
+      %22 = arith.select %9, %21, %arg5 : tensor<256xi1>, tensor<256xf32>
+      affine.yield %22 : tensor<256xf32>
     }
     %15 = tt.splat %cst : f32 -> tensor<256xf32>
     %16 = affine.for %arg4 = 0 to %2 iter_args(%arg5 = %15) -> (tensor<256xf32>) {
@@ -46,7 +47,8 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
       %21 = arith.subf %20, %14 : tensor<256xf32>
       %22 = math.exp %21 : tensor<256xf32>
       %23 = arith.addf %arg5, %22 : tensor<256xf32>
-      affine.yield %23 : tensor<256xf32>
+      %24 = arith.select %9, %23, %arg5 : tensor<256xi1>, tensor<256xf32>
+      affine.yield %24 : tensor<256xf32>
     }
     affine.for %arg4 = 0 to %2 {
       %17 = tt.splat %arg4 : index -> tensor<256xindex>

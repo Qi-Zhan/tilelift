@@ -44,26 +44,27 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
     %20 = tt.addptr %arg2, %19 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
     %21 = tt.splat %cst : f32 -> tensor<1024xf32>
     %22 = affine.for %arg6 = 0 to %2 iter_args(%arg7 = %21) -> (tensor<1024xf32>) {
-      %28 = tt.splat %arg6 : index -> tensor<1024xindex>
-      %29 = tt.splat %2 : index -> tensor<1024xindex>
-      %30 = arith.muli %15, %29 : tensor<1024xindex>
-      %31 = arith.addi %28, %30 : tensor<1024xindex>
-      %32 = tt.addptr %arg0, %31 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
-      %33 = arith.index_cast %arg3 : i32 to index
-      %34 = tt.splat %33 : index -> tensor<1024xindex>
-      %35 = arith.cmpi slt, %15, %34 : tensor<1024xindex>
-      %36 = arith.cmpi slt, %9, %17 : tensor<1024xindex>
-      %37 = arith.andi %35, %36 : tensor<1024xi1>
-      %38 = tt.load %32 mask %37 : tensor<1024xi1> : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
+      %28 = arith.index_cast %arg3 : i32 to index
+      %29 = tt.splat %28 : index -> tensor<1024xindex>
+      %30 = arith.cmpi slt, %15, %29 : tensor<1024xindex>
+      %31 = arith.cmpi slt, %9, %17 : tensor<1024xindex>
+      %32 = arith.andi %30, %31 : tensor<1024xi1>
+      %33 = tt.splat %arg6 : index -> tensor<1024xindex>
+      %34 = tt.splat %2 : index -> tensor<1024xindex>
+      %35 = arith.muli %15, %34 : tensor<1024xindex>
+      %36 = arith.addi %33, %35 : tensor<1024xindex>
+      %37 = tt.addptr %arg0, %36 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
+      %38 = tt.load %37 mask %32 : tensor<1024xi1> : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
       %39 = arith.muli %arg6, %16 : index
       %40 = tt.splat %39 : index -> tensor<1024xindex>
       %41 = arith.addi %40, %5 : tensor<1024xindex>
       %42 = arith.addi %41, %8 : tensor<1024xindex>
       %43 = tt.addptr %arg1, %42 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
-      %44 = tt.load %43 mask %37 : tensor<1024xi1> : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
+      %44 = tt.load %43 mask %32 : tensor<1024xi1> : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
       %45 = arith.mulf %38, %44 : tensor<1024xf32>
       %46 = arith.addf %arg7, %45 : tensor<1024xf32>
-      affine.yield %46 : tensor<1024xf32>
+      %47 = arith.select %32, %46, %arg7 : tensor<1024xi1>, tensor<1024xf32>
+      affine.yield %47 : tensor<1024xf32>
     }
     %23 = arith.index_cast %arg3 : i32 to index
     %24 = tt.splat %23 : index -> tensor<1024xindex>

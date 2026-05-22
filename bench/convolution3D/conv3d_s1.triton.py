@@ -65,62 +65,65 @@ def launch_hecbench_master_convolution3d_s1_f32_kernel(arg0, arg1, arg2, arg3, a
     v47 = tl.full((256,), v2, tl.float32)
     v49 = v47
     for v48 in range(0, v9):
-        v51 = v49
-        for v50 in range(0, v8):
-            v53 = v51
-            for v52 in range(0, v8):
-                v54 = v5 * arg4
-                v55 = v54 * arg7
-                v56 = v55 * arg6
-                v57 = v56
-                v58 = v52 + v57
-                v59 = tl.full((256,), v58, tl.int32)
-                v60 = v59 + v44
-                v61 = arg7
-                v62 = v48 * v61
-                v63 = arg6
-                v64 = v62 * v63
-                v65 = tl.full((256,), v64, tl.int32)
-                v66 = v60 + v65
-                v67 = tl.full((256,), v50, tl.int32)
-                v68 = v32
-                v69 = v67 + v68
-                v70 = tl.full((256,), v63, tl.int32)
-                v71 = v69 * v70
-                v72 = v66 + v71
-                v73 = arg0 + v72
-                v74 = tl.full((256,), v12, tl.int32)
-                v75 = v32 < v74
-                v76 = v43 < v33
-                v77 = v75 & v76
-                v78 = tl.load(v73, mask=v77)
+        v50 = tl.full((256,), v12, tl.int32)
+        v51 = v32 < v50
+        v52 = v43 < v33
+        v53 = v51 & v52
+        v55 = v49
+        for v54 in range(0, v8):
+            v57 = v55
+            for v56 in range(0, v8):
+                v58 = v5 * arg4
+                v59 = v58 * arg7
+                v60 = v59 * arg6
+                v61 = v60
+                v62 = v56 + v61
+                v63 = tl.full((256,), v62, tl.int32)
+                v64 = v63 + v44
+                v65 = arg7
+                v66 = v48 * v65
+                v67 = arg6
+                v68 = v66 * v67
+                v69 = tl.full((256,), v68, tl.int32)
+                v70 = v64 + v69
+                v71 = tl.full((256,), v54, tl.int32)
+                v72 = v32
+                v73 = v71 + v72
+                v74 = tl.full((256,), v67, tl.int32)
+                v75 = v73 * v74
+                v76 = v70 + v75
+                v77 = arg0 + v76
+                v78 = tl.load(v77, mask=v53)
                 v79 = v6
                 v80 = v79 * v9
                 v81 = v80 * v8
                 v82 = v81 * v8
-                v83 = v52 + v82
-                v84 = v50 * v8
+                v83 = v56 + v82
+                v84 = v54 * v8
                 v85 = v83 + v84
                 v86 = v48 * v8
                 v87 = v86 * v8
                 v88 = v85 + v87
                 v89 = arg1 + v88
                 v90 = v89 + tl.full((256,), 0, tl.int32)
-                v93 = tl.max(v77.to(tl.int32), axis=0)
+                v93 = tl.max(v53.to(tl.int32), axis=0)
                 v94 = v93 != 0
                 v92 = tl.load(v89, mask=v94, other=0)
                 v95 = tl.full((256,), v92, tl.float32)
-                v91 = tl.where(v77, v95, tl.full((256,), 0, tl.float32))
+                v91 = tl.where(v53, v95, tl.full((256,), 0, tl.float32))
                 v96 = v78 * v91
-                v97 = v53 + v96
-                v53 = v97
-            v51 = v53
-        v49 = v51
-    v98 = tl.full((256,), v12, tl.int32)
-    v99 = v32 < v98
-    v100 = v43 < v33
-    v101 = v99 & v100
-    tl.store(v46, v49, mask=v101)
+                v97 = v57 + v96
+                v98 = tl.where(v53, v97, v57)
+                v57 = v98
+            v99 = tl.where(v53, v57, v55)
+            v55 = v99
+        v100 = tl.where(v53, v55, v49)
+        v49 = v100
+    v101 = tl.full((256,), v12, tl.int32)
+    v102 = v32 < v101
+    v103 = v43 < v33
+    v104 = v102 & v103
+    tl.store(v46, v49, mask=v104)
 
 def launch_hecbench_master_convolution3d_s1_f32(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8):
     v0 = 16

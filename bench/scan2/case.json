@@ -17,12 +17,133 @@
       "block_size": 256
     }
   ],
-  "implementations": [],
-  "unsupported_implementations": [
+  "implementations": [
     {
-      "name": "scan_large_arrays_pipeline",
-      "kernel": "ScanLargeArrays / prefixSum / blockAddition",
-      "diagnosis": "Not activated: the timed benchmark is a custom multi-kernel scan pipeline with block-wise shared-memory scan, recursive sum-buffer scans, and block-addition kernels. It needs a metadata representation for the whole multi-kernel pipeline before individual kernels should be classified as TileLift failures."
+      "name": "scan_large_arrays_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "scan_large_arrays_f32.cu",
+      "launch_symbol": "launch_hecbench_master_scan2_scan_large_arrays_f32",
+      "cuda_signature": [
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "length"
+          ]
+        },
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "length"
+          ]
+        },
+        {
+          "name": "length",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "block_size",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "sumBuffer",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "length // block_size"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefix_sum_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "prefix_sum_f32.cu",
+      "launch_symbol": "launch_hecbench_master_scan2_prefix_sum_f32",
+      "sizes": [
+        {
+          "length": 256,
+          "block_size": 256
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "length"
+          ]
+        },
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "length"
+          ]
+        },
+        {
+          "name": "length",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "block_size",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        }
+      ]
+    },
+    {
+      "name": "block_addition_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "block_addition_f32.cu",
+      "launch_symbol": "launch_hecbench_master_scan2_block_addition_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "length // block_size"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "length"
+          ]
+        },
+        {
+          "name": "length",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "block_size",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        }
+      ]
     }
-  ]
+  ],
+  "unsupported_implementations": []
 }

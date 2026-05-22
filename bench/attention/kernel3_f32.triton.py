@@ -45,9 +45,10 @@ def launch_hecbench_master_attention_kernel3_f32_kernel(arg0, arg1, arg2, arg3, 
         v27 = tl.load(v26, mask=v11)
         v28 = v17 * v27
         v29 = v14 + v28
-        v14 = v29
-    v30 = arg2 + v9
-    tl.store(v30, v14, mask=v11)
+        v30 = tl.where(v11, v29, v14)
+        v14 = v30
+    v31 = arg2 + v9
+    tl.store(v31, v14, mask=v11)
 
 def launch_hecbench_master_attention_kernel3_f32(arg0, arg1, arg2, arg3, arg4):
     v0 = 255

@@ -41,7 +41,8 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<f80, dense<128> :
       %25 = tt.load %24 mask %9 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
       %26 = arith.mulf %22, %25 : tensor<256xf32>
       %27 = arith.addf %arg7, %26 : tensor<256xf32>
-      affine.yield %27 : tensor<256xf32>
+      %28 = arith.select %9, %27, %arg7 : tensor<256xi1>, tensor<256xf32>
+      affine.yield %28 : tensor<256xf32>
     }
     %12 = tt.addptr %arg2, %7 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
     tt.store %12, %11 mask %9 : tensor<256xi1> : tensor<256x!tt.ptr<f32>>, tensor<256xf32>

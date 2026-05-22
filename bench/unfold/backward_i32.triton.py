@@ -15,17 +15,17 @@ from triton.language.extra import libdevice
 )
 @triton.jit
 def launch_hecbench_master_unfold_backward_i32_kernel(arg0, arg1, arg2, arg3, BLOCK: tl.constexpr):
-    v0 = 64
-    v1 = 256
+    v0 = 256
+    v1 = 64
     v2 = tl.program_id(0)
     v3 = v2
     v4 = arg3
     v5 = tl.arange(0, 64)
     for v6 in range(0, 4):
-        v7 = v3 * v1
+        v7 = v6 * v1
         v8 = tl.full((64,), v7, tl.int32)
         v9 = v5 + v8
-        v10 = v6 * v0
+        v10 = v3 * v0
         v11 = tl.full((64,), v10, tl.int32)
         v12 = v9 + v11
         v13 = tl.full((64,), v4, tl.int32)

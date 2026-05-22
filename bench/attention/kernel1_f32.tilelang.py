@@ -33,7 +33,7 @@ def launch_hecbench_master_attention_kernel1_f32(arg0: T.Tensor((D0_0,), T.float
             # v16 = ptr(arg0, _20)
             # v17 = ptr(arg1, v14)
             for i0 in T.Parallel(256):
-                v15[i0] = (v15[i0] + ((T.if_then_else((((0 + i0) + (v12)) < (v10)), arg0[((v14) + (((0 + i0) + (v12)) * (v11)))], 0)) * (T.if_then_else((((0 + i0) + (v12)) < (v10)), arg1[v14], 0))))
+                v15[i0] = (T.if_then_else((((0 + i0) + (v12)) < (v10)), (v15[i0] + ((T.if_then_else((((0 + i0) + (v12)) < (v10)), arg0[((v14) + (((0 + i0) + (v12)) * (v11)))], 0)) * (T.if_then_else((((0 + i0) + (v12)) < (v10)), arg1[v14], 0)))), v15[i0]))
         # v19 = ptr(arg2, _7)
         for i0 in T.Parallel(256):
             if (((0 + i0) + (v12)) < (v10)):

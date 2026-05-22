@@ -97,19 +97,21 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i8, dense<8> : ve
     %67 = affine.for %arg6 = 0 to 2 iter_args(%arg7 = %66) -> (tensor<256xf32>) {
       %72 = arith.muli %arg6, %15 : index
       %73 = affine.for %arg8 = 0 to 2 iter_args(%arg9 = %arg7) -> (tensor<256xf32>) {
-        %74 = tt.splat %arg8 : index -> tensor<256xindex>
-        %75 = arith.addi %74, %56 : tensor<256xindex>
-        %76 = arith.addi %75, %49 : tensor<256xindex>
-        %77 = arith.addi %76, %40 : tensor<256xindex>
-        %78 = arith.addi %77, %65 : tensor<256xindex>
-        %79 = tt.splat %72 : index -> tensor<256xindex>
-        %80 = arith.addi %78, %79 : tensor<256xindex>
-        %81 = tt.addptr %arg1, %80 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
-        %82 = tt.load %81 mask %63 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
-        %83 = arith.addf %arg9, %82 : tensor<256xf32>
-        affine.yield %83 : tensor<256xf32>
+        %75 = tt.splat %arg8 : index -> tensor<256xindex>
+        %76 = arith.addi %75, %56 : tensor<256xindex>
+        %77 = arith.addi %76, %49 : tensor<256xindex>
+        %78 = arith.addi %77, %40 : tensor<256xindex>
+        %79 = arith.addi %78, %65 : tensor<256xindex>
+        %80 = tt.splat %72 : index -> tensor<256xindex>
+        %81 = arith.addi %79, %80 : tensor<256xindex>
+        %82 = tt.addptr %arg1, %81 : !tt.ptr<f32>, tensor<256xindex> -> tensor<256x!tt.ptr<f32>>
+        %83 = tt.load %82 mask %63 : tensor<256xi1> : tensor<256x!tt.ptr<f32>> -> tensor<256xf32>
+        %84 = arith.addf %arg9, %83 : tensor<256xf32>
+        %85 = arith.select %63, %84, %arg9 : tensor<256xi1>, tensor<256xf32>
+        affine.yield %85 : tensor<256xf32>
       }
-      affine.yield %73 : tensor<256xf32>
+      %74 = arith.select %63, %73, %arg7 : tensor<256xi1>, tensor<256xf32>
+      affine.yield %74 : tensor<256xf32>
     }
     %68 = arith.addi %58, %51 : tensor<256xindex>
     %69 = arith.addi %68, %42 : tensor<256xindex>

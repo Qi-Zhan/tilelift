@@ -38,28 +38,30 @@ def launch_hecbench_master_softmax_naive_f32_kernel(arg0, arg1, arg2, arg3, BLOC
         v20 = arg2 + v19
         v21 = tl.load(v20, mask=v11)
         v22 = tl.maximum(v17, v21)
-        v17 = v22
-    v23 = tl.full((256,), v1, tl.float32)
-    v25 = v23
-    for v24 in range(0, v4):
-        v26 = tl.full((256,), v24, tl.int32)
-        v27 = v26 + v13
-        v28 = arg2 + v27
-        v29 = tl.load(v28, mask=v11)
-        v30 = v29 - v17
-        v31 = tl.exp(v30)
-        v32 = v25 + v31
-        v25 = v32
-    for v33 in range(0, v4):
-        v34 = tl.full((256,), v33, tl.int32)
-        v35 = v34 + v13
-        v36 = arg2 + v35
-        v37 = tl.load(v36, mask=v11)
-        v38 = v37 - v17
-        v39 = tl.exp(v38)
-        v40 = libdevice.fast_dividef(v39, v25)
-        v41 = arg3 + v35
-        tl.store(v41, v40, mask=v11)
+        v23 = tl.where(v11, v22, v17)
+        v17 = v23
+    v24 = tl.full((256,), v1, tl.float32)
+    v26 = v24
+    for v25 in range(0, v4):
+        v27 = tl.full((256,), v25, tl.int32)
+        v28 = v27 + v13
+        v29 = arg2 + v28
+        v30 = tl.load(v29, mask=v11)
+        v31 = v30 - v17
+        v32 = tl.exp(v31)
+        v33 = v26 + v32
+        v34 = tl.where(v11, v33, v26)
+        v26 = v34
+    for v35 in range(0, v4):
+        v36 = tl.full((256,), v35, tl.int32)
+        v37 = v36 + v13
+        v38 = arg2 + v37
+        v39 = tl.load(v38, mask=v11)
+        v40 = v39 - v17
+        v41 = tl.exp(v40)
+        v42 = libdevice.fast_dividef(v41, v26)
+        v43 = arg3 + v37
+        tl.store(v43, v42, mask=v11)
 
 def launch_hecbench_master_softmax_naive_f32(arg0, arg1, arg2, arg3):
     v0 = 256

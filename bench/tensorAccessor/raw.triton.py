@@ -45,9 +45,10 @@ def launch_hecbench_master_tensor_accessor_raw_kernel(arg0, arg1, arg2, arg3, ar
         v23 = tl.where(v11, v27, tl.full((256,), 0, tl.float32))
         v28 = v20 * v23
         v29 = v14 + v28
-        v14 = v29
-    v30 = arg0 + v9
-    tl.store(v30, v14, mask=v11)
+        v30 = tl.where(v11, v29, v14)
+        v14 = v30
+    v31 = arg0 + v9
+    tl.store(v31, v14, mask=v11)
 
 def launch_hecbench_master_tensor_accessor_raw(arg0, arg1, arg2, arg3, arg4, arg5):
     v0 = 255

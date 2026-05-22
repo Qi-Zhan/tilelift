@@ -686,6 +686,30 @@ computeMaxSemiAffineFloorDivBound(AffineMap Map, ValueRange Operands,
   return constantBoundResult(Map, Constants, /*RequiresRuntimeMask=*/true);
 }
 
+static LogicalResult
+proveTripCountAtMostOne(Value Lower, Value Upper, Value Step,
+                        IntegerValueBoundLookup LookupValueBounds) {
+  MLIRContext *Context = Lower.getContext();
+  AffineExpr SpanMinusStep = getAffineDimExpr(1, Context) -
+                             getAffineDimExpr(0, Context) -
+                             getAffineDimExpr(2, Context);
+  AffineMap Map =
+      AffineMap::get(/*dimCount=*/3, /*symbolCount=*/0, SpanMinusStep, Context);
+  FailureOr<AffineBoundDomain> BoundDomain =
+      buildAffineBoundDomain(Map, ValueRange{Lower, Upper, Step},
+                             LookupValueBounds);
+  if (failed(BoundDomain) || BoundDomain->FlattenedExprs.size() != 1)
+    return failure();
+
+  ArrayRef<int64_t> Expr = BoundDomain->FlattenedExprs.front();
+  SmallVector<int64_t, 8> HasMoreThanOneTrip(Expr.begin(), Expr.end());
+  HasMoreThanOneTrip.back() -= 1;
+
+  FlatLinearConstraints MaybeViolation = BoundDomain->Domain;
+  MaybeViolation.addInequality(HasMoreThanOneTrip);
+  return success(MaybeViolation.isIntegerEmpty());
+}
+
 FailureOr<AffineBoundResult>
 analyzeAffineBound(AffineMap Map, ValueRange Operands,
                    IntegerValueBoundLookup LookupValueBounds) {
@@ -705,7 +729,7 @@ analyzeAffineBound(AffineMap Map, ValueRange Operands,
 FailureOr<int64_t> analyzeMaxTripCount(Value Lower, Value Upper, Value Step,
                                        IntegerValueBoundLookup LookupValueBounds) {
   std::optional<int64_t> StepValue = constantInteger(Step);
-  if (!StepValue || *StepValue <= 0)
+  if (StepValue && *StepValue <= 0)
     return failure();
 
   MLIRContext *Context = Lower.getContext();
@@ -715,8 +739,12 @@ FailureOr<int64_t> analyzeMaxTripCount(Value Lower, Value Upper, Value Step,
   FailureOr<AffineBoundDomain> BoundDomain =
       buildAffineBoundDomain(SpanMap, ValueRange{Lower, Upper},
                              LookupValueBounds);
-  if (failed(BoundDomain) || BoundDomain->FlattenedExprs.size() != 1)
+  if (failed(BoundDomain) || BoundDomain->FlattenedExprs.size() != 1) {
+    if (succeeded(proveTripCountAtMostOne(Lower, Upper, Step,
+                                          LookupValueBounds)))
+      return 1;
     return failure();
+  }
 
   ArrayRef<int64_t> Expr = BoundDomain->FlattenedExprs.front();
   FlatLinearConstraints Bounded = BoundDomain->Domain;
@@ -731,10 +759,20 @@ FailureOr<int64_t> analyzeMaxTripCount(Value Lower, Value Upper, Value Step,
 
   std::optional<int64_t> MaxSpan =
       Bounded.getConstantBound64(presburger::BoundType::UB, ExprVar);
-  if (!MaxSpan)
+  if (!MaxSpan) {
+    if (succeeded(proveTripCountAtMostOne(Lower, Upper, Step,
+                                          LookupValueBounds)))
+      return 1;
     return failure();
+  }
   if (*MaxSpan <= 0)
     return 0;
+  if (!StepValue) {
+    if (succeeded(proveTripCountAtMostOne(Lower, Upper, Step,
+                                          LookupValueBounds)))
+      return 1;
+    return failure();
+  }
   return llvm::divideCeil(*MaxSpan, *StepValue);
 }
 
