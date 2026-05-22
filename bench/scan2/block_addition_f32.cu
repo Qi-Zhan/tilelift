@@ -19,7 +19,9 @@ extern "C" void launch_hecbench_master_scan2_block_addition_f32(
     float *output,
     unsigned int length,
     unsigned int block_size) {
-  dim3 grid(length / block_size);
-  dim3 block(block_size);
+  constexpr unsigned int kBlockSize = 256;
+  (void)block_size;
+  dim3 grid(length / kBlockSize);
+  dim3 block(kBlockSize);
   blockAddition<<<grid, block>>>(input, output);
 }

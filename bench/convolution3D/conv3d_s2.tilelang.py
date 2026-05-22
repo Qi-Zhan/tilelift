@@ -22,7 +22,7 @@ def launch_hecbench_master_convolution3d_s2_f32(arg0: T.Tensor((D0_0,), T.float3
     v8 = T.cast(arg5, T.int32)
     v9 = T.cast(v7, T.int32)
     v10 = T.cast(arg3, T.int32)
-    with T.Kernel(v8, v9, v10, threads=128) as (block_x, block_y, block_z):
+    with T.Kernel(v8, v9, v10, threads=256) as (block_x, block_y, block_z):
         v11 = 15
         v12 = 4
         v13 = 0.0

@@ -5,8 +5,7 @@ __global__ void conv1d_tiled_caching_kernel(const float *__restrict__ in,
                                             const float *__restrict__ mask,
                                             int input_width,
                                             int mask_width) {
-  extern __shared__ unsigned char smem[];
-  float *tile = reinterpret_cast<float *>(smem);
+  extern __shared__ float tile[];
 
   int i = threadIdx.x + blockIdx.x * blockDim.x;
   tile[threadIdx.x] = in[i];

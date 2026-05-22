@@ -24,6 +24,7 @@
       "output_dtype": "float32",
       "cuda": "scan_large_arrays_f32.cu",
       "launch_symbol": "launch_hecbench_master_scan2_scan_large_arrays_f32",
+      "tile_dynamic_thread_bound": 128,
       "cuda_signature": [
         {
           "name": "output",
@@ -70,6 +71,7 @@
       "output_dtype": "float32",
       "cuda": "prefix_sum_f32.cu",
       "launch_symbol": "launch_hecbench_master_scan2_prefix_sum_f32",
+      "tile_dynamic_thread_bound": 128,
       "sizes": [
         {
           "length": 256,

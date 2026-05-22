@@ -20,7 +20,7 @@ def launch_hecbench_master_upsample_backward2(arg0: T.Tensor((D0_0,), T.float32)
     v7 = T.cast(v3, T.int32)
     v8 = T.cast(v5, T.int32)
     v9 = T.cast(v6, T.int32)
-    with T.Kernel(v7, v8, v9, threads=128) as (block_x, block_y, block_z):
+    with T.Kernel(v7, v8, v9, threads=256) as (block_x, block_y, block_z):
         v10 = 15
         v11 = 1
         v12 = 64

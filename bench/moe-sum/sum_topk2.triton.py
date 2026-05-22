@@ -47,9 +47,10 @@ def launch_hecbench_master_moe_sum_topk2_f32_kernel(arg0, arg1, arg2, arg3, BLOC
             v18 = v28
         v29 = v6 * v0
         v30 = tl.full((1024,), v29, tl.int32)
-        v31 = v13 + v30
-        v32 = arg0 + v31
-        tl.store(v32, v18)
+        v31 = v9 + v30
+        v32 = v31 + v12
+        v33 = arg0 + v32
+        tl.store(v33, v18)
 
 def launch_hecbench_master_moe_sum_topk2_f32(arg0, arg1, arg2, arg3):
     v0 = int(arg3)

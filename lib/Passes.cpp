@@ -21,6 +21,11 @@ struct TileLiftPipelineOptions
       *this, "extract-root",
       llvm::cl::desc("Only extract a block program from this function"),
       llvm::cl::init("")};
+  Option<int64_t> DynamicThreadBound{
+      *this, "dynamic-thread-bound",
+      llvm::cl::desc("Physical upper bound for one-dimensional dynamic thread "
+                     "domains"),
+      llvm::cl::init(1024)};
 };
 
 struct TileLiftOptimizeTileIRPass
@@ -86,6 +91,7 @@ void registerTileLiftPasses() {
 
   registerPass([] { return createTileExtractBlockPass(); });
   registerPass([] { return createTileLiftLiftReductionsPass(); });
+  registerPass([] { return createTileLiftNormalizeScfWhilePass(); });
   registerPass([] { return createTileLiftSimplifyIndexArithPass(); });
   registerPass([] { return createTileLiftLowerToTileIRPass(); });
   registerPass([] { return createTileLiftMem2RegPass(); });
@@ -100,19 +106,20 @@ void registerTileLiftPasses() {
       "tilelift-pipeline", "Run the TileLift pipeline",
       [](OpPassManager &PM, const TileLiftPipelineOptions &Options) {
         addTileLiftPipeline(PM, /*CPUifyMethod=*/"distribute-mincut",
-                            Options.ExtractRoot);
+                            Options.ExtractRoot, Options.DynamicThreadBound);
       });
 }
 
 void addTileLiftPipeline(OpPassManager &PM, StringRef CPUifyMethod,
-                         StringRef ExtractRoot) {
+                         StringRef ExtractRoot, int64_t DynamicThreadBound) {
   PM.addPass(createTileExtractBlockPass(ExtractRoot));
   PM.addPass(createTileLiftLiftReductionsPass());
+  PM.addPass(createTileLiftNormalizeScfWhilePass());
   PM.addPass(polygeist::createCPUifyPass(CPUifyMethod));
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
   PM.addPass(createTileLiftSimplifyIndexArithPass());
-  PM.addPass(createTileLiftLowerToTileIRPass());
+  PM.addPass(createTileLiftLowerToTileIRPass(DynamicThreadBound));
   PM.addPass(createCanonicalizerPass());
   PM.addPass(createCSEPass());
   PM.addPass(createTileLiftOptimizeTileIRPass());

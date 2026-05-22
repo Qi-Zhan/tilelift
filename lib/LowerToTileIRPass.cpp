@@ -71,6 +71,8 @@ struct LinearIndexForm {
 
 static bool isTileScalarType(Type Ty) { return !isa<ShapedType>(Ty); }
 
+static constexpr int64_t kCudaMaxThreadsPerBlock = 1024;
+
 static std::optional<ArrayRef<int64_t>> rankedShape(Type Ty) {
   if (auto Tensor = dyn_cast<RankedTensorType>(Ty))
     return Tensor.getShape();
@@ -105,7 +107,8 @@ constantParallelBounds(affine::AffineParallelOp Parallel) {
 
 class TileLowerer {
 public:
-  explicit TileLowerer(func::FuncOp Func) : Func(Func), Builder(Func) {}
+  explicit TileLowerer(func::FuncOp Func, int64_t DynamicThreadUpper)
+      : Func(Func), Builder(Func), DynamicThreadUpper(DynamicThreadUpper) {}
 
   LogicalResult run() {
     initializeArguments();
@@ -342,21 +345,50 @@ private:
       FailureOr<AffineBoundResult> UpperBound = analyzeAffineBound(
           OneResultUpper, Parallel.getUpperBoundsOperands(), LookupValueBounds);
       if (failed(UpperBound) || UpperBound->Map.getNumInputs() != 0 ||
-          UpperBound->Map.getNumResults() != 1)
+          UpperBound->Map.getNumResults() != 1) {
+        if (std::optional<int64_t> DynamicUpper =
+                dynamicThreadPhysicalUpper(Parallel, It, Lower.getValue())) {
+          Bounds.push_back({Lower.getValue(), *DynamicUpper});
+          continue;
+        }
         return Parallel.emitError(
             "tilelift lower requires statically bounded affine.parallel upper "
             "bounds");
+      }
       auto Upper = UpperBound->Map.getResult(0).dyn_cast<AffineConstantExpr>();
-      if (!Upper)
+      if (!Upper) {
+        if (std::optional<int64_t> DynamicUpper =
+                dynamicThreadPhysicalUpper(Parallel, It, Lower.getValue())) {
+          Bounds.push_back({Lower.getValue(), *DynamicUpper});
+          continue;
+        }
         return Parallel.emitError(
             "tilelift lower requires statically bounded affine.parallel upper "
             "bounds");
+      }
       if (Upper.getValue() <= Lower.getValue())
         return Parallel.emitError(
             "tilelift lower requires positive affine.parallel bounds");
       Bounds.push_back({Lower.getValue(), Upper.getValue()});
     }
     return Bounds;
+  }
+
+  std::optional<int64_t>
+  dynamicThreadPhysicalUpper(affine::AffineParallelOp Parallel, unsigned Dim,
+                             int64_t Lower) const {
+    if (Parallel.getIVs().size() != 1 || Dim != 0 || Lower != 0)
+      return std::nullopt;
+    ArrayRef<int64_t> Steps = Parallel.getSteps();
+    if (Steps.size() != Parallel.getIVs().size() || Steps[Dim] != 1)
+      return std::nullopt;
+    if (auto Threads = Func->getAttrOfType<IntegerAttr>("tile.block_threads")) {
+      int64_t Value = Threads.getInt();
+      if (Value > 0)
+        return Value;
+    }
+    return DynamicThreadUpper > 0 ? DynamicThreadUpper
+                                  : kCudaMaxThreadsPerBlock;
   }
 
   std::optional<Value> emitParallelRuntimeMask(
@@ -401,6 +433,29 @@ private:
     OpBuilder::InsertionGuard Guard(Builder);
     Value Mask =
         emitMask(If.getLoc(), If.getIntegerSet(), If.getOperands(), *If);
+
+    if (If.hasElse() && If.getNumResults() == 0) {
+      std::optional<Value> SavedMask = CurrentMask;
+      CurrentMask = combinePredicates(If.getLoc(), SavedMask, Mask);
+
+      if (failed(executeRegion(If.getThenRegion())))
+        return failure();
+
+      Value True = Builder.create<arith::ConstantOp>(
+          If.getLoc(), Builder.getI1Type(), Builder.getBoolAttr(true));
+      if (auto Shape = rankedShape(Mask.getType()))
+        True = coerceToShape(If.getLoc(), True, *Shape, *If);
+      Value ElseCondition =
+          Builder.create<arith::XOrIOp>(If.getLoc(), Mask, True);
+      CurrentMask = combinePredicates(If.getLoc(), SavedMask, ElseCondition);
+      if (failed(executeRegion(If.getElseRegion())))
+        return failure();
+
+      CurrentMask = SavedMask;
+      EraseRoots.push_back(If.getOperation());
+      EraseRootSet.insert(If.getOperation());
+      return success();
+    }
 
     if (If.hasElse()) {
       if (If.getNumResults() != 1)
@@ -469,6 +524,9 @@ private:
   }
 
   LogicalResult executeAffineFor(affine::AffineForOp For) {
+    if (affineBoundHasThreadDependentOperand(For.getLowerBoundOperands(), *For))
+      return executeNormalizedAffineFor(For);
+
     LoweredAffineBound LowerBound = lowerAffineLoopBound(
         For.getLowerBoundMap(), For.getLowerBoundOperands(), *For,
         /*AllowRuntimeMask=*/false);
@@ -524,7 +582,100 @@ private:
 
     if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
                              NewFor.getResults(),
+                             affine::AffineYieldOp::getOperationName(),
                              affine::AffineYieldOp::getOperationName())))
+      return failure();
+    CurrentMask = SavedMask;
+
+    restoreBindings(SavedBindings);
+    for (auto It : llvm::zip_equal(For.getResults(), NewFor.getResults()))
+      bindValue(std::get<0>(It), std::get<1>(It));
+
+    EraseRoots.push_back(For.getOperation());
+    EraseRootSet.insert(For.getOperation());
+    Builder.setInsertionPointAfter(NewFor);
+    return success();
+  }
+
+  bool affineBoundHasThreadDependentOperand(ValueRange Operands,
+                                            Operation &ErrorOp) {
+    for (Value Operand : Operands)
+      if (isa<ShapedType>(materializeOperand(Operand, ErrorOp).getType()))
+        return true;
+    return false;
+  }
+
+  LogicalResult executeNormalizedAffineFor(affine::AffineForOp For) {
+    if (For.getLowerBoundMap().getNumResults() != 1 ||
+        For.getUpperBoundMap().getNumResults() != 1)
+      return For.emitError(
+          "tilelift lower only supports single-result normalized affine.for");
+    if (For.getStep() <= 0)
+      return For.emitError("tilelift lower requires positive affine.for step");
+
+    Value Lower = emitAffineExpr(For.getLoc(), For.getLowerBoundMap().getResult(0),
+                                 For.getLowerBoundOperands(),
+                                 For.getLowerBoundMap().getNumDims(), *For);
+    Value Upper = emitAffineExpr(For.getLoc(), For.getUpperBoundMap().getResult(0),
+                                 For.getUpperBoundOperands(),
+                                 For.getUpperBoundMap().getNumDims(), *For);
+    if (isa<ShapedType>(Upper.getType()))
+      return For.emitError("tilelift lower requires uniform affine.for upper "
+                           "bound for normalized loop");
+    if (!isUniformValue(Upper))
+      return For.emitError("tilelift lower requires lane-independent affine.for "
+                           "upper bound");
+
+    Value Step =
+        Builder.create<arith::ConstantIndexOp>(For.getLoc(), For.getStep());
+    Value Max = buildDynamicNormalizedTripCount(For.getLoc(), Lower, Upper, Step,
+                                                *For);
+    if (!Max)
+      return For.emitError("tilelift lower requires scalar loop bounds");
+
+    SmallVector<Value, 4> Inits = lowerLoopInits(For.getInits(), *For);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == For->getBlock())
+      Builder.setInsertionPoint(For);
+
+    Value Zero = Builder.create<arith::ConstantIndexOp>(For.getLoc(), 0);
+    Value One = Builder.create<arith::ConstantIndexOp>(For.getLoc(), 1);
+    auto NewFor = Builder.create<scf::ForOp>(For.getLoc(), Zero, Max, One, Inits);
+
+    Operation *Terminator = terminatorOrNull(*NewFor.getBody());
+    if (Terminator)
+      Builder.setInsertionPoint(Terminator);
+    else
+      Builder.setInsertionPointToEnd(NewFor.getBody());
+    Value Iter = NewFor.getInductionVar();
+    Value ScaledIter = Iter;
+    coerceBinaryOperands(For.getLoc(), ScaledIter, Step, *For);
+    ScaledIter =
+        Builder.create<arith::MulIOp>(For.getLoc(), ScaledIter, Step).getResult();
+    coerceBinaryOperands(For.getLoc(), Lower, ScaledIter, *For);
+    Value RuntimeIV =
+        Builder.create<arith::AddIOp>(For.getLoc(), Lower, ScaledIter).getResult();
+    Value RuntimeUpper = Upper;
+    coerceBinaryOperands(For.getLoc(), RuntimeIV, RuntimeUpper, *For);
+    Value Active = Builder.create<arith::CmpIOp>(
+        For.getLoc(), arith::CmpIPredicate::slt, RuntimeIV, RuntimeUpper);
+
+    SmallVector<std::pair<Value, std::optional<Value>>, 4> SavedBindings;
+    saveBinding(For.getInductionVar(), SavedBindings);
+    bindValue(For.getInductionVar(), RuntimeIV);
+    for (auto It :
+         llvm::zip_equal(For.getRegionIterArgs(), NewFor.getRegionIterArgs())) {
+      saveBinding(std::get<0>(It), SavedBindings);
+      bindValue(std::get<0>(It), std::get<1>(It));
+    }
+
+    std::optional<Value> SavedMask = CurrentMask;
+    CurrentMask = combinePredicates(For.getLoc(), SavedMask, Active);
+    if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
+                             NewFor.getResults(),
+                             affine::AffineYieldOp::getOperationName(),
+                             scf::YieldOp::getOperationName())))
       return failure();
     CurrentMask = SavedMask;
 
@@ -572,6 +723,7 @@ private:
 
     if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
                              NewFor.getResults(),
+                             scf::YieldOp::getOperationName(),
                              scf::YieldOp::getOperationName())))
       return failure();
 
@@ -608,7 +760,8 @@ private:
     if (MaxTrip) {
       Max = Builder.create<arith::ConstantIndexOp>(For.getLoc(), *MaxTrip);
     } else {
-      Max = buildDynamicNormalizedTripCount(For, Upper, Step);
+      Max = buildDynamicNormalizedTripCount(For.getLoc(), Lower, Upper, Step,
+                                            *For);
       if (!Max)
         return For.emitError("tilelift lower requires scalar loop bounds");
     }
@@ -648,6 +801,7 @@ private:
     CurrentMask = combinePredicates(For.getLoc(), SavedMask, Active);
     if (failed(lowerLoopBody(For.getRegion(), NewFor.getBody(),
                              NewFor.getResults(),
+                             scf::YieldOp::getOperationName(),
                              scf::YieldOp::getOperationName())))
       return failure();
     CurrentMask = SavedMask;
@@ -675,6 +829,9 @@ private:
     if (std::optional<IntegerValueBounds> Bounds = integerBoundsForValue(V))
       if (Bounds->Lower)
         return *Bounds->Lower;
+
+    if (auto Splat = V.getDefiningOp<tile::SplatOp>())
+      return constantLowerBound(Splat.getSrc());
 
     if (std::optional<int64_t> Constant = constantIntValue(V))
       return *Constant;
@@ -755,6 +912,9 @@ private:
       if (Bounds->Upper)
         return *Bounds->Upper;
 
+    if (auto Splat = V.getDefiningOp<tile::SplatOp>())
+      return constantUpperBound(Splat.getSrc());
+
     if (std::optional<int64_t> Constant = constantIntValue(V))
       return *Constant;
 
@@ -829,39 +989,43 @@ private:
     return std::nullopt;
   }
 
-  Value buildDynamicNormalizedTripCount(scf::ForOp For, Value Upper,
-                                        Value Step) {
+  Value buildDynamicNormalizedTripCount(Location Loc, Value Lower, Value Upper,
+                                        Value Step, Operation &ErrorOp) {
     if (isa<ShapedType>(Upper.getType()))
+      return Value();
+    if (!isUniformValue(Upper) || !isUniformValue(Step))
       return Value();
 
     std::optional<int64_t> StepValue = constantIntValue(Step);
     if (!StepValue || *StepValue <= 0)
       return Value();
 
-    std::optional<int64_t> LowerMin = constantLowerBound(For.getLowerBound());
+    std::optional<int64_t> LowerMin = constantLowerBound(Lower);
     if (!LowerMin)
       return Value();
 
-    Location Loc = For.getLoc();
-    Value LowerMinValue = integerConstantLike(Loc, Upper.getType(), *LowerMin, *For);
+    Value LowerMinValue =
+        integerConstantLike(Loc, Upper.getType(), *LowerMin, ErrorOp);
     Value Span = Builder.create<arith::SubIOp>(Loc, Upper, LowerMinValue);
-    Value Zero = integerConstantLike(Loc, Upper.getType(), 0, *For);
+    Value Zero = integerConstantLike(Loc, Upper.getType(), 0, ErrorOp);
     Value IsNegative = Builder.create<arith::CmpIOp>(
         Loc, arith::CmpIPredicate::slt, Span, Zero);
     Value PositiveSpan =
         Builder.create<arith::SelectOp>(Loc, IsNegative, Zero, Span);
     Value StepMinusOne =
-        integerConstantLike(Loc, Upper.getType(), *StepValue - 1, *For);
+        integerConstantLike(Loc, Upper.getType(), *StepValue - 1, ErrorOp);
     Value Numerator =
         Builder.create<arith::AddIOp>(Loc, PositiveSpan, StepMinusOne);
-    Value StepValueOp = integerConstantLike(Loc, Upper.getType(), *StepValue, *For);
+    Value StepValueOp =
+        integerConstantLike(Loc, Upper.getType(), *StepValue, ErrorOp);
     return Builder.create<arith::DivSIOp>(Loc, Numerator, StepValueOp)
         .getResult();
   }
 
   LogicalResult lowerLoopBody(Region &OldRegion, Block *NewBody,
                               ResultRange NewResults,
-                              StringRef YieldOpName) {
+                              StringRef OldYieldOpName,
+                              StringRef NewYieldOpName) {
     Operation *DefaultTerminator = terminatorOrNull(*NewBody);
     if (DefaultTerminator)
       Builder.setInsertionPoint(DefaultTerminator);
@@ -872,7 +1036,8 @@ private:
       return failure();
 
     Operation *OldTerminator = terminatorOrNull(OldRegion.front());
-    if (!OldTerminator || OldTerminator->getName().getStringRef() != YieldOpName)
+    if (!OldTerminator ||
+        OldTerminator->getName().getStringRef() != OldYieldOpName)
       return OldRegion.getParentOp()->emitError(
           "tilelift lower expected loop yield terminator");
     if (OldTerminator->getNumOperands() != NewResults.size())
@@ -904,7 +1069,7 @@ private:
       YieldValues.push_back(YieldValue);
     }
 
-    if (YieldOpName == affine::AffineYieldOp::getOperationName()) {
+    if (NewYieldOpName == affine::AffineYieldOp::getOperationName()) {
       Builder.create<affine::AffineYieldOp>(OldTerminator->getLoc(),
                                             YieldValues);
     } else {
@@ -1033,6 +1198,8 @@ private:
 
   std::optional<int64_t> constantIntValue(Value V) const {
     V = stripIndexCast(V);
+    if (auto Splat = V.getDefiningOp<tile::SplatOp>())
+      return constantIntValue(Splat.getSrc());
     auto Constant = V.getDefiningOp<arith::ConstantOp>();
     if (!Constant)
       return std::nullopt;
@@ -1040,6 +1207,97 @@ private:
     if (!Attr)
       return std::nullopt;
     return Attr.getInt();
+  }
+
+  bool isUniformValue(Value V) const {
+    DenseSet<Value> Visiting;
+    return isUniformValue(V, Visiting);
+  }
+
+  bool isUniformMemoryBase(Value V, DenseSet<Value> &Visiting) const {
+    auto Mapped = ValueMap.find(V);
+    if (Mapped != ValueMap.end() && Mapped->second != V)
+      return isUniformMemoryBase(Mapped->second, Visiting);
+
+    if (!V.getDefiningOp())
+      return true;
+    if (!Visiting.insert(V).second)
+      return true;
+
+    bool Uniform = false;
+    if (auto Cast = V.getDefiningOp<memref::CastOp>())
+      Uniform = isUniformMemoryBase(Cast.getSource(), Visiting);
+
+    Visiting.erase(V);
+    return Uniform;
+  }
+
+  bool areUniformValues(ValueRange Values, DenseSet<Value> &Visiting) const {
+    return llvm::all_of(Values, [&](Value Operand) {
+      return isUniformValue(Operand, Visiting);
+    });
+  }
+
+  bool isUniformValue(Value V, DenseSet<Value> &Visiting) const {
+    auto Mapped = ValueMap.find(V);
+    if (Mapped != ValueMap.end() && Mapped->second != V)
+      return isUniformValue(Mapped->second, Visiting);
+
+    if (isa<ShapedType>(V.getType())) {
+      if (auto Splat = V.getDefiningOp<tile::SplatOp>())
+        return isUniformValue(Splat.getSrc(), Visiting);
+      return false;
+    }
+
+    for (const ThreadContext &Context : llvm::reverse(ContextStack)) {
+      for (Value IV : Context.IVs)
+        if (IV == V)
+          return false;
+      for (Value Coordinate : Context.Coordinates)
+        if (Coordinate == V)
+          return false;
+    }
+
+    Operation *Def = V.getDefiningOp();
+    if (!Def)
+      return true;
+    if (!Visiting.insert(V).second)
+      return true;
+
+    if (auto Load = dyn_cast<memref::LoadOp>(Def)) {
+      bool Uniform = isUniformMemoryBase(Load.getMemRef(), Visiting) &&
+                     areUniformValues(Load.getIndices(), Visiting);
+      Visiting.erase(V);
+      return Uniform;
+    }
+    if (auto Load = dyn_cast<affine::AffineLoadOp>(Def)) {
+      bool Uniform = isUniformMemoryBase(Load.getMemref(), Visiting) &&
+                     areUniformValues(Load.getMapOperands(), Visiting);
+      Visiting.erase(V);
+      return Uniform;
+    }
+
+    bool Uniform = succeeded(llvm::TypeSwitch<Operation *, LogicalResult>(Def)
+        .Case<arith::ConstantOp, tile::GetProgramIdOp, tile::GetNumProgramsOp>(
+            [](auto) { return success(); })
+        .Case<affine::AffineApplyOp>([&](auto) {
+          return areUniformValues(Def->getOperands(), Visiting) ? success()
+                                                                : failure();
+        })
+        .Case<arith::IndexCastOp, arith::IndexCastUIOp, arith::ExtSIOp,
+              arith::ExtUIOp, arith::TruncIOp, arith::AddIOp, arith::SubIOp,
+              arith::MulIOp, arith::DivSIOp, arith::DivUIOp, arith::RemSIOp,
+              arith::RemUIOp, arith::FloorDivSIOp, arith::CeilDivSIOp,
+              arith::MaxSIOp, arith::MaxUIOp, arith::MinSIOp, arith::MinUIOp,
+              arith::AndIOp, arith::OrIOp, arith::XOrIOp, arith::ShLIOp,
+              arith::ShRSIOp, arith::ShRUIOp, arith::CmpIOp, arith::SelectOp>(
+            [&](auto) {
+          return areUniformValues(Def->getOperands(), Visiting) ? success()
+                                                                : failure();
+        })
+        .Default([](Operation *) { return failure(); }));
+    Visiting.erase(V);
+    return Uniform;
   }
 
   std::optional<int64_t> divisorFromDivPlusOne(Value V) const {
@@ -1229,7 +1487,7 @@ private:
         .Case<memref::AllocaOp>(
             [&](auto Alloc) { return executeMemRefAlloca(Alloc); })
         .Case<memref::CastOp>(
-            [&](auto Cast) { return executeUnsupported(Cast); })
+            [&](auto Cast) { return executeMemRefCast(Cast); })
         .Case<LLVM::GEPOp>([&](auto GEP) { return executeLLVMGEP(GEP); })
         .Case<LLVM::ICmpOp>([&](auto ICmp) { return executeLLVMICmp(ICmp); })
         .Case<LLVM::LoadOp>(
@@ -1466,6 +1724,9 @@ private:
   }
 
   LogicalResult executeMemRefLoad(memref::LoadOp Load) {
+    if (ContextStack.empty())
+      return executeScalarLocalMemRefLoad(Load);
+
     Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemRef(),
                                 Load.getIndices(), Load.getType(), *Load);
     Value Mask = CurrentMask.value_or(Value());
@@ -1475,6 +1736,26 @@ private:
 
     auto TileLoad = Builder.create<tile::LoadOp>(
         Load.getLoc(), ResultTy, Ptr, Mask, Value(),
+        tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
+    bindValue(Load.getResult(), TileLoad.getResult());
+    EraseRoots.push_back(Load.getOperation());
+    EraseRootSet.insert(Load.getOperation());
+    return success();
+  }
+
+  LogicalResult executeScalarLocalMemRefLoad(memref::LoadOp Load) {
+    Value Base = materializeOperand(Load.getMemRef(), *Load);
+    auto LocalBase = Base.getDefiningOp<tile::MakePtrOp>();
+    if (!LocalBase || !LocalBase->hasAttr("tile.alloca"))
+      return Load.emitError("tilelift lower requires scalar memref.load outside "
+                            "a thread context to read local alloca");
+
+    Value Ptr = emitTilePointer(Load.getLoc(), Load.getMemRef(),
+                                Load.getIndices(), Load.getType(), *Load);
+    Type ResultTy =
+        tileValueTypeForPointer(Ptr.getType(), Load.getType(), *Load);
+    auto TileLoad = Builder.create<tile::LoadOp>(
+        Load.getLoc(), ResultTy, Ptr, Value(), Value(),
         tile::CacheModifier::NONE, tile::EvictionPolicy::NORMAL, false);
     bindValue(Load.getResult(), TileLoad.getResult());
     EraseRoots.push_back(Load.getOperation());
@@ -1644,6 +1925,14 @@ private:
     bindValue(Alloca.getMemref(), Ptr.getResult());
     EraseRoots.push_back(Alloca.getOperation());
     EraseRootSet.insert(Alloca.getOperation());
+    return success();
+  }
+
+  LogicalResult executeMemRefCast(memref::CastOp Cast) {
+    Value Source = materializeOperand(Cast.getSource(), *Cast);
+    bindValue(Cast.getResult(), Source);
+    EraseRoots.push_back(Cast.getOperation());
+    EraseRootSet.insert(Cast.getOperation());
     return success();
   }
 
@@ -1967,9 +2256,55 @@ private:
     return State;
   }
 
-  LogicalResult executeScfWhile(scf::WhileOp While) {
-    if (!isAtMostOneScfWhile(While))
+  LogicalResult executeNoResultScfWhile(scf::WhileOp While) {
+    if (While.getNumResults() != 0 || !While.getInits().empty() ||
+        !While.getBefore().hasOneBlock() || !While.getAfter().hasOneBlock())
       return executeUnsupported(While);
+
+    auto Condition =
+        dyn_cast<scf::ConditionOp>(While.getBeforeBody()->getTerminator());
+    auto Yield = dyn_cast<scf::YieldOp>(While.getAfterBody()->getTerminator());
+    if (!Condition || Condition.getNumOperands() != 1 ||
+        Condition.getArgs().size() != 0 || !Yield ||
+        Yield.getNumOperands() != 0)
+      return executeUnsupported(While);
+
+    OpBuilder::InsertionGuard Guard(Builder);
+    if (Builder.getInsertionBlock() == While->getBlock())
+      Builder.setInsertionPoint(While);
+
+    auto NewWhile =
+        Builder.create<scf::WhileOp>(While.getLoc(), TypeRange{}, ValueRange{});
+
+    Block *NewBefore = Builder.createBlock(&NewWhile.getBefore());
+    Builder.setInsertionPointToStart(NewBefore);
+    if (failed(executeRegion(While.getBefore())))
+      return failure();
+    Value ConditionValue = materializeOperand(Condition.getCondition(), *While);
+    if (isa<ShapedType>(ConditionValue.getType()))
+      return While.emitError(
+          "tilelift lower requires scalar scf.while condition");
+    Builder.create<scf::ConditionOp>(Condition.getLoc(), ConditionValue,
+                                     ValueRange{});
+
+    Block *NewAfter = Builder.createBlock(&NewWhile.getAfter());
+    Builder.setInsertionPointToStart(NewAfter);
+    if (failed(executeRegion(While.getAfter())))
+      return failure();
+    Builder.create<scf::YieldOp>(Yield.getLoc());
+
+    EraseRoots.push_back(While.getOperation());
+    EraseRootSet.insert(While.getOperation());
+    Builder.setInsertionPointAfter(NewWhile);
+    return success();
+  }
+
+  LogicalResult executeScfWhile(scf::WhileOp While) {
+    if (!isAtMostOneScfWhile(While)) {
+      if (While.getNumResults() == 0 && While.getInits().empty())
+        return executeNoResultScfWhile(While);
+      return executeUnsupported(While);
+    }
 
     SmallVector<Value, 4> InitialBefore = lowerLoopInits(While.getInits(), *While);
 
@@ -2070,7 +2405,7 @@ private:
       return success();
     }
 
-    if (If.getNumResults() != 1 || If.getThenRegion().empty() ||
+    if (If.getNumResults() == 0 || If.getThenRegion().empty() ||
         If.getElseRegion().empty())
       return executeUnsupported(If);
     if (!If.getThenRegion().hasOneBlock() || !If.getElseRegion().hasOneBlock())
@@ -2080,8 +2415,9 @@ private:
         dyn_cast<scf::YieldOp>(If.getThenRegion().front().getTerminator());
     auto ElseYield =
         dyn_cast<scf::YieldOp>(If.getElseRegion().front().getTerminator());
-    if (!ThenYield || !ElseYield || ThenYield.getNumOperands() != 1 ||
-        ElseYield.getNumOperands() != 1)
+    if (!ThenYield || !ElseYield ||
+        ThenYield.getNumOperands() != If.getNumResults() ||
+        ElseYield.getNumOperands() != If.getNumResults())
       return executeUnsupported(If);
 
     OpBuilder::InsertionGuard Guard(Builder);
@@ -2091,7 +2427,10 @@ private:
     CurrentMask = combinePredicates(If.getLoc(), SavedMask, Condition);
     if (failed(executeRegion(If.getThenRegion())))
       return failure();
-    Value ThenValue = materializeOperand(ThenYield.getOperand(0), *If);
+    SmallVector<Value, 4> ThenValues;
+    ThenValues.reserve(If.getNumResults());
+    for (Value Operand : ThenYield.getOperands())
+      ThenValues.push_back(materializeOperand(Operand, *If));
 
     Value True = Builder.create<arith::ConstantOp>(
         If.getLoc(), Builder.getI1Type(), Builder.getBoolAttr(true));
@@ -2102,16 +2441,33 @@ private:
     CurrentMask = combinePredicates(If.getLoc(), SavedMask, ElseCondition);
     if (failed(executeRegion(If.getElseRegion())))
       return failure();
-    Value ElseValue = materializeOperand(ElseYield.getOperand(0), *If);
+    SmallVector<Value, 4> ElseValues;
+    ElseValues.reserve(If.getNumResults());
+    for (Value Operand : ElseYield.getOperands())
+      ElseValues.push_back(materializeOperand(Operand, *If));
 
     CurrentMask = SavedMask;
-    coerceBinaryOperands(If.getLoc(), ThenValue, ElseValue, *If);
-    if (auto Shape = rankedShape(ThenValue.getType()))
-      Condition = coerceToShape(If.getLoc(), Condition, *Shape, *If);
+    for (auto It : llvm::enumerate(If.getResults())) {
+      Value ThenValue = ThenValues[It.index()];
+      Value ElseValue = ElseValues[It.index()];
+      coerceBinaryOperands(If.getLoc(), ThenValue, ElseValue, *If);
+      Value ResultCondition = Condition;
+      std::optional<SmallVector<int64_t, 4>> ResultShape;
+      if (auto Shape = rankedShape(ThenValue.getType()))
+        ResultShape = SmallVector<int64_t, 4>(Shape->begin(), Shape->end());
+      else if (auto Shape = rankedShape(ResultCondition.getType()))
+        ResultShape = SmallVector<int64_t, 4>(Shape->begin(), Shape->end());
+      if (ResultShape) {
+        ThenValue = coerceToShape(If.getLoc(), ThenValue, *ResultShape, *If);
+        ElseValue = coerceToShape(If.getLoc(), ElseValue, *ResultShape, *If);
+        ResultCondition = coerceToShape(If.getLoc(), ResultCondition,
+                                        *ResultShape, *If);
+      }
 
-    Value Result = Builder.create<arith::SelectOp>(
-        If.getLoc(), Condition, ThenValue, ElseValue);
-    bindValue(If.getResult(0), Result);
+      Value Result = Builder.create<arith::SelectOp>(
+          If.getLoc(), ResultCondition, ThenValue, ElseValue);
+      bindValue(It.value(), Result);
+    }
 
     EraseRoots.push_back(If.getOperation());
     EraseRootSet.insert(If.getOperation());
@@ -2546,6 +2902,32 @@ private:
     return normalizeLinearForm(std::move(Form));
   }
 
+  std::optional<int64_t>
+  constantUpperBoundForLinearForm(const LinearIndexForm &Form) const {
+    int64_t Upper = Form.Constant;
+    for (const LinearIndexTerm &Term : Form.Terms) {
+      std::optional<int64_t> TermBound =
+          Term.Coeff >= 0 ? constantUpperBound(Term.Val)
+                          : constantLowerBound(Term.Val);
+      if (!TermBound)
+        return std::nullopt;
+      Upper += Term.Coeff * *TermBound;
+    }
+    return Upper;
+  }
+
+  std::optional<int64_t> staticFlatShape(DenseI64ArrayAttr Shape) const {
+    if (!Shape)
+      return std::nullopt;
+    int64_t Size = 1;
+    for (int64_t Dim : Shape.asArrayRef()) {
+      if (ShapedType::isDynamic(Dim) || Dim <= 0)
+        return std::nullopt;
+      Size *= Dim;
+    }
+    return Size;
+  }
+
   bool isConstantLinearForm(const LinearIndexForm &Form) const {
     return Form.Terms.empty();
   }
@@ -2825,12 +3207,9 @@ private:
     return Indices;
   }
 
-  Value emitLinearElementOffset(Location Loc, ArrayRef<int64_t> OffsetShape,
-                                ArrayRef<Value> FullIndices,
-                                Operation &ErrorOp) {
-    if (FullIndices.empty())
-      return Builder.create<arith::ConstantIndexOp>(Loc, 0).getResult();
-
+  LinearIndexForm linearElementOffsetForm(ArrayRef<int64_t> OffsetShape,
+                                          ArrayRef<Value> FullIndices,
+                                          Operation &ErrorOp) {
     int64_t Stride = 1;
     LinearIndexForm Offset;
     for (int64_t Dim = OffsetShape.size() - 1; Dim >= 0; --Dim) {
@@ -2851,7 +3230,52 @@ private:
       if (!ShapedType::isDynamic(DimSizeConst))
         Stride *= DimSizeConst;
     }
+    return Offset;
+  }
+
+  Value emitLinearElementOffset(Location Loc, ArrayRef<int64_t> OffsetShape,
+                                ArrayRef<Value> FullIndices,
+                                Operation &ErrorOp) {
+    if (FullIndices.empty())
+      return Builder.create<arith::ConstantIndexOp>(Loc, 0).getResult();
+
+    LinearIndexForm Offset =
+        linearElementOffsetForm(OffsetShape, FullIndices, ErrorOp);
     return lowerLinearForm(Loc, std::move(Offset), ErrorOp);
+  }
+
+  void growRankOneLocalAllocaForAccess(tile::MakePtrOp LocalBase,
+                                       SmallVectorImpl<int64_t> &OffsetShape,
+                                       ArrayRef<Value> FullIndices,
+                                       Operation &ErrorOp) {
+    if (!LocalBase || !LocalBase->hasAttr("tile.alloca") ||
+        LocalBase->hasAttr("tile.alloc_context_rank") ||
+        OffsetShape.size() != 1 || FullIndices.size() != 1)
+      return;
+
+    auto ShapeAttr =
+        LocalBase->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape");
+    std::optional<int64_t> CurrentFlatSize = staticFlatShape(ShapeAttr);
+    if (!CurrentFlatSize) {
+      if (!ShapeAttr || ShapeAttr.asArrayRef().size() != 1 ||
+          !ShapedType::isDynamic(ShapeAttr.asArrayRef().front()))
+        return;
+      CurrentFlatSize = 0;
+    }
+
+    LinearIndexForm Offset =
+        linearElementOffsetForm(OffsetShape, FullIndices, ErrorOp);
+    std::optional<int64_t> Upper = constantUpperBoundForLinearForm(Offset);
+    if (!Upper || *Upper < 0)
+      return;
+
+    int64_t RequiredFlatSize = *Upper + 1;
+    if (RequiredFlatSize <= *CurrentFlatSize)
+      return;
+
+    OffsetShape[0] = RequiredFlatSize;
+    LocalBase->setAttr("tile.alloc_shape",
+                       Builder.getDenseI64ArrayAttr(OffsetShape));
   }
 
   Value emitElementOffset(Location Loc, Value MemRef, ArrayRef<Value> Indices,
@@ -2865,16 +3289,18 @@ private:
     unsigned LocalContextRank = 0;
     SmallVector<int64_t, 4> OffsetShape(MemRefTy.getShape().begin(),
                                         MemRefTy.getShape().end());
-    if (LocalBase) {
+    if (LocalBase && LocalBase->hasAttr("tile.alloca")) {
+      auto ShapeAttr =
+          LocalBase->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape");
+      if (!ShapeAttr)
+        fail(ErrorOp, "tilelift lower local alloca missing logical shape");
+      OffsetShape.assign(ShapeAttr.asArrayRef().begin(),
+                         ShapeAttr.asArrayRef().end());
       if (auto Attr =
               LocalBase->getAttrOfType<IntegerAttr>("tile.alloc_context_rank")) {
         LocalContextRank = Attr.getInt();
-        auto ShapeAttr =
-            LocalBase->getAttrOfType<DenseI64ArrayAttr>("tile.alloc_shape");
         if (!ShapeAttr)
           fail(ErrorOp, "tilelift lower local alloca missing logical shape");
-        OffsetShape.assign(ShapeAttr.asArrayRef().begin(),
-                           ShapeAttr.asArrayRef().end());
       }
     }
 
@@ -2905,6 +3331,8 @@ private:
         static_cast<int64_t>(FullIndices.size()))
       fail(ErrorOp, "tilelift lower memory access rank mismatch");
 
+    growRankOneLocalAllocaForAccess(LocalBase, OffsetShape, FullIndices,
+                                    ErrorOp);
     return emitLinearElementOffset(Loc, OffsetShape, FullIndices, ErrorOp);
   }
 
@@ -3214,6 +3642,7 @@ private:
 
   func::FuncOp Func;
   OpBuilder Builder;
+  int64_t DynamicThreadUpper;
   DenseMap<Value, Value> ValueMap;
   DenseMap<Value, LinearIndexForm> LinearValueForms;
   std::map<std::string, Value> LinearValueCache;
@@ -3230,6 +3659,10 @@ class TileLiftLowerToTileIRPass
     : public PassWrapper<TileLiftLowerToTileIRPass, OperationPass<ModuleOp>> {
 public:
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TileLiftLowerToTileIRPass)
+
+  TileLiftLowerToTileIRPass() = default;
+  explicit TileLiftLowerToTileIRPass(int64_t DynamicThreadBound)
+      : DynamicThreadBound(DynamicThreadBound) {}
 
   StringRef getArgument() const final { return "tilelift-lower-to-tile-ir"; }
 
@@ -3254,18 +3687,22 @@ public:
         continue;
       if (HasExtractedBlock && !Func->hasAttr("tile.extracted_block"))
         continue;
-      if (failed(TileLowerer(Func).run())) {
+      if (failed(TileLowerer(Func, DynamicThreadBound).run())) {
         signalPassFailure();
         return;
       }
     }
   }
+
+private:
+  int64_t DynamicThreadBound = kCudaMaxThreadsPerBlock;
 };
 
 } // namespace
 
-std::unique_ptr<Pass> createTileLiftLowerToTileIRPass() {
-  return std::make_unique<TileLiftLowerToTileIRPass>();
+std::unique_ptr<Pass> createTileLiftLowerToTileIRPass(
+    int64_t DynamicThreadBound) {
+  return std::make_unique<TileLiftLowerToTileIRPass>(DynamicThreadBound);
 }
 
 } // namespace tile_lift

@@ -78,6 +78,7 @@ add_mlir_library(TileLiftIR
   lib/TileLangPrintUtils.cpp
   lib/TileExtractBlockPass.cpp
   lib/LiftReductionsPass.cpp
+  lib/NormalizeScfWhilePass.cpp
   lib/SimplifyIndexArithPass.cpp
   lib/LowerToTileIRPass.cpp
   lib/Mem2RegPass.cpp

@@ -19,7 +19,7 @@ def launch_sgemm_sliced_k_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
     v5 = T.truncdiv(v4, v0)
     v6 = T.cast(v3, T.int32)
     v7 = T.cast(v5, T.int32)
-    with T.Kernel(v6, v7, threads=128) as (block_x, block_y):
+    with T.Kernel(v6, v7, threads=32) as (block_x, block_y):
         v8 = 0.0
         v9 = -32
         v10 = 32

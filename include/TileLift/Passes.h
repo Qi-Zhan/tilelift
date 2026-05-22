@@ -3,6 +3,7 @@
 
 #include "llvm/ADT/StringRef.h"
 
+#include <cstdint>
 #include <memory>
 
 namespace mlir {
@@ -19,7 +20,9 @@ namespace tile_lift {
 std::unique_ptr<mlir::Pass>
 createTileExtractBlockPass(llvm::StringRef RootFunction = "");
 std::unique_ptr<mlir::Pass> createTileLiftLiftReductionsPass();
-std::unique_ptr<mlir::Pass> createTileLiftLowerToTileIRPass();
+std::unique_ptr<mlir::Pass> createTileLiftNormalizeScfWhilePass();
+std::unique_ptr<mlir::Pass>
+createTileLiftLowerToTileIRPass(int64_t DynamicThreadBound = 1024);
 std::unique_ptr<mlir::Pass> createTileLiftSimplifyIndexArithPass();
 std::unique_ptr<mlir::Pass> createTileLiftMem2RegPass();
 std::unique_ptr<mlir::Pass> createTileLiftConvToDotPass();
@@ -44,7 +47,8 @@ void registerTileLiftPasses();
 
 void addTileLiftPipeline(mlir::OpPassManager &PM,
                          llvm::StringRef CPUifyMethod = "distribute-mincut",
-                         llvm::StringRef ExtractRoot = "");
+                         llvm::StringRef ExtractRoot = "",
+                         int64_t DynamicThreadBound = 1024);
 
 } // namespace tile_lift
 

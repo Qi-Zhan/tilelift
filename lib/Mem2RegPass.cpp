@@ -191,6 +191,110 @@ static std::optional<int64_t> constantAffineExpr(AffineExpr Expr) {
   return Constant.getValue();
 }
 
+static std::optional<int64_t> constantIndexValue(Value Value) {
+  if (auto Constant = Value.getDefiningOp<arith::ConstantIndexOp>())
+    return Constant.value();
+  if (auto Constant = Value.getDefiningOp<arith::ConstantOp>()) {
+    if (auto Attr = dyn_cast<IntegerAttr>(Constant.getValue()))
+      return Attr.getInt();
+  }
+  return std::nullopt;
+}
+
+static bool isKnownIndexInHalfOpenRange(Value Index, int64_t Upper) {
+  if (ShapedType::isDynamic(Upper) || Upper <= 0)
+    return false;
+  if (std::optional<int64_t> Constant = constantIndexValue(Index))
+    return *Constant >= 0 && *Constant < Upper;
+
+  auto AffineFor = dyn_cast_or_null<affine::AffineForOp>(
+      Index.getParentBlock() ? Index.getParentBlock()->getParentOp()
+                             : nullptr);
+  if (AffineFor && AffineFor.getInductionVar() == Index) {
+    std::optional<int64_t> Lower = AffineFor.getConstantLowerBound();
+    std::optional<int64_t> UpperBound = AffineFor.getConstantUpperBound();
+    return Lower && UpperBound && *Lower >= 0 && *UpperBound <= Upper;
+  }
+
+  auto ScfFor = dyn_cast_or_null<scf::ForOp>(
+      Index.getParentBlock() ? Index.getParentBlock()->getParentOp()
+                             : nullptr);
+  if (ScfFor && ScfFor.getInductionVar() == Index) {
+    std::optional<int64_t> Lower = constantIndexValue(ScfFor.getLowerBound());
+    std::optional<int64_t> UpperBound =
+        constantIndexValue(ScfFor.getUpperBound());
+    return Lower && UpperBound && *Lower >= 0 && *UpperBound <= Upper;
+  }
+
+  return false;
+}
+
+static std::optional<std::pair<int64_t, int64_t>>
+knownIndexClosedRange(Value Index) {
+  if (std::optional<int64_t> Constant = constantIndexValue(Index))
+    return std::make_pair(*Constant, *Constant);
+
+  auto AffineFor = dyn_cast_or_null<affine::AffineForOp>(
+      Index.getParentBlock() ? Index.getParentBlock()->getParentOp()
+                             : nullptr);
+  if (AffineFor && AffineFor.getInductionVar() == Index) {
+    std::optional<int64_t> Lower = AffineFor.getConstantLowerBound();
+    std::optional<int64_t> Upper = AffineFor.getConstantUpperBound();
+    if (Lower && Upper && *Lower < *Upper)
+      return std::make_pair(*Lower, *Upper - 1);
+  }
+
+  auto ScfFor = dyn_cast_or_null<scf::ForOp>(
+      Index.getParentBlock() ? Index.getParentBlock()->getParentOp()
+                             : nullptr);
+  if (ScfFor && ScfFor.getInductionVar() == Index) {
+    std::optional<int64_t> Lower = constantIndexValue(ScfFor.getLowerBound());
+    std::optional<int64_t> Upper = constantIndexValue(ScfFor.getUpperBound());
+    if (Lower && Upper && *Lower < *Upper)
+      return std::make_pair(*Lower, *Upper - 1);
+  }
+
+  return std::nullopt;
+}
+
+static void accumulateLinearRange(int64_t Coeff, int64_t Lower, int64_t Upper,
+                                  int64_t &Min, int64_t &Max) {
+  if (Coeff >= 0) {
+    Min += Coeff * Lower;
+    Max += Coeff * Upper;
+  } else {
+    Min += Coeff * Upper;
+    Max += Coeff * Lower;
+  }
+}
+
+static std::optional<std::pair<int64_t, int64_t>>
+linearExprClosedRange(AffineExpr Expr, ArrayRef<int64_t> Shape,
+                      ArrayRef<Value> Symbols) {
+  SmallVector<int64_t, 4> DimCoeffs(Shape.size());
+  SmallVector<int64_t, 4> SymbolCoeffs(Symbols.size());
+  int64_t Constant = 0;
+  if (!collectLinearFull(Expr, DimCoeffs, SymbolCoeffs, Constant))
+    return std::nullopt;
+
+  int64_t Min = Constant;
+  int64_t Max = Constant;
+  for (auto It : llvm::enumerate(DimCoeffs)) {
+    int64_t Extent = Shape[It.index()];
+    if (ShapedType::isDynamic(Extent) || Extent <= 0)
+      return std::nullopt;
+    accumulateLinearRange(It.value(), 0, Extent - 1, Min, Max);
+  }
+  for (auto It : llvm::enumerate(SymbolCoeffs)) {
+    std::optional<std::pair<int64_t, int64_t>> Range =
+        knownIndexClosedRange(Symbols[It.index()]);
+    if (!Range)
+      return std::nullopt;
+    accumulateLinearRange(It.value(), Range->first, Range->second, Min, Max);
+  }
+  return std::make_pair(Min, Max);
+}
+
 static Value emitMakeRange(OpBuilder &Builder, Location Loc, Type ElementTy,
                            int64_t Start, int64_t End) {
   Type ResultTy = RankedTensorType::get({End - Start}, ElementTy);
@@ -427,6 +531,8 @@ static bool isLocalAccess(const MemoryAccess &Access) {
 static bool isEffectFreeForPromotion(Operation *Op) {
   if (isa<tile::LoadOp, tile::StoreOp>(Op))
     return true;
+  if (isa<scf::WhileOp>(Op))
+    return false;
   if (Op->hasTrait<OpTrait::IsTerminator>())
     return true;
   if (auto Effects = dyn_cast<MemoryEffectOpInterface>(Op))
@@ -668,8 +774,10 @@ private:
         }
         continue;
       }
-      if (!isEffectFreeForPromotion(Op))
+      if (!isEffectFreeForPromotion(Op)) {
+        invalidateTouchedStates(Op, States);
         States.clear();
+      }
     }
     eraseScheduled();
     return Changed;
@@ -888,6 +996,8 @@ private:
             LoadAccess.Image.AccessMap.getOperands()[Symbol]);
         SmallVector<int64_t, 4> ExtractShape(SourceShape.begin(),
                                              SourceShape.end() - 1);
+        if (!isKnownIndexInHalfOpenRange(Index, SourceShape.back()))
+          continue;
         auto ExtractType =
             RankedTensorType::get(ExtractShape, StateTensor.getElementType());
         Value Extract = Builder.create<tile::ExtractOp>(
@@ -1347,8 +1457,10 @@ private:
                              ClonedStore.getValue(), ClonedStore.getMask(),
                              /*EraseOriginal=*/true);
       }
-      if (!isEffectFreeForPromotion(&Op))
+      if (!isEffectFreeForPromotion(&Op)) {
+        invalidateTouchedStates(&Op, States);
         States.clear();
+      }
     }
   }
 
@@ -1492,6 +1604,17 @@ private:
     AffineExpr LocalAddress =
         simplifyAffineExpr(LoadExpr - LocalBase, LoadLocal.Shape.size(),
                            Symbols.size());
+    std::optional<std::pair<int64_t, int64_t>> LocalRange =
+        linearExprClosedRange(LocalAddress, LoadLocal.Shape, Symbols);
+    if (!LocalRange)
+      return {};
+
+    int64_t MaxCoveredAddress = 0;
+    for (auto It : llvm::enumerate(Store.LocalShape))
+      MaxCoveredAddress += (It.value() - 1) * Store.Strides[It.index()];
+    if (LocalRange->first < 0 || LocalRange->second > MaxCoveredAddress)
+      return {};
+
     int64_t MinStride =
         *std::min_element(Store.Strides.begin(), Store.Strides.end());
     AffineExpr Residual = getAffineConstantExpr(0, LoadLocal.Expr.getContext());
@@ -1548,6 +1671,11 @@ private:
     });
 
     for (tile::StoreOp Store : llvm::reverse(LocalStores)) {
+      if (auto While = Load->getParentOfType<scf::WhileOp>())
+        if (!isNestedIn(Store.getOperation(), While.getOperation()))
+          continue;
+      if (hasInterveningWhile(Store, Load))
+        continue;
       if (!Dominance.dominates(Store.getOperation(), Load.getOperation()) &&
           !executesBeforeInAncestor(Store.getOperation(), Load.getOperation()))
         continue;
@@ -1584,6 +1712,16 @@ private:
       Load.erase();
       return true;
     }
+    return false;
+  }
+
+  bool hasInterveningWhile(tile::StoreOp Store, tile::LoadOp Load) {
+    if (Store->getBlock() != Load->getBlock())
+      return false;
+    for (Operation *Op = Store->getNextNode(); Op && Op != Load.getOperation();
+         Op = Op->getNextNode())
+      if (isa<scf::WhileOp>(Op))
+        return true;
     return false;
   }
 

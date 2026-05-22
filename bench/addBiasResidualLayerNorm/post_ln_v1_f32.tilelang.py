@@ -14,7 +14,7 @@ D4_0 = T.dynamic("D4_0")
 @T.prim_func
 def launch_hecbench_master_add_bias_residual_layernorm_v1_f32(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.Tensor((D2_0,), T.float32), arg3: T.Tensor((D3_0,), T.float32), arg4: T.Tensor((D4_0,), T.float32), arg5: T.int32, arg6: T.int32):
     v0 = T.cast(arg5, T.int32)
-    with T.Kernel(v0, threads=128) as block_x:
+    with T.Kernel(v0, threads=256) as block_x:
         v1 = 1.0
         v2 = 256
         v3 = 9.99999997E-7
@@ -61,7 +61,7 @@ def launch_hecbench_master_add_bias_residual_layernorm_v1_f32(arg0: T.Tensor((D0
         for i0 in T.Parallel(256):
             v25[i0] = T.if_then_else((((T.cast((0 + i0), T.int32)) < (arg6)) & ((0) < (1))), v24[i0], (0.0))
         v26 = T.alloc_fragment((1,), T.float32)
-        T.annotate_layout({v25: TL.Fragment([256], forward_fn=lambda q: (q % 128, q // 128)), v26: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=128)})
+        T.annotate_layout({v25: TL.Fragment([256], forward_fn=lambda q: (q % 256, q // 256)), v26: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=256)})
         T.reduce_sum(v25, v26, dim=0, clear=True)
         v27 = v26[0] * T.ieee_frcp(v11)
         v28 = T.alloc_fragment((256,), T.float32)
@@ -80,7 +80,7 @@ def launch_hecbench_master_add_bias_residual_layernorm_v1_f32(arg0: T.Tensor((D0
         for i0 in T.Parallel(256):
             v32[i0] = T.if_then_else((((T.cast((0 + i0), T.int32)) < (arg6)) & ((0) < (1))), v31[i0], (0.0))
         v33 = T.alloc_fragment((1,), T.float32)
-        T.annotate_layout({v32: TL.Fragment([256], forward_fn=lambda q: (q % 128, q // 128)), v33: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=128)})
+        T.annotate_layout({v32: TL.Fragment([256], forward_fn=lambda q: (q % 256, q // 256)), v33: TL.Fragment([1], forward_fn=lambda p, rep: (rep, 0), replicate=256)})
         T.reduce_sum(v32, v33, dim=0, clear=True)
         v34 = v33[0] * T.ieee_frcp(v11)
         v35 = v34 + v3

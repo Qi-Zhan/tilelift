@@ -18,14 +18,14 @@ def launch_hecbench_master_unfold_backward_i32(arg0: T.Tensor((D0_0,), T.int32),
     v4 = T.reinterpret(T.cast(v3, T.uint32), T.int32)
     v5 = T.cast(v4, T.int32)
     with T.Kernel(v5, threads=64) as block_x:
-        v6 = 256
-        v7 = 64
+        v6 = 64
+        v7 = 256
         v8 = block_x
         v9 = T.cast(v8, T.int32)
         v10 = T.cast(arg3, T.int32)
         for v11 in T.serial(0, 4):
-            v12 = v11 * v7
-            v13 = v9 * v6
+            v12 = v9 * v7
+            v13 = v11 * v6
             # v14 = ptr(arg1, _9)
             # v15 = ptr(arg0, _9)
             for i0 in T.Parallel(64):

@@ -730,6 +730,10 @@ private:
         .Case("sle", "<=")
         .Case("sgt", ">")
         .Case("sge", ">=")
+        .Case("ult", "<")
+        .Case("ule", "<=")
+        .Case("ugt", ">")
+        .Case("uge", ">=")
         .Case("eq", "==")
         .Case("ne", "!=")
         .Default("<cmp>");
@@ -777,6 +781,18 @@ private:
 
   bool recordHostPrefix(Operation &Op, func::FuncOp Func) {
     StringRef Name = Op.getName().getStringRef();
+    if (auto MakePtr = dyn_cast<tile::MakePtrOp>(Op)) {
+      if (auto SourceArg =
+              MakePtr->getAttrOfType<IntegerAttr>("tile.source_arg")) {
+        unsigned ArgIndex = SourceArg.getInt();
+        std::string Arg = ArgIndex < Func.getNumArguments()
+                              ? name(Func.getArgument(ArgIndex))
+                              : ("arg" + std::to_string(ArgIndex));
+        bind(MakePtr.getResult(), Arg);
+        Pointers[MakePtr.getResult()] = PointerInfo{Arg, Value(), nullptr};
+        return true;
+      }
+    }
     if (Name == "polygeist.memref2pointer" && Op.getNumOperands() == 1 &&
         Op.getNumResults() == 1) {
       HostAliases[Op.getResult(0)] = hostAliasRoot(Op.getOperand(0));
@@ -829,6 +845,11 @@ private:
             break;
           }
         }
+      } else if (auto Call = dyn_cast<func::CallOp>(Op)) {
+        if (isExtractedBlockCall(Call)) {
+          Launch = Call.getOperation();
+          LaunchCall = Call;
+        }
       }
       if (LaunchCall)
         break;
@@ -851,6 +872,11 @@ private:
     printPrefix(Func, Launch);
     printKernel(Func, Launch, LaunchCall, BlockFunc);
     return true;
+  }
+
+  bool isExtractedBlockCall(func::CallOp Call) {
+    func::FuncOp Callee = Module.lookupSymbol<func::FuncOp>(Call.getCallee());
+    return Callee && Callee->hasAttr("tile.extracted_block");
   }
 
   void printFuncHeader(func::FuncOp Func) {
@@ -938,6 +964,8 @@ private:
                                             ScfLaunch.getUpperBound()[It],
                                             ScfLaunch.getStep()[It]));
       }
+    } else if (isa<func::CallOp>(Launch)) {
+      Grid.push_back("1");
     }
 
     SmallVector<std::string, 3> Blocks;
@@ -952,6 +980,10 @@ private:
       Blocks.push_back(Block);
       BlockIds.push_back(Block);
       bind(It.value(), Block);
+    }
+    if (Blocks.empty() && isa<func::CallOp>(Launch)) {
+      Blocks.push_back("block_x");
+      BlockIds.push_back("block_x");
     }
 
     CurrentThreads = blockTileSize(BlockFunc);
@@ -993,6 +1025,25 @@ private:
         return Value;
     }
 
+    if (auto Shape =
+            BlockFunc->getAttrOfType<DenseI64ArrayAttr>("tile.block_shape")) {
+      ArrayRef<int64_t> Dims = Shape.asArrayRef();
+      if (Dims.size() == 1 && Dims.front() > 0)
+        return Dims.front();
+    }
+
+    std::optional<int64_t> RangeSize;
+    WalkResult RangeResult = BlockFunc.walk([&](tile::MakeRangeOp Range) {
+      if (auto Tensor = dyn_cast<RankedTensorType>(Range.getResult().getType()))
+        if (Tensor.getRank() == 1 && Tensor.getDimSize(0) > 0) {
+          RangeSize = Tensor.getDimSize(0);
+          return WalkResult::interrupt();
+        }
+      return WalkResult::advance();
+    });
+    if (RangeResult.wasInterrupted() && RangeSize)
+      return *RangeSize;
+
     int64_t Size = 1;
     WalkResult Result = BlockFunc.walk([&](Operation *Op) {
       auto ShapeAttr = Op->getAttrOfType<ArrayAttr>("shape");
@@ -1005,12 +1056,6 @@ private:
       return WalkResult::interrupt();
     });
     int64_t Fallback = Result.wasInterrupted() ? Size : 128;
-    if (auto Shape =
-            BlockFunc->getAttrOfType<DenseI64ArrayAttr>("tile.block_shape")) {
-      ArrayRef<int64_t> Dims = Shape.asArrayRef();
-      if (Dims.size() == 1 && Dims.front() > 0)
-        return Dims.front();
-    }
     return Fallback;
   }
 
@@ -2285,6 +2330,10 @@ private:
     if (!Condition || !Yield)
       return false;
 
+    if (While.getInits().empty() && While.getNumResults() == 0 &&
+        Condition.getArgs().empty() && Yield.getOperands().empty())
+      return printBoundedNoResultScfWhile(Before, After, Condition, Indent);
+
     SmallVector<std::string, 8> LoopVars;
     for (auto It : llvm::enumerate(While.getInits())) {
       std::string LoopVar = freshValue();
@@ -2339,6 +2388,30 @@ private:
       if (It.index() < LoopVars.size())
         bind(It.value(), LoopVars[It.index()]);
     }
+    return true;
+  }
+
+  int64_t boundedThreadScanTrips() const {
+    int64_t Elements = CurrentThreads > 0 ? CurrentThreads * 2 : 1;
+    int64_t Trips = 0;
+    for (int64_t Stride = 1; Stride < Elements; Stride *= 2)
+      ++Trips;
+    return Trips;
+  }
+
+  bool printBoundedNoResultScfWhile(Block &Before, Block &After,
+                                    scf::ConditionOp Condition,
+                                    StringRef Indent) {
+    printBlockOps(Before, Indent);
+    std::string Active = freshValue();
+    OS << Indent << Active << " = " << name(Condition.getCondition()) << "\n";
+    OS << Indent << "for _ in T.serial(" << boundedThreadScanTrips() << "):\n";
+    OS << Indent << "    if " << Active << ":\n";
+    std::string BodyIndent = (Indent + "        ").str();
+    printBlockOps(After, BodyIndent);
+    printBlockOps(Before, BodyIndent);
+    OS << BodyIndent << Active << " = " << name(Condition.getCondition())
+       << "\n";
     return true;
   }
 

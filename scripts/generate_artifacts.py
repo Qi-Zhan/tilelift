@@ -79,10 +79,17 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def pipeline_candidates_for_impl(pipeline: str, impl: Impl) -> list[str]:
     if pipeline != DEFAULT_PIPELINE:
         return [pipeline]
+    pipeline_options: list[str] = []
     launch_symbol = impl.metadata.get("launch_symbol")
-    if not launch_symbol:
+    if launch_symbol:
+        pipeline_options.append(f"extract-root={launch_symbol}")
+    if "tile_dynamic_thread_bound" in impl.metadata:
+        pipeline_options.append(
+            f"dynamic-thread-bound={int(impl.metadata['tile_dynamic_thread_bound'])}"
+        )
+    if not pipeline_options:
         return [pipeline]
-    rooted = f"builtin.module(tilelift-pipeline{{extract-root={launch_symbol}}})"
+    rooted = f"builtin.module(tilelift-pipeline{{{' '.join(pipeline_options)}}})"
     return [rooted, pipeline]
 
 

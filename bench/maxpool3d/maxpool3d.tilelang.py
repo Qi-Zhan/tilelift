@@ -26,7 +26,7 @@ def launch_hecbench_maxpool3d(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor
     v13 = T.cast(v8, T.int32)
     v14 = T.cast(v10, T.int32)
     v15 = T.cast(v12, T.int32)
-    with T.Kernel(v13, v14, v15, threads=128) as (block_x, block_y, block_z):
+    with T.Kernel(v13, v14, v15, threads=256) as (block_x, block_y, block_z):
         v16 = 6
         v17 = 3
         v18 = 7

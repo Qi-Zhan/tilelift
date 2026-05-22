@@ -18,6 +18,7 @@
 #include "llvm/ADT/StringRef.h"
 
 #include <cstdlib>
+#include <iterator>
 #include <memory>
 #include <optional>
 
@@ -90,6 +91,19 @@ static bool hasDirectBlockNoop(Operation &Op) {
       return true;
   }
   return false;
+}
+
+static bool isZeroConstant(Value V) {
+  std::optional<int64_t> Value = getConstantIntValue(V);
+  return Value && *Value == 0;
+}
+
+static bool isSingleBlockNoop(Operation &Op) {
+  if (!isPolygeistNoop(Op, "gpu_kernel.block"))
+    return false;
+  if (Op.getNumOperands() != 3)
+    return false;
+  return llvm::all_of(Op.getOperands(), isZeroConstant);
 }
 
 static std::optional<SmallVector<int64_t, 4>>
@@ -165,10 +179,47 @@ directThreadShape(Block &BlockBody) {
   return std::nullopt;
 }
 
+static std::optional<SmallVector<int64_t, 4>>
+directThreadShapeAfter(Operation &Start) {
+  Block *Parent = Start.getBlock();
+  for (auto It = std::next(Start.getIterator()), End = Parent->end(); It != End;
+       ++It) {
+    Operation &Nested = *It;
+    if (Nested.hasTrait<OpTrait::IsTerminator>())
+      break;
+    Block *Body = parallelBody(Nested);
+    if (!Body)
+      continue;
+    bool HasThreadNoop = false;
+    for (Operation &Op : Body->without_terminator()) {
+      if (!isPolygeistNoop(Op, "gpu_kernel.thread"))
+        continue;
+      HasThreadNoop = true;
+      break;
+    }
+    if (!HasThreadNoop)
+      continue;
+    if (auto Parallel = dyn_cast<affine::AffineParallelOp>(Nested))
+      return constantTripShape(Parallel);
+    if (auto Parallel = dyn_cast<scf::ParallelOp>(Nested))
+      return constantTripShape(Parallel);
+  }
+  return std::nullopt;
+}
+
 static Operation *findBlockParallel(func::FuncOp Func) {
   Block &Entry = Func.getBody().front();
   for (Operation &Op : Entry.without_terminator()) {
     if (hasDirectBlockNoop(Op))
+      return &Op;
+  }
+  return nullptr;
+}
+
+static Operation *findSingleBlockNoop(func::FuncOp Func) {
+  Block &Entry = Func.getBody().front();
+  for (Operation &Op : Entry.without_terminator()) {
+    if (isSingleBlockNoop(Op))
       return &Op;
   }
   return nullptr;
@@ -227,6 +278,22 @@ static void collectNeededPrefixOps(Operation &BlockOp, Block &BlockBody,
     Op.walk([&](Operation *Nested) {
       for (Value Operand : Nested->getOperands())
         markPrefixDependency(Operand, BlockOp, Needed);
+    });
+  }
+}
+
+static void
+collectNeededPrefixOpsAfter(Operation &BlockNoop,
+                            llvm::SmallPtrSetImpl<Operation *> &Needed) {
+  Block *Parent = BlockNoop.getBlock();
+  for (auto It = std::next(BlockNoop.getIterator()), End = Parent->end();
+       It != End; ++It) {
+    Operation &Op = *It;
+    if (Op.hasTrait<OpTrait::IsTerminator>())
+      break;
+    Op.walk([&](Operation *Nested) {
+      for (Value Operand : Nested->getOperands())
+        markPrefixDependency(Operand, BlockNoop, Needed);
     });
   }
 }
@@ -323,6 +390,74 @@ cloneBlockProgram(func::FuncOp Func, Operation &BlockOp, SymbolTable &Symbols) {
   return BlockFunc;
 }
 
+static FailureOr<func::FuncOp>
+cloneSingleBlockProgram(func::FuncOp Func, Operation &BlockNoop,
+                        SymbolTable &Symbols) {
+  MLIRContext *Ctx = Func.getContext();
+  SmallVector<Type> InputTypes;
+  InputTypes.append(Func.getFunctionType().getInputs().begin(),
+                    Func.getFunctionType().getInputs().end());
+
+  std::string BlockName = (Func.getName() + "_block").str();
+  if (Operation *Existing = Symbols.lookup(BlockName))
+    Existing->erase();
+
+  OpBuilder Builder(Func);
+  Builder.setInsertionPointAfter(Func);
+  auto BlockFunc = Builder.create<func::FuncOp>(
+      Func.getLoc(), BlockName, FunctionType::get(Ctx, InputTypes, {}));
+  for (NamedAttribute Attr : Func->getAttrs()) {
+    StringRef Name = Attr.getName().getValue();
+    if (Name == SymbolTable::getSymbolAttrName() || Name == "function_type")
+      continue;
+    BlockFunc->setAttr(Attr.getName(), Attr.getValue());
+  }
+  BlockFunc->setAttr("tile.extracted_block", UnitAttr::get(Ctx));
+  BlockFunc->setAttr("tile.source_func",
+                     SymbolRefAttr::get(Ctx, Func.getName()));
+  if (std::optional<SmallVector<int64_t, 4>> ThreadShape =
+          directThreadShapeAfter(BlockNoop)) {
+    int64_t Threads = 1;
+    for (int64_t Dim : *ThreadShape)
+      Threads *= Dim;
+    BlockFunc->setAttr("tile.block_shape",
+                       Builder.getDenseI64ArrayAttr(*ThreadShape));
+    BlockFunc->setAttr("tile.block_threads",
+                       Builder.getI64IntegerAttr(Threads));
+  }
+
+  Block *Entry = BlockFunc.addEntryBlock();
+  IRMapping Mapping;
+  for (auto It : llvm::zip_equal(
+           Func.getArguments(),
+           Entry->getArguments().take_front(Func.getNumArguments())))
+    Mapping.map(std::get<0>(It), std::get<1>(It));
+
+  Builder.setInsertionPointToEnd(Entry);
+  Block &OriginalEntry = Func.getBody().front();
+  llvm::SmallPtrSet<Operation *, 32> NeededPrefixOps;
+  collectNeededPrefixOpsAfter(BlockNoop, NeededPrefixOps);
+  for (Operation &Op : OriginalEntry.without_terminator()) {
+    if (&Op == &BlockNoop)
+      break;
+    if (!NeededPrefixOps.contains(&Op))
+      continue;
+    Builder.clone(Op, Mapping);
+  }
+
+  for (auto It = std::next(BlockNoop.getIterator()), End = OriginalEntry.end();
+       It != End; ++It) {
+    Operation &Op = *It;
+    if (Op.hasTrait<OpTrait::IsTerminator>())
+      break;
+    Builder.clone(Op, Mapping);
+  }
+  Builder.create<func::ReturnOp>(Func.getLoc());
+
+  erasePolygeistNoops(BlockFunc);
+  return BlockFunc;
+}
+
 static void replaceBlockProgramWithCall(func::FuncOp Func, Operation &BlockOp,
                                         func::FuncOp BlockFunc) {
   Block *BlockBody = parallelBody(BlockOp);
@@ -337,6 +472,29 @@ static void replaceBlockProgramWithCall(func::FuncOp Func, Operation &BlockOp,
 
   OpBuilder Builder(Terminator);
   Builder.create<func::CallOp>(BlockOp.getLoc(), BlockFunc.getName(),
+                               TypeRange(), CallArgs);
+
+  for (Operation *Op : llvm::reverse(ToErase))
+    Op->erase();
+}
+
+static void replaceSingleBlockProgramWithCall(func::FuncOp Func,
+                                              Operation &BlockNoop,
+                                              func::FuncOp BlockFunc) {
+  SmallVector<Value> CallArgs;
+  CallArgs.append(Func.getArguments().begin(), Func.getArguments().end());
+
+  SmallVector<Operation *> ToErase;
+  Block &Entry = Func.getBody().front();
+  for (auto It = BlockNoop.getIterator(), End = Entry.end(); It != End; ++It) {
+    Operation &Op = *It;
+    if (Op.hasTrait<OpTrait::IsTerminator>())
+      break;
+    ToErase.push_back(&Op);
+  }
+
+  OpBuilder Builder(&BlockNoop);
+  Builder.create<func::CallOp>(BlockNoop.getLoc(), BlockFunc.getName(),
                                TypeRange(), CallArgs);
 
   for (Operation *Op : llvm::reverse(ToErase))
@@ -380,15 +538,28 @@ public:
         continue;
       unwrapUnusedAsyncExecute(Func);
       Operation *BlockOp = findBlockParallel(Func);
-      if (!BlockOp)
+      if (BlockOp) {
+        FailureOr<func::FuncOp> BlockFunc =
+            cloneBlockProgram(Func, *BlockOp, Symbols);
+        if (failed(BlockFunc)) {
+          signalPassFailure();
+          return;
+        }
+        replaceBlockProgramWithCall(Func, *BlockOp, *BlockFunc);
+        Extracted = true;
+        continue;
+      }
+
+      Operation *BlockNoop = findSingleBlockNoop(Func);
+      if (!BlockNoop)
         continue;
       FailureOr<func::FuncOp> BlockFunc =
-          cloneBlockProgram(Func, *BlockOp, Symbols);
+          cloneSingleBlockProgram(Func, *BlockNoop, Symbols);
       if (failed(BlockFunc)) {
         signalPassFailure();
         return;
       }
-      replaceBlockProgramWithCall(Func, *BlockOp, *BlockFunc);
+      replaceSingleBlockProgramWithCall(Func, *BlockNoop, *BlockFunc);
       Extracted = true;
     }
 
