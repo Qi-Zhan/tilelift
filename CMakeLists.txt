@@ -23,10 +23,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+set(POLYGEIST_ROOT_DIR
+  "${CMAKE_CURRENT_SOURCE_DIR}/.cache/polygeist"
+  CACHE PATH "Root directory containing the Polygeist source tree and LLVM build")
 set(POLYGEIST_SOURCE_DIR
-  "${CMAKE_CURRENT_SOURCE_DIR}/../tile-lift/.cache/polygeist/Polygeist")
+  "${POLYGEIST_ROOT_DIR}/Polygeist"
+  CACHE PATH "Polygeist source directory")
 set(POLYGEIST_BUILD_DIR
-  "${CMAKE_CURRENT_SOURCE_DIR}/../tile-lift/.cache/polygeist/llvm-build-main")
+  "${POLYGEIST_ROOT_DIR}/llvm-build-main"
+  CACHE PATH "Polygeist LLVM build directory")
 set(POLYGEIST_DIALECT_LIB
   "${POLYGEIST_BUILD_DIR}/lib/libMLIRPolygeist.a")
 set(POLYGEIST_TRANSFORMS_LIB
