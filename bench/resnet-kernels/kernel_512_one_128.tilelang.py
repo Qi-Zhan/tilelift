@@ -13,7 +13,7 @@ D4_0 = T.dynamic("D4_0")
 
 @T.prim_func
 def launch_hecbench_master_resnet_kernel_512_one_128(arg0: T.Tensor((D0_0,), T.float32), arg1: T.Tensor((D1_0,), T.float32), arg2: T.Tensor((D2_0,), T.float32), arg3: T.Tensor((D3_0,), T.float32), arg4: T.Tensor((D4_0,), T.float32)):
-    with T.Kernel(49, threads=128) as block_x:
+    with T.Kernel(49, threads=512) as block_x:
         v0 = 7
         v1 = 127
         v2 = 21

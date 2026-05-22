@@ -986,6 +986,13 @@ private:
   }
 
   int64_t blockTileSize(func::FuncOp BlockFunc) {
+    if (auto Threads =
+            BlockFunc->getAttrOfType<IntegerAttr>("tile.block_threads")) {
+      int64_t Value = Threads.getInt();
+      if (Value > 0)
+        return Value;
+    }
+
     int64_t Size = 1;
     WalkResult Result = BlockFunc.walk([&](Operation *Op) {
       auto ShapeAttr = Op->getAttrOfType<ArrayAttr>("shape");
