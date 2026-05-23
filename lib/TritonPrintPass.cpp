@@ -101,6 +101,9 @@ public:
     OS << "import triton.language as tl\n";
     OS << "from triton.language.extra import libdevice\n\n";
 
+    assignGenericReduceNames();
+    printGenericReduceHelpers();
+
     for (func::FuncOp Func : Module.getOps<func::FuncOp>()) {
       if (Func.isDeclaration() || Func->hasAttr("tile.extracted_block"))
         continue;
@@ -112,18 +115,27 @@ public:
   bool failed() const { return Failed; }
 
 private:
+  struct WarpReduceValueInfo {
+    int64_t Groups = 0;
+    int64_t WarpSize = 32;
+  };
+
   ModuleOp Module;
   raw_ostream &OS;
   TritonPrintOptions Options;
   DenseMap<Value, std::string> Names;
   DenseSet<Value> HostScalarValues;
+  DenseMap<Operation *, std::string> GenericReduceNames;
+  DenseMap<Value, WarpReduceValueInfo> WarpReduceValues;
   unsigned NextValueName;
   unsigned NextMaskName;
+  unsigned NextReduceName = 0;
   bool Failed = false;
 
   void resetNames() {
     Names.clear();
     HostScalarValues.clear();
+    WarpReduceValues.clear();
     NextValueName = 0;
     NextMaskName = 0;
   }
@@ -174,8 +186,157 @@ private:
     return Result;
   }
 
+  std::optional<WarpReduceValueInfo> flatWarpReduceInfo(tile::ReduceOp Op) {
+    auto Scope = Op->getAttrOfType<StringAttr>("tilelift.reduce.scope");
+    if (!Scope || Scope.getValue() != "warp" || Op.getAxis() != 0)
+      return std::nullopt;
+
+    auto SrcTy = dyn_cast<RankedTensorType>(Op.getSrcs().front().getType());
+    if (!SrcTy || SrcTy.getRank() != 1 || SrcTy.getDimSize(0) <= 32 ||
+        SrcTy.getDimSize(0) % 32 != 0)
+      return std::nullopt;
+
+    for (Type ResultTy : Op.getResultTypes()) {
+      if (isa<ShapedType>(ResultTy))
+        return std::nullopt;
+    }
+
+    return WarpReduceValueInfo{/*Groups=*/SrcTy.getDimSize(0) / 32,
+                               /*WarpSize=*/32};
+  }
+
   unsigned axisNumber(tile::ProgramDim Axis) {
     return static_cast<unsigned>(Axis);
+  }
+
+  bool needsGenericReduce(tile::ReduceOp Op) {
+    if (Op.getCombiner().empty())
+      return false;
+    if (Op.getNumOperands() != 1 || Op.getNumResults() != 1)
+      return true;
+    return reduceIntrinsic(Op).empty();
+  }
+
+  void assignGenericReduceNames() {
+    GenericReduceNames.clear();
+    NextReduceName = 0;
+    Module.walk([&](tile::ReduceOp Reduce) {
+      if (!needsGenericReduce(Reduce))
+        return;
+      GenericReduceNames[Reduce.getOperation()] =
+          "_tilelift_reduce_" + std::to_string(NextReduceName++);
+    });
+  }
+
+  void printGenericReduceHelpers() {
+    if (GenericReduceNames.empty())
+      return;
+
+    SmallVector<tile::ReduceOp, 8> Reduces;
+    Module.walk([&](tile::ReduceOp Reduce) {
+      if (GenericReduceNames.contains(Reduce.getOperation()))
+        Reduces.push_back(Reduce);
+    });
+
+    for (tile::ReduceOp Reduce : Reduces) {
+      printGenericReduceHelper(Reduce, GenericReduceNames[Reduce.getOperation()]);
+      OS << "\n";
+    }
+  }
+
+  bool printPureCombinerOp(Operation &Op, StringRef Indent) {
+    if (printScalarOperation(Op, Indent, /*Host=*/false))
+      return true;
+    if (auto If = dyn_cast<scf::IfOp>(Op))
+      return printPureScfIf(If, Indent);
+    return false;
+  }
+
+  bool printPureYieldRegion(Region &Region, StringRef Indent,
+                            SmallVectorImpl<std::string> &Yields) {
+    if (!llvm::hasSingleElement(Region))
+      return false;
+    Block &Body = Region.front();
+    for (Operation &Op : Body.without_terminator()) {
+      if (!printPureCombinerOp(Op, Indent))
+        return false;
+    }
+
+    auto Yield = dyn_cast<scf::YieldOp>(Body.getTerminator());
+    if (!Yield)
+      return false;
+    for (Value Operand : Yield.getOperands())
+      Yields.push_back(name(Operand));
+    return true;
+  }
+
+  bool printPureScfIf(scf::IfOp If, StringRef Indent) {
+    if (If.getElseRegion().empty() || If.getNumResults() == 0)
+      return false;
+
+    SmallVector<std::string, 4> ThenValues;
+    SmallVector<std::string, 4> ElseValues;
+    if (!printPureYieldRegion(If.getThenRegion(), Indent, ThenValues) ||
+        !printPureYieldRegion(If.getElseRegion(), Indent, ElseValues) ||
+        ThenValues.size() != If.getNumResults() ||
+        ElseValues.size() != If.getNumResults())
+      return false;
+
+    for (auto It : llvm::enumerate(If.getResults())) {
+      std::string Result = freshValue();
+      bind(It.value(), Result);
+      OS << Indent << Result << " = tl.where(" << name(If.getCondition())
+         << ", " << ThenValues[It.index()] << ", " << ElseValues[It.index()]
+         << ")\n";
+    }
+    return true;
+  }
+
+  void printGenericReduceHelper(tile::ReduceOp Reduce, StringRef HelperName) {
+    resetNames();
+
+    OS << "@triton.jit\n";
+    OS << "def " << HelperName << "(";
+    SmallVector<std::string, 8> Args;
+    unsigned Count = Reduce.getNumOperands();
+    for (unsigned I = 0; I < Count; ++I)
+      Args.push_back("lhs" + std::to_string(I));
+    for (unsigned I = 0; I < Count; ++I)
+      Args.push_back("rhs" + std::to_string(I));
+    OS << llvm::join(Args, ", ") << "):\n";
+
+    Block &Body = Reduce.getCombiner().front();
+    if (Body.getNumArguments() != Args.size()) {
+      OS << "    # unsupported reduce combiner argument count\n";
+      Failed = true;
+      resetNames();
+      return;
+    }
+    for (auto It : llvm::enumerate(Body.getArguments()))
+      bind(It.value(), Args[It.index()]);
+
+    for (Operation &Op : Body.without_terminator()) {
+      if (printPureCombinerOp(Op, "    "))
+        continue;
+      OS << "    # unsupported reduce combiner op: ";
+      Op.print(OS, OpPrintingFlags().skipRegions());
+      OS << "\n";
+      Failed = true;
+    }
+
+    auto Return = dyn_cast<tile::ReduceReturnOp>(Body.getTerminator());
+    if (!Return) {
+      OS << "    # unsupported reduce combiner terminator\n";
+      Failed = true;
+      resetNames();
+      return;
+    }
+
+    SmallVector<std::string, 4> Returns;
+    for (Value Result : Return.getResult())
+      Returns.push_back(name(Result));
+    OS << "    return " << llvm::join(Returns, ", ") << "\n";
+    resetNames();
   }
 
   std::string scalarArgType(Type Ty) {
@@ -1088,6 +1249,25 @@ private:
   void printTileSplatIndented(tile::SplatOp Op, StringRef Indent) {
     std::string Result = freshValue();
     bind(Op.getResult(), Result);
+
+    auto WarpReduced = WarpReduceValues.find(Op.getSrc());
+    if (WarpReduced != WarpReduceValues.end()) {
+      auto ResultTy = dyn_cast<RankedTensorType>(Op.getType());
+      const WarpReduceValueInfo &Info = WarpReduced->second;
+      if (ResultTy && ResultTy.getRank() == 1 &&
+          ResultTy.getDimSize(0) == Info.Groups * Info.WarpSize) {
+        std::string Expanded = freshValue();
+        std::string Broadcast = freshValue();
+        OS << Indent << Expanded << " = tl.expand_dims(" << name(Op.getSrc())
+           << ", 1)\n";
+        OS << Indent << Broadcast << " = tl.broadcast_to(" << Expanded << ", ("
+           << Info.Groups << ", " << Info.WarpSize << "))\n";
+        OS << Indent << Result << " = tl.reshape(" << Broadcast << ", "
+           << tritonShape(Op.getType()) << ")\n";
+        return;
+      }
+    }
+
     if (isa<tile::PointerType>(getElementTypeOrSelf(Op.getType()))) {
       OS << Indent << Result << " = " << name(Op.getSrc()) << " + tl.full("
          << tritonShape(Op.getType()) << ", 0, tl.int32)\n";
@@ -1290,6 +1470,42 @@ private:
   void printTileReduce(tile::ReduceOp Op) { printTileReduceIndented(Op, "    "); }
 
   void printTileReduceIndented(tile::ReduceOp Op, StringRef Indent) {
+    std::optional<WarpReduceValueInfo> WarpInfo = flatWarpReduceInfo(Op);
+
+    auto Generic = GenericReduceNames.find(Op.getOperation());
+    if (Generic != GenericReduceNames.end()) {
+      SmallVector<std::string, 4> Srcs;
+      for (Value Src : Op.getSrcs()) {
+        if (WarpInfo) {
+          std::string Reshaped = freshValue();
+          OS << Indent << Reshaped << " = tl.reshape(" << name(Src) << ", ("
+             << WarpInfo->Groups << ", " << WarpInfo->WarpSize << "))\n";
+          Srcs.push_back(Reshaped);
+        } else {
+          Srcs.push_back(name(Src));
+        }
+      }
+
+      SmallVector<std::string, 4> Results;
+      for (Value Result : Op.getResults()) {
+        std::string ResultVar = freshValue();
+        bind(Result, ResultVar);
+        Results.push_back(ResultVar);
+        if (WarpInfo)
+          WarpReduceValues[Result] = *WarpInfo;
+      }
+
+      OS << Indent << llvm::join(Results, ", ");
+      if (Results.size() == 1)
+        OS << ",";
+      OS << " = tl.reduce((" << llvm::join(Srcs, ", ");
+      if (Srcs.size() == 1)
+        OS << ",";
+      OS << "), axis=" << (WarpInfo ? 1 : Op.getAxis())
+         << ", combine_fn=" << Generic->second << ")\n";
+      return;
+    }
+
     if (Op.getNumOperands() != 1 || Op.getNumResults() != 1) {
       OS << Indent << "# unsupported reduce arity: ";
       Op.print(OS, OpPrintingFlags().skipRegions());
@@ -1309,6 +1525,16 @@ private:
 
     std::string Result = freshValue();
     bind(Op.getResult().front(), Result);
+    if (WarpInfo) {
+      std::string Reshaped = freshValue();
+      OS << Indent << Reshaped << " = tl.reshape(" << name(Op.getSrcs().front())
+         << ", (" << WarpInfo->Groups << ", " << WarpInfo->WarpSize << "))\n";
+      WarpReduceValues[Op.getResult().front()] = *WarpInfo;
+      OS << Indent << Result << " = tl." << Intrinsic << "(" << Reshaped
+         << ", axis=1)\n";
+      return;
+    }
+
     OS << Indent << Result << " = tl." << Intrinsic << "("
        << name(Op.getSrcs().front()) << ", axis=" << Op.getAxis() << ")\n";
   }

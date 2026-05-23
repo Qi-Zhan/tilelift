@@ -56,8 +56,41 @@ struct ReductionMatch {
   bool UseGenericExpansion = false;
 };
 
+struct SharedTreeReductionMatch {
+  tile::StoreOp InitStore;
+  tile::StoreOp StrideInitStore;
+  tile::LoadOp FinalLoad;
+  Value Input;
+  CombineKind Kind;
+};
+
 static bool sameShape(ArrayRef<int64_t> A, ArrayRef<int64_t> B) {
   return A.size() == B.size() && llvm::equal(A, B);
+}
+
+static Value stripIndexCasts(Value V) {
+  while (auto Cast = V.getDefiningOp<arith::IndexCastOp>())
+    V = Cast.getIn();
+  return V;
+}
+
+static bool sameIgnoringIndexCasts(Value Lhs, Value Rhs) {
+  return stripIndexCasts(Lhs) == stripIndexCasts(Rhs);
+}
+
+static Value stripSplatAndIndexCasts(Value V) {
+  while (V) {
+    if (auto Cast = V.getDefiningOp<arith::IndexCastOp>()) {
+      V = Cast.getIn();
+      continue;
+    }
+    if (auto Splat = V.getDefiningOp<tile::SplatOp>()) {
+      V = Splat.getSrc();
+      continue;
+    }
+    return V;
+  }
+  return {};
 }
 
 static void appendUniqueSymbols(SmallVectorImpl<Value> &Symbols,
@@ -136,6 +169,8 @@ static std::optional<int64_t> constantInteger(Value V) {
     return std::nullopt;
   return Attr.getInt();
 }
+
+static std::optional<int64_t> constantIndexOrInteger(Value V);
 
 enum class ReductionExprKind { Add, Sub, Mul, FloorDiv, Mod };
 
@@ -339,6 +374,36 @@ static FailureOr<PointerImage> analyzePointerLegacy(Value Ptr) {
   if (failed(Total))
     return failure();
   return PointerImage{Base->Base, std::move(*Total)};
+}
+
+static Value pointerRoot(Value Ptr) {
+  while (Ptr) {
+    if (auto AddPtr = Ptr.getDefiningOp<tile::AddPtrOp>()) {
+      Ptr = AddPtr.getPtr();
+      continue;
+    }
+    if (auto Splat = Ptr.getDefiningOp<tile::SplatOp>()) {
+      Ptr = Splat.getSrc();
+      continue;
+    }
+    if (auto Trans = Ptr.getDefiningOp<tile::TransOp>()) {
+      Ptr = Trans.getSrc();
+      continue;
+    }
+    return Ptr;
+  }
+  return {};
+}
+
+static bool isLocalRoot(Value Root) {
+  auto MakePtr = Root.getDefiningOp<tile::MakePtrOp>();
+  return MakePtr && MakePtr->hasAttr("tile.alloca");
+}
+
+static std::optional<int64_t> splatConstantInteger(Value V) {
+  if (auto Splat = V.getDefiningOp<tile::SplatOp>())
+    return constantInteger(Splat.getSrc());
+  return constantInteger(V);
 }
 
 static Value splatTo(OpBuilder &Builder, Location Loc, Value Scalar,
@@ -1120,6 +1185,296 @@ static Value createReduce(OpBuilder &Builder, Location Loc,
   return Reduce->getResult(0);
 }
 
+static Value createSharedTreeReduce(OpBuilder &Builder, Location Loc,
+                                    Value Input, CombineKind Kind) {
+  auto InputTy = dyn_cast<RankedTensorType>(Input.getType());
+  if (!InputTy || InputTy.getRank() != 1)
+    return {};
+
+  OperationState State(Loc, "tt.reduce");
+  State.addOperands(Input);
+  State.addTypes(InputTy.getElementType());
+  State.addAttribute("axis", Builder.getI32IntegerAttr(0));
+  State.addAttribute("tilelift.reduce.scope", Builder.getStringAttr("block"));
+  State.addRegion(std::make_unique<Region>());
+  Operation *Reduce = Builder.create(State);
+
+  Region &Combiner = Reduce->getRegion(0);
+  auto *CombinerBlock = new mlir::Block();
+  Combiner.push_back(CombinerBlock);
+  Type ElementTy = InputTy.getElementType();
+  CombinerBlock->addArgument(ElementTy, Loc);
+  CombinerBlock->addArgument(ElementTy, Loc);
+
+  OpBuilder::InsertionGuard Guard(Builder);
+  Builder.setInsertionPointToEnd(CombinerBlock);
+  Operation *Combined = createScalarCombiner(Builder, Loc, Kind,
+                                             CombinerBlock->getArgument(0),
+                                             CombinerBlock->getArgument(1));
+  Builder.create<tile::ReduceReturnOp>(Loc, Combined->getResults());
+  return Reduce->getResult(0);
+}
+
+static std::optional<unsigned> log2IfPowerOfTwo(int64_t Value) {
+  if (Value <= 0 || (Value & (Value - 1)) != 0)
+    return std::nullopt;
+  unsigned Log = 0;
+  while (Value > 1) {
+    Value >>= 1;
+    ++Log;
+  }
+  return Log;
+}
+
+static std::optional<CombineKind> matchBinaryCombine(Value Combined, Value Lhs,
+                                                     Value Rhs) {
+  Operation *Op = Combined.getDefiningOp();
+  if (!Op || Op->getNumOperands() != 2 || Op->getNumResults() != 1)
+    return std::nullopt;
+  if (!((Op->getOperand(0) == Lhs && Op->getOperand(1) == Rhs) ||
+        (Op->getOperand(0) == Rhs && Op->getOperand(1) == Lhs)))
+    return std::nullopt;
+
+  return llvm::TypeSwitch<Operation *, std::optional<CombineKind>>(Op)
+      .Case<arith::AddIOp>([&](auto) { return CombineKind::AddI; })
+      .Case<arith::AddFOp>([&](auto) { return CombineKind::AddF; })
+      .Case<arith::MulIOp>([&](auto) { return CombineKind::MulI; })
+      .Case<arith::MulFOp>([&](auto) { return CombineKind::MulF; })
+      .Case<arith::MaximumFOp>([&](auto) { return CombineKind::MaximumF; })
+      .Case<arith::MinimumFOp>([&](auto) { return CombineKind::MinimumF; })
+      .Case<arith::MaxSIOp>([&](auto) { return CombineKind::MaxSI; })
+      .Case<arith::MinSIOp>([&](auto) { return CombineKind::MinSI; })
+      .Default([](Operation *) -> std::optional<CombineKind> {
+        return std::nullopt;
+      });
+}
+
+static bool matchRangeLessThanStride(Value Mask, Value Range, Value &Stride) {
+  auto Cmp = Mask.getDefiningOp<arith::CmpIOp>();
+  if (!Cmp || Cmp.getPredicate() != arith::CmpIPredicate::slt)
+    return false;
+  if (!sameIgnoringIndexCasts(Cmp.getLhs(), Range))
+    return false;
+  Stride = Cmp.getRhs();
+  return true;
+}
+
+static bool matchRangePlusStride(Value Offset, Value Range, Value Stride) {
+  Operation *Def = stripIndexCasts(Offset).getDefiningOp();
+  auto Add = dyn_cast_or_null<arith::AddIOp>(Def);
+  if (!Add)
+    return false;
+  Value Lhs = stripIndexCasts(Add.getLhs());
+  Value Rhs = stripIndexCasts(Add.getRhs());
+  Value StrippedRange = stripIndexCasts(Range);
+  Value StrippedStride = stripIndexCasts(Stride);
+  return (Lhs == StrippedRange && Rhs == StrippedStride) ||
+         (Lhs == StrippedStride && Rhs == StrippedRange);
+}
+
+static bool sameStrideValue(Value Lhs, Value Rhs) {
+  if (sameIgnoringIndexCasts(Lhs, Rhs))
+    return true;
+  Lhs = stripSplatAndIndexCasts(Lhs);
+  Rhs = stripSplatAndIndexCasts(Rhs);
+  if (Lhs == Rhs)
+    return true;
+  auto LhsLoad = Lhs.getDefiningOp<tile::LoadOp>();
+  auto RhsLoad = Rhs.getDefiningOp<tile::LoadOp>();
+  return LhsLoad && RhsLoad && LhsLoad.getPtr() == RhsLoad.getPtr();
+}
+
+static tile::LoadOp getStrideLoad(Value Stride) {
+  return stripSplatAndIndexCasts(Stride).getDefiningOp<tile::LoadOp>();
+}
+
+static bool matchStrideHalve(Value NewStride, Value OldStride) {
+  Operation *Def = NewStride.getDefiningOp();
+  if (!Def)
+    return false;
+
+  if (auto Div = dyn_cast<arith::DivSIOp>(Def)) {
+    std::optional<int64_t> Divisor = splatConstantInteger(Div.getRhs());
+    return sameStrideValue(Div.getLhs(), OldStride) && Divisor && *Divisor == 2;
+  }
+  if (auto Shift = dyn_cast<arith::ShRSIOp>(Def)) {
+    std::optional<int64_t> Amount = splatConstantInteger(Shift.getRhs());
+    return sameStrideValue(Shift.getLhs(), OldStride) && Amount && *Amount == 1;
+  }
+  if (auto Shift = dyn_cast<arith::ShRUIOp>(Def)) {
+    std::optional<int64_t> Amount = splatConstantInteger(Shift.getRhs());
+    return sameStrideValue(Shift.getLhs(), OldStride) && Amount && *Amount == 1;
+  }
+  return false;
+}
+
+static tile::StoreOp findPreviousStoreToPtr(Operation *Before, Value Ptr) {
+  for (Operation *Op = Before->getPrevNode(); Op; Op = Op->getPrevNode()) {
+    if (auto Store = dyn_cast<tile::StoreOp>(Op))
+      if (Store.getPtr() == Ptr)
+        return Store;
+  }
+  return {};
+}
+
+static bool isLoadFromLocalZero(tile::LoadOp Load, Value Base) {
+  FailureOr<PointerImage> Ptr = analyzePointer(Load.getPtr());
+  if (failed(Ptr) || Ptr->Base != Base || !Ptr->Offset.Shape.empty())
+    return false;
+  FailureOr<int64_t> Constant = constantAffineExpr(Ptr->Offset.Expr);
+  return succeeded(Constant) && *Constant == 0;
+}
+
+static tile::LoadOp findFollowingZeroLoadBeforeStore(Operation *After,
+                                                     Value Base) {
+  Block *Block = After->getBlock();
+  if (!Block)
+    return {};
+  for (auto It = std::next(After->getIterator()); It != Block->end(); ++It) {
+    Operation &Op = *It;
+    if (auto Load = dyn_cast<tile::LoadOp>(Op))
+      if (isLoadFromLocalZero(Load, Base))
+        return Load;
+    if (auto Store = dyn_cast<tile::StoreOp>(Op))
+      if (pointerRoot(Store.getPtr()) == Base)
+        return {};
+  }
+  return {};
+}
+
+static std::optional<SharedTreeReductionMatch>
+matchSharedTreeReduction(scf::ForOp For) {
+  if (!For.getInitArgs().empty() || For.getNumResults() != 0)
+    return std::nullopt;
+
+  std::optional<int64_t> Lower = constantIndexOrInteger(For.getLowerBound());
+  std::optional<int64_t> Upper = constantIndexOrInteger(For.getUpperBound());
+  std::optional<int64_t> Step = constantIndexOrInteger(For.getStep());
+  if (!Lower || !Upper || !Step || *Lower != 0 || *Step != 1 || *Upper <= 0)
+    return std::nullopt;
+
+  SmallVector<tile::StoreOp, 4> Stores;
+  for (Operation &Op : For.getBody()->without_terminator()) {
+    if (auto Store = dyn_cast<tile::StoreOp>(Op))
+      Stores.push_back(Store);
+  }
+
+  for (tile::StoreOp Store : Stores) {
+    if (!Store.getMask())
+      continue;
+    auto StorePtr = Store.getPtr().getDefiningOp<tile::AddPtrOp>();
+    if (!StorePtr)
+      continue;
+    Value Base = pointerRoot(Store.getPtr());
+    if (!isLocalRoot(Base))
+      continue;
+
+    auto StorePtrTy = dyn_cast<RankedTensorType>(Store.getPtr().getType());
+    auto ValueTy = dyn_cast<RankedTensorType>(Store.getValue().getType());
+    if (!StorePtrTy || !ValueTy || StorePtrTy.getRank() != 1 ||
+        !sameShape(StorePtrTy.getShape(), ValueTy.getShape()))
+      continue;
+    int64_t Lanes = StorePtrTy.getDimSize(0);
+    std::optional<unsigned> LogLanes = log2IfPowerOfTwo(Lanes);
+    if (!LogLanes || *Upper != static_cast<int64_t>(*LogLanes))
+      continue;
+
+    Value Range = StorePtr.getOffset();
+    Value Stride;
+    if (!matchRangeLessThanStride(Store.getMask(), Range, Stride))
+      continue;
+    auto StrideLoad = getStrideLoad(Stride);
+    if (!StrideLoad)
+      continue;
+
+    Operation *CombineOp = Store.getValue().getDefiningOp();
+    if (!CombineOp || CombineOp->getNumOperands() != 2)
+      continue;
+
+    tile::LoadOp LoadA = CombineOp->getOperand(0).getDefiningOp<tile::LoadOp>();
+    tile::LoadOp LoadB = CombineOp->getOperand(1).getDefiningOp<tile::LoadOp>();
+    if (!LoadA || !LoadB || LoadA.getMask() != Store.getMask() ||
+        LoadB.getMask() != Store.getMask())
+      continue;
+
+    tile::LoadOp CurrentLoad;
+    tile::LoadOp ShiftedLoad;
+    if (LoadA.getPtr() == Store.getPtr()) {
+      CurrentLoad = LoadA;
+      ShiftedLoad = LoadB;
+    } else if (LoadB.getPtr() == Store.getPtr()) {
+      CurrentLoad = LoadB;
+      ShiftedLoad = LoadA;
+    } else {
+      continue;
+    }
+    (void)CurrentLoad;
+
+    auto ShiftedPtr = ShiftedLoad.getPtr().getDefiningOp<tile::AddPtrOp>();
+    if (!ShiftedPtr || pointerRoot(ShiftedLoad.getPtr()) != Base ||
+        !matchRangePlusStride(ShiftedPtr.getOffset(), Range, Stride))
+      continue;
+
+    std::optional<CombineKind> Kind =
+        matchBinaryCombine(Store.getValue(), LoadA.getResult(),
+                           LoadB.getResult());
+    if (!Kind)
+      continue;
+
+    tile::StoreOp StrideUpdate;
+    for (tile::StoreOp OtherStore : Stores) {
+      if (OtherStore == Store || OtherStore.getPtr() != StrideLoad.getPtr())
+        continue;
+      if (matchStrideHalve(OtherStore.getValue(), Stride)) {
+        StrideUpdate = OtherStore;
+        break;
+      }
+    }
+    if (!StrideUpdate)
+      continue;
+
+    tile::StoreOp InitStore = findPreviousStoreToPtr(For, Store.getPtr());
+    tile::StoreOp StrideInitStore =
+        findPreviousStoreToPtr(For, StrideLoad.getPtr());
+    if (!InitStore || !StrideInitStore)
+      continue;
+    std::optional<int64_t> InitialStride =
+        splatConstantInteger(StrideInitStore.getValue());
+    if (!InitialStride || *InitialStride != Lanes / 2)
+      continue;
+
+    auto InitTy = dyn_cast<RankedTensorType>(InitStore.getValue().getType());
+    if (!InitTy || !sameShape(InitTy.getShape(), ValueTy.getShape()) ||
+        InitTy.getElementType() != ValueTy.getElementType())
+      continue;
+
+    tile::LoadOp FinalLoad = findFollowingZeroLoadBeforeStore(For, Base);
+    if (!FinalLoad || FinalLoad.getResult().getType() != ValueTy.getElementType())
+      continue;
+
+    return SharedTreeReductionMatch{InitStore, StrideInitStore, FinalLoad,
+                                    InitStore.getValue(), *Kind};
+  }
+
+  return std::nullopt;
+}
+
+static bool rewriteSharedTreeReduction(scf::ForOp For,
+                                       SharedTreeReductionMatch Match) {
+  OpBuilder Builder(For);
+  Value Reduce =
+      createSharedTreeReduce(Builder, For.getLoc(), Match.Input, Match.Kind);
+  if (!Reduce)
+    return false;
+
+  Match.FinalLoad.getResult().replaceAllUsesWith(Reduce);
+  Match.FinalLoad.erase();
+  For.erase();
+  Match.InitStore.erase();
+  Match.StrideInitStore.erase();
+  return true;
+}
+
 template <typename ForOpT>
 static bool rewriteLoop(ForOpT For, const ReductionMatch &Match) {
   OpBuilder Builder(For);
@@ -1333,6 +1688,11 @@ public:
     for (scf::ForOp For : llvm::reverse(ScfLoops)) {
       if (!For->getBlock())
         continue;
+      if (std::optional<SharedTreeReductionMatch> Match =
+              matchSharedTreeReduction(For)) {
+        Changed |= rewriteSharedTreeReduction(For, *Match);
+        continue;
+      }
       if (std::optional<ReductionMatch> Match = matchScfFor(For))
         Changed |= rewriteLoop(For, *Match);
     }

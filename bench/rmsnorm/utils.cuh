@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <stdint.h>
+
 /**
  * Load & Store data utils
  */

@@ -27,24 +27,23 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i1, dense<8> : ve
       %9 = arith.extsi %8 : tensor<1024xi32> to tensor<1024xi64>
       %10 = tt.splat %cst : f32 -> tensor<1024xf32>
       %11 = affine.for %arg5 = 0 to 2 iter_args(%arg6 = %10) -> (tensor<1024xf32>) {
-        %17 = arith.index_cast %arg5 : index to i32
-        %18 = arith.muli %17, %c12288_i32 : i32
-        %19 = arith.extsi %18 : i32 to i64
-        %20 = arith.addi %3, %19 : i64
-        %21 = tt.splat %20 : i64 -> tensor<1024xi64>
-        %22 = arith.addi %21, %9 : tensor<1024xi64>
-        %23 = arith.index_cast %22 : tensor<1024xi64> to tensor<1024xindex>
-        %24 = tt.addptr %arg1, %23 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
-        %25 = tt.load %24 {cache = 2 : i32} : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
-        %26 = arith.addf %arg6, %25 : tensor<1024xf32>
-        affine.yield %26 : tensor<1024xf32>
+        %16 = arith.index_cast %arg5 : index to i32
+        %17 = arith.muli %16, %c12288_i32 : i32
+        %18 = arith.extsi %17 : i32 to i64
+        %19 = arith.addi %3, %18 : i64
+        %20 = tt.splat %19 : i64 -> tensor<1024xi64>
+        %21 = arith.addi %20, %9 : tensor<1024xi64>
+        %22 = arith.index_cast %21 : tensor<1024xi64> to tensor<1024xindex>
+        %23 = tt.addptr %arg1, %22 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
+        %24 = tt.load %23 {cache = 2 : i32} : tensor<1024x!tt.ptr<f32>> -> tensor<1024xf32>
+        %25 = arith.addf %arg6, %24 : tensor<1024xf32>
+        affine.yield %25 : tensor<1024xf32>
       }
       %12 = arith.muli %1, %c12288 : index
       %13 = tt.splat %12 : index -> tensor<1024xindex>
-      %14 = arith.addi %4, %13 : tensor<1024xindex>
-      %15 = arith.addi %14, %6 : tensor<1024xindex>
-      %16 = tt.addptr %arg0, %15 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
-      tt.store %16, %11 : tensor<1024x!tt.ptr<f32>>, tensor<1024xf32>
+      %14 = arith.addi %7, %13 : tensor<1024xindex>
+      %15 = tt.addptr %arg0, %14 : !tt.ptr<f32>, tensor<1024xindex> -> tensor<1024x!tt.ptr<f32>>
+      tt.store %15, %11 : tensor<1024x!tt.ptr<f32>>, tensor<1024xf32>
     }
     return
   }

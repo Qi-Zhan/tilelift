@@ -43,13 +43,13 @@ def launch_hecbench_master_resnet_kernel_512_one_128(arg0: T.Tensor((D0_0,), T.f
             v11[((0 + i0) + (10240))] = (0.0)
         for v27 in T.serial(0, 512, 64):
             for v28 in T.serial(0, 16):
-                v29 = v28 * v5
-                v30 = v27 * v7
+                v29 = v27 * v7
+                v30 = v28 * v5
                 # v31 = ptr(arg1, _62)
-                # v33 = ptr(v11, _66)
+                # v33 = ptr(v11, _67)
                 v34 = T.alloc_fragment((512,), T.float32)
                 T.copy(arg1[(v29 + v30):(v29 + v30) + 512], v34)
-                T.copy(v34, v11[(v29 + 2048):(v29 + 2048) + 512])
+                T.copy(v34, v11[(v30 + 2048):(v30 + 2048) + 512])
             for v35 in T.serial(0, 64):
                 # v38 = ptr(v11, _65)
                 v39 = v35 * v7

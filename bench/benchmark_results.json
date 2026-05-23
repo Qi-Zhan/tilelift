@@ -5754,16 +5754,60 @@
         {
           "implementation": "online3_f32",
           "backend": "triton",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/softmax-online/online3_f32.triton.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "N": 8192,
+                "C": 50257
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 3.4924596548080444e-10,
+              "max_rel_err": 3.576221559800027e-07,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 3.4924596548080444e-10,
+                  "max_rel_err": 3.576221559800027e-07
+                }
+              ],
+              "cuda_ms": 8.348180541992187,
+              "backend_ms": 7.377080078125,
+              "speedup_vs_cuda": 1.131637511533426
+            }
+          ]
         },
         {
           "implementation": "online3_f32",
           "backend": "tilelang",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/softmax-online/online3_f32.tilelang.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "N": 8192,
+                "C": 50257
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 4.656612873077393e-10,
+              "max_rel_err": 8.342414399007253e-07,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 4.656612873077393e-10,
+                  "max_rel_err": 8.342414399007253e-07
+                }
+              ],
+              "cuda_ms": 6.607769775390625,
+              "backend_ms": 6.6633935546875,
+              "speedup_vs_cuda": 0.9916523346789647
+            }
+          ]
         }
       ]
     },
@@ -6820,41 +6864,41 @@
     "by_backend": {
       "triton": {
         "num_implementations": 120,
-        "num_missing": 25,
+        "num_missing": 24,
         "num_failed": 0,
-        "num_size_points": 95,
-        "num_correct": 94,
-        "num_perf_results": 95,
-        "geomean_speedup": 1.4417832735808938
+        "num_size_points": 96,
+        "num_correct": 95,
+        "num_perf_results": 96,
+        "geomean_speedup": 1.4381501341740877
       },
       "tilelang": {
         "num_implementations": 120,
-        "num_missing": 19,
+        "num_missing": 18,
         "num_failed": 1,
-        "num_size_points": 100,
-        "num_correct": 97,
-        "num_perf_results": 100,
-        "geomean_speedup": 0.6964018772842002
+        "num_size_points": 101,
+        "num_correct": 98,
+        "num_perf_results": 101,
+        "geomean_speedup": 0.6988431783966457
       },
       "best": {
         "num_implementations": 120,
         "num_missing": 0,
         "num_failed": 0,
-        "num_size_points": 100,
-        "num_correct": 100,
-        "num_perf_results": 100,
-        "geomean_speedup": 1.4316654321206563
+        "num_size_points": 101,
+        "num_correct": 101,
+        "num_perf_results": 101,
+        "geomean_speedup": 1.428335759421064
       }
     },
     "best": {
       "num_implementations": 120,
       "num_missing": 0,
       "num_failed": 0,
-      "num_size_points": 100,
-      "num_correct": 100,
-      "num_perf_results": 100,
-      "geomean_speedup": 1.4316654321206563
+      "num_size_points": 101,
+      "num_correct": 101,
+      "num_perf_results": 101,
+      "geomean_speedup": 1.428335759421064
     },
-    "geomean_speedup": 1.4316654321206563
+    "geomean_speedup": 1.428335759421064
   }
 }

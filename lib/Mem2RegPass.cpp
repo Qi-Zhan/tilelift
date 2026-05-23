@@ -201,6 +201,20 @@ static std::optional<int64_t> constantIndexValue(Value Value) {
   return std::nullopt;
 }
 
+static std::optional<int64_t> constantAffineForLowerBound(
+    affine::AffineForOp For) {
+  if (!For.hasConstantLowerBound())
+    return std::nullopt;
+  return For.getConstantLowerBound();
+}
+
+static std::optional<int64_t> constantAffineForUpperBound(
+    affine::AffineForOp For) {
+  if (!For.hasConstantUpperBound())
+    return std::nullopt;
+  return For.getConstantUpperBound();
+}
+
 static bool isKnownIndexInHalfOpenRange(Value Index, int64_t Upper) {
   if (ShapedType::isDynamic(Upper) || Upper <= 0)
     return false;
@@ -211,8 +225,9 @@ static bool isKnownIndexInHalfOpenRange(Value Index, int64_t Upper) {
       Index.getParentBlock() ? Index.getParentBlock()->getParentOp()
                              : nullptr);
   if (AffineFor && AffineFor.getInductionVar() == Index) {
-    std::optional<int64_t> Lower = AffineFor.getConstantLowerBound();
-    std::optional<int64_t> UpperBound = AffineFor.getConstantUpperBound();
+    std::optional<int64_t> Lower = constantAffineForLowerBound(AffineFor);
+    std::optional<int64_t> UpperBound =
+        constantAffineForUpperBound(AffineFor);
     return Lower && UpperBound && *Lower >= 0 && *UpperBound <= Upper;
   }
 
@@ -238,8 +253,8 @@ knownIndexClosedRange(Value Index) {
       Index.getParentBlock() ? Index.getParentBlock()->getParentOp()
                              : nullptr);
   if (AffineFor && AffineFor.getInductionVar() == Index) {
-    std::optional<int64_t> Lower = AffineFor.getConstantLowerBound();
-    std::optional<int64_t> Upper = AffineFor.getConstantUpperBound();
+    std::optional<int64_t> Lower = constantAffineForLowerBound(AffineFor);
+    std::optional<int64_t> Upper = constantAffineForUpperBound(AffineFor);
     if (Lower && Upper && *Lower < *Upper)
       return std::make_pair(*Lower, *Upper - 1);
   }
@@ -1021,12 +1036,21 @@ private:
   void collectTouchedLocalBases(Operation *Scope, llvm::SetVector<Value> &Bases) {
     Scope->walk([&](Operation *Op) {
       FailureOr<AccessImage> Image = failure();
-      if (auto Load = dyn_cast<tile::LoadOp>(Op))
+      if (auto Load = dyn_cast<tile::LoadOp>(Op)) {
         Image = Analysis.getAccessImage(*Load);
-      else if (auto Store = dyn_cast<tile::StoreOp>(Op))
+        if (failed(Image)) {
+          if (tile::MakePtrOp Base = localMakePtrBase(Load.getPtr()))
+            Bases.insert(Base.getResult());
+        }
+      } else if (auto Store = dyn_cast<tile::StoreOp>(Op)) {
         Image = Analysis.getAccessImage(*Store);
-      else
+        if (failed(Image)) {
+          if (tile::MakePtrOp Base = localMakePtrBase(Store.getPtr()))
+            Bases.insert(Base.getResult());
+        }
+      } else {
         return;
+      }
       if (succeeded(Image) && isLocalBase(Image->Base))
         Bases.insert(Image->Base);
     });
@@ -1035,16 +1059,28 @@ private:
   void collectReadLocalBases(Operation *Scope, llvm::SetVector<Value> &Bases) {
     Scope->walk([&](tile::LoadOp Load) {
       FailureOr<AccessImage> Image = Analysis.getAccessImage(*Load);
-      if (succeeded(Image) && isLocalBase(Image->Base))
+      if (succeeded(Image) && isLocalBase(Image->Base)) {
         Bases.insert(Image->Base);
+        return;
+      }
+      if (failed(Image)) {
+        if (tile::MakePtrOp Base = localMakePtrBase(Load.getPtr()))
+          Bases.insert(Base.getResult());
+      }
     });
   }
 
   void collectWrittenLocalBases(Operation *Scope, llvm::SetVector<Value> &Bases) {
     Scope->walk([&](tile::StoreOp Store) {
       FailureOr<AccessImage> Image = Analysis.getAccessImage(*Store);
-      if (succeeded(Image) && isLocalBase(Image->Base))
+      if (succeeded(Image) && isLocalBase(Image->Base)) {
         Bases.insert(Image->Base);
+        return;
+      }
+      if (failed(Image)) {
+        if (tile::MakePtrOp Base = localMakePtrBase(Store.getPtr()))
+          Bases.insert(Base.getResult());
+      }
     });
   }
 

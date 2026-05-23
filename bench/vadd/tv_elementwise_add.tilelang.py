@@ -17,7 +17,7 @@ def launch_hecbench_master_vadd_tv_elementwise_add(arg0: T.Tensor((D0_0,), T.flo
     v3 = T.truncdiv(arg3, v0)
     v4 = T.cast(v2, T.int32)
     v5 = T.cast(v3, T.int32)
-    with T.Kernel(v4, v5, threads=32) as (block_x, block_y):
+    with T.Kernel(v4, v5, threads=128) as (block_x, block_y):
         v6 = 16
         v7 = 4
         v8 = 256

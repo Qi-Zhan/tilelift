@@ -1018,11 +1018,16 @@ private:
   }
 
   int64_t blockTileSize(func::FuncOp BlockFunc) {
-    if (auto Threads =
-            BlockFunc->getAttrOfType<IntegerAttr>("tile.block_threads")) {
-      int64_t Value = Threads.getInt();
-      if (Value > 0)
-        return Value;
+    bool HasDot = BlockFunc.walk([](tile::DotOp) {
+                       return WalkResult::interrupt();
+                     }).wasInterrupted();
+    if (!HasDot) {
+      if (auto Threads =
+              BlockFunc->getAttrOfType<IntegerAttr>("tile.block_threads")) {
+        int64_t Value = Threads.getInt();
+        if (Value > 0)
+          return Value;
+      }
     }
 
     if (auto Shape =
