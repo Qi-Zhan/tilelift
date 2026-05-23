@@ -199,6 +199,44 @@ def report_failure(report: dict) -> None:
         print(stdout, file=sys.stderr)
 
 
+def summarize_reports(reports: list[dict]) -> dict:
+    lower_reports = [report for report in reports if "backend" not in report]
+    backend_reports = [report for report in reports if "backend" in report]
+    failed = [report for report in reports if report["status"] != "ok"]
+    return {
+        "implementations": len(lower_reports),
+        "lower": {
+            "ok": sum(report["status"] == "ok" for report in lower_reports),
+            "failed": sum(report["status"] != "ok" for report in lower_reports),
+            "total": len(lower_reports),
+        },
+        "backend_print": {
+            "ok": sum(report["status"] == "ok" for report in backend_reports),
+            "failed": sum(report["status"] != "ok" for report in backend_reports),
+            "attempted": len(backend_reports),
+        },
+        "pipeline_steps": {
+            "ok": len(reports) - len(failed),
+            "failed": len(failed),
+            "total": len(reports),
+        },
+    }
+
+
+def format_summary(summary: dict) -> str:
+    lower = summary["lower"]
+    backend = summary["backend_print"]
+    steps = summary["pipeline_steps"]
+    return (
+        f"summary: implementations={summary['implementations']} "
+        f"lower_ok={lower['ok']}/{lower['total']} "
+        f"lower_failed={lower['failed']} "
+        f"backend_print_ok={backend['ok']}/{backend['attempted']} "
+        f"backend_print_failed={backend['failed']} "
+        f"pipeline_steps_ok={steps['ok']}/{steps['total']}"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate lifted MLIR and backend Python artifacts in each bench case directory."
@@ -243,12 +281,10 @@ def main() -> None:
             break
 
     failed = [report for report in reports if report["status"] != "ok"]
+    summary = summarize_reports(reports)
     if args.json:
-        print(json.dumps({"reports": reports}, indent=2))
-    print(
-        f"summary: ok={len(reports) - len(failed)} failed={len(failed)} total={len(reports)}",
-        file=status_out,
-    )
+        print(json.dumps({"reports": reports, "summary": summary}, indent=2))
+    print(format_summary(summary), file=status_out)
     for report in failed:
         report_failure(report)
     if failed:
