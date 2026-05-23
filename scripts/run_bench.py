@@ -1063,56 +1063,18 @@ def impl_has_correct_perf_result(impl: dict[str, Any]) -> bool:
     return any(is_correct_perf_result(item) for item in impl.get("results", []))
 
 
-def short_error(text: str, limit: int = 160) -> str:
-    text = " ".join(str(text).split())
-    if len(text) <= limit:
-        return text
-    return text[: limit - 3] + "..."
-
-
-def impl_issue_reason(impl: dict[str, Any]) -> str:
-    status = impl.get("status", "")
-    if status == "missing":
-        return "missing artifact"
-    if status == "cuda_build_failed":
-        return "cuda_build_failed: " + short_error(impl.get("error", ""))
-    results = impl.get("results", [])
-    if status not in ("ok", "missing") and not results:
-        return f"{status}: " + short_error(impl.get("error", ""))
-
-    if not results:
-        return "no results"
-
-    parts = []
-    for item in results:
-        if is_correct_perf_result(item):
-            continue
-        size = _format_size(item.get("size", {}))
-        prefix = f"{size}: " if size else ""
-        if item.get("status") != "ok":
-            parts.append(prefix + f"{item.get('status')}: " + short_error(item.get("error", "")))
-        elif item.get("correct") is not True:
-            parts.append(
-                prefix
-                + "wrong "
-                + f"max_abs={item.get('max_abs_err'):.3e} "
-                + f"max_rel={item.get('max_rel_err'):.3e}"
-            )
-    return "; ".join(parts) if parts else "no correct perf result"
-
-
-def print_critical_issues(reports: list[dict[str, Any]]) -> None:
-    cuda_build_failed = []
-    both_backends_failed = []
+def print_diagnostics(reports: list[dict[str, Any]]) -> None:
+    cuda_build_failed = 0
+    implementations_without_correct_backend = 0
 
     for report in reports:
         by_name: dict[str, list[dict[str, Any]]] = {}
         for impl in report["implementations"]:
             by_name.setdefault(impl["implementation"], []).append(impl)
 
-        for impl_name, impls in by_name.items():
+        for impls in by_name.values():
             if any(impl.get("status") == "cuda_build_failed" for impl in impls):
-                cuda_build_failed.append((report["case"], impl_name, impls))
+                cuda_build_failed += 1
                 continue
 
             backend_impls = {
@@ -1124,32 +1086,15 @@ def print_critical_issues(reports: list[dict[str, Any]]) -> None:
                 continue
             if any(impl_has_correct_perf_result(impl) for impl in backend_impls.values()):
                 continue
-            both_backends_failed.append((report["case"], impl_name, backend_impls))
+            implementations_without_correct_backend += 1
 
     print()
-    print("critical issues:")
-    if not cuda_build_failed and not both_backends_failed:
-        print("  none")
-        return
-
-    if cuda_build_failed:
-        print("  cuda_build_failed:")
-        for case, impl_name, impls in cuda_build_failed:
-            reasons = [
-                f"{impl['backend']}: {impl_issue_reason(impl)}"
-                for impl in impls
-                if impl.get("status") == "cuda_build_failed"
-            ]
-            print(f"    {case}/{impl_name} - " + " | ".join(reasons))
-
-    if both_backends_failed:
-        print("  no correct backend:")
-        for case, impl_name, backend_impls in both_backends_failed:
-            reasons = [
-                f"{backend}: {impl_issue_reason(backend_impls[backend])}"
-                for backend in BACKENDS
-            ]
-            print(f"    {case}/{impl_name} - " + " | ".join(reasons))
+    print("diagnostics:")
+    print(f"  cuda_build_failed={cuda_build_failed}")
+    print(
+        "  implementations_without_correct_backend="
+        f"{implementations_without_correct_backend}"
+    )
 
 
 def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None:
@@ -1212,7 +1157,7 @@ def print_report(reports: list[dict[str, Any]], summary: dict[str, Any]) -> None
         f"best_perf_results={summary['best']['num_perf_results']} "
         f"best_geomean_speedup={best_text}"
     )
-    print_critical_issues(reports)
+    print_diagnostics(reports)
 
 
 def main() -> None:
