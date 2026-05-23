@@ -17,14 +17,14 @@
     ],
     "artifact_generation": {
       "triton": {
-        "ok": 99,
-        "failed": 26,
-        "total": 125
+        "ok": 100,
+        "failed": 24,
+        "total": 124
       },
       "tilelang": {
-        "ok": 99,
-        "failed": 26,
-        "total": 125
+        "ok": 100,
+        "failed": 24,
+        "total": 124
       }
     },
     "notes": [
@@ -36,7 +36,9 @@
       "Updated geglu_scalar_repaired to use the recorded dim_last=5120 shape instead of the stale 1280 wrapper constant.",
       "Updated benchmark results from report.json generated on 2026-05-20.",
       "Updated benchmark results from report.json generated on 2026-05-21 after merging dot-symbolic recognition artifacts.",
-      "Updated convolutionDeformable/im2col_f32 after rooted extraction: Triton correct on GPU1 repeat=1; TileLang artifact builds but fails prim_func generation on loop-carried tensor pointer emission."
+      "Updated convolutionDeformable/im2col_f32 after rooted extraction: Triton correct on GPU1 repeat=1; TileLang artifact builds but fails prim_func generation on loop-carried tensor pointer emission.",
+      "Updated attention/kernel2_block_reduce_f32 after CUB BlockReduce recognition: Triton and TileLang correct on CUDA_VISIBLE_DEVICES=0 repeat=1.",
+      "Moved attention/kernel1_block_reduce_f32 to unsupported because cgeist loses the dot-product partial before CUB recognition."
     ]
   },
   "reports": [
@@ -391,32 +393,62 @@
           ]
         },
         {
-          "implementation": "kernel1_block_reduce_f32",
-          "backend": "triton",
-          "status": "missing",
-          "artifact": "/data/qizhan/tilelift/bench/attention/kernel1_block_reduce_f32.triton.py",
-          "results": []
-        },
-        {
-          "implementation": "kernel1_block_reduce_f32",
-          "backend": "tilelang",
-          "status": "missing",
-          "artifact": "/data/qizhan/tilelift/bench/attention/kernel1_block_reduce_f32.tilelang.py",
-          "results": []
-        },
-        {
           "implementation": "kernel2_block_reduce_f32",
           "backend": "triton",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/attention/kernel2_block_reduce_f32.triton.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "n": 65536,
+                "d": 2048
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "outputs": [
+                {
+                  "name": "output",
+                  "correct": true,
+                  "max_abs_err": 0.0,
+                  "max_rel_err": 0.0
+                }
+              ],
+              "cuda_ms": 5.070028686523438,
+              "backend_ms": 4.327587890625,
+              "speedup_vs_cuda": 1.1715599578016227
+            }
+          ]
         },
         {
           "implementation": "kernel2_block_reduce_f32",
           "backend": "tilelang",
-          "status": "missing",
+          "status": "ok",
           "artifact": "/data/qizhan/tilelift/bench/attention/kernel2_block_reduce_f32.tilelang.py",
-          "results": []
+          "results": [
+            {
+              "size": {
+                "n": 65536,
+                "d": 2048
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "outputs": [
+                {
+                  "name": "output",
+                  "correct": true,
+                  "max_abs_err": 0.0,
+                  "max_rel_err": 0.0
+                }
+              ],
+              "cuda_ms": 5.118197631835938,
+              "backend_ms": 2.5667379760742186,
+              "speedup_vs_cuda": 1.9940475730460545
+            }
+          ]
         }
       ]
     },

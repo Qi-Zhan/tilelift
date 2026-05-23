@@ -182,77 +182,6 @@
       ]
     },
     {
-      "name": "kernel1_block_reduce_f32",
-      "dtype": "float32",
-      "output_dtype": "float32",
-      "cuda": "kernel1_block_reduce_f32.cu",
-      "launch_symbol": "launch_hecbench_master_attention_kernel1_block_reduce_f32",
-      "sizes": [
-        {
-          "n": 65536,
-          "d": 2048
-        }
-      ],
-      "cuda_signature": [
-        {
-          "name": "key",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "const float*",
-          "random_min": -0.01,
-          "random_max": 0.01,
-          "shape": [
-            "n * d"
-          ]
-        },
-        {
-          "name": "query",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "const float*",
-          "random_min": -0.01,
-          "random_max": 0.01,
-          "shape": [
-            "d"
-          ]
-        },
-        {
-          "name": "dot_product",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "float*",
-          "shape": [
-            "n"
-          ]
-        },
-        {
-          "name": "exp_sum",
-          "kind": "tensor",
-          "dtype": "float32",
-          "c_type": "float*",
-          "shape": [
-            "1"
-          ],
-          "init": {
-            "type": "values",
-            "values": [
-              0.0
-            ]
-          }
-        },
-        {
-          "name": "n",
-          "kind": "scalar",
-          "c_type": "int"
-        },
-        {
-          "name": "d",
-          "kind": "scalar",
-          "c_type": "int"
-        }
-      ]
-    },
-    {
       "name": "kernel2_block_reduce_f32",
       "dtype": "float32",
       "output_dtype": "float32",
@@ -325,6 +254,11 @@
     }
   ],
   "unsupported_implementations": [
+    {
+      "name": "kernel1_block_reduce_f32",
+      "kernel": "attention_kernel1_blockReduce",
+      "diagnosis": "Unsupported: cgeist emits MLIR for this CUB BlockReduce path, but the frontend output has already lost the key/query dot-product partial and feeds llvm.mlir.undef into the CUB helper. Without a sound reduce input in the IR, this is treated as an external frontend hard block rather than a TileLift lowering failure."
+    },
     {
       "name": "kernel1_warp_reduce_f32",
       "kernel": "attention_kernel1_warpReduce",

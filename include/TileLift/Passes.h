@@ -27,6 +27,7 @@ std::unique_ptr<mlir::Pass> createTileLiftSimplifyIndexArithPass();
 std::unique_ptr<mlir::Pass> createTileLiftMem2RegPass();
 std::unique_ptr<mlir::Pass> createTileLiftConvToDotPass();
 std::unique_ptr<mlir::Pass> createTileLiftRecognizeDotPass();
+std::unique_ptr<mlir::Pass> createTileLiftRecognizeCubReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftRecognizeLoopReductionsPass();
 std::unique_ptr<mlir::Pass> createTileLiftSLPVectorizePass();
 std::unique_ptr<mlir::Pass> createTileLiftAssignLayoutPass();
