@@ -5358,188 +5358,14 @@
       ]
     },
     {
-      "case": "hecbench_new_silu_backward",
-      "category": "hecbench-new",
-      "implementations": [
-        {
-          "implementation": "backward",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_backward/backward.triton.py",
-          "results": [
-            {
-              "size": {
-                "N": 67108864
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 9.5367431640625e-07,
-              "max_rel_err": 0.7089167510952238,
-              "outputs": [
-                {
-                  "name": "out",
-                  "correct": true,
-                  "max_abs_err": 9.5367431640625e-07,
-                  "max_rel_err": 0.7089167510952238
-                }
-              ],
-              "cuda_ms": 0.48084991455078124,
-              "backend_ms": 0.46850048065185546,
-              "speedup_vs_cuda": 1.0263594903504543
-            }
-          ]
-        },
-        {
-          "implementation": "backward",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_backward/backward.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "N": 67108864
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 1.430511474609375e-06,
-              "max_rel_err": 1.9614613209682745,
-              "outputs": [
-                {
-                  "name": "out",
-                  "correct": true,
-                  "max_abs_err": 1.430511474609375e-06,
-                  "max_rel_err": 1.9614613209682745
-                }
-              ],
-              "cuda_ms": 0.48123905181884763,
-              "backend_ms": 0.5629542541503906,
-              "speedup_vs_cuda": 0.8548457503800777
-            }
-          ]
-        },
-        {
-          "implementation": "backward2",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_backward/backward2.triton.py",
-          "results": [
-            {
-              "size": {
-                "N": 67108864
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "outputs": [
-                {
-                  "name": "out",
-                  "correct": true,
-                  "max_abs_err": 0.0,
-                  "max_rel_err": 0.0
-                }
-              ],
-              "cuda_ms": 0.48091136932373046,
-              "backend_ms": 0.4692377471923828,
-              "speedup_vs_cuda": 1.0248778411395825
-            }
-          ]
-        },
-        {
-          "implementation": "backward2",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_backward/backward2.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "N": 67108864
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 1.430511474609375e-06,
-              "max_rel_err": 0.438623953819081,
-              "outputs": [
-                {
-                  "name": "out",
-                  "correct": true,
-                  "max_abs_err": 1.430511474609375e-06,
-                  "max_rel_err": 0.438623953819081
-                }
-              ],
-              "cuda_ms": 0.48056320190429686,
-              "backend_ms": 0.5601689529418945,
-              "speedup_vs_cuda": 0.8578897480491836
-            }
-          ]
-        },
-        {
-          "implementation": "backward3",
-          "backend": "triton",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_backward/backward3.triton.py",
-          "results": [
-            {
-              "size": {
-                "N": 67108864
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 0.0,
-              "max_rel_err": 0.0,
-              "outputs": [
-                {
-                  "name": "out",
-                  "correct": true,
-                  "max_abs_err": 0.0,
-                  "max_rel_err": 0.0
-                }
-              ],
-              "cuda_ms": 0.4717158508300781,
-              "backend_ms": 0.4736819076538086,
-              "speedup_vs_cuda": 0.9958494154157829
-            }
-          ]
-        },
-        {
-          "implementation": "backward3",
-          "backend": "tilelang",
-          "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_backward/backward3.tilelang.py",
-          "results": [
-            {
-              "size": {
-                "N": 67108864
-              },
-              "status": "ok",
-              "correct": true,
-              "max_abs_err": 1.1920928955078125e-06,
-              "max_rel_err": 0.43862400832534604,
-              "outputs": [
-                {
-                  "name": "out",
-                  "correct": true,
-                  "max_abs_err": 1.1920928955078125e-06,
-                  "max_rel_err": 0.43862400832534604
-                }
-              ],
-              "cuda_ms": 0.4692172622680664,
-              "backend_ms": 0.4696268844604492,
-              "speedup_vs_cuda": 0.9991277709902545
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "case": "hecbench_new_silu_forward",
+      "case": "hecbench_new_silu",
       "category": "hecbench-new",
       "implementations": [
         {
           "implementation": "forward",
           "backend": "triton",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_forward/forward.triton.py",
+          "artifact": "/data/qizhan/tilelift/bench/silu/forward.triton.py",
           "results": [
             {
               "size": {
@@ -5567,7 +5393,7 @@
           "implementation": "forward",
           "backend": "tilelang",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_forward/forward.tilelang.py",
+          "artifact": "/data/qizhan/tilelift/bench/silu/forward.tilelang.py",
           "results": [
             {
               "size": {
@@ -5595,7 +5421,7 @@
           "implementation": "forward2",
           "backend": "triton",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_forward/forward2.triton.py",
+          "artifact": "/data/qizhan/tilelift/bench/silu/forward2.triton.py",
           "results": [
             {
               "size": {
@@ -5623,7 +5449,7 @@
           "implementation": "forward2",
           "backend": "tilelang",
           "status": "ok",
-          "artifact": "/data/qizhan/tilelift/bench/silu_forward/forward2.tilelang.py",
+          "artifact": "/data/qizhan/tilelift/bench/silu/forward2.tilelang.py",
           "results": [
             {
               "size": {
@@ -5644,6 +5470,174 @@
               "cuda_ms": 0.31463424682617186,
               "backend_ms": 0.5563187026977539,
               "speedup_vs_cuda": 0.5655647478691933
+            }
+          ]
+        },
+        {
+          "implementation": "backward",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/silu/backward.triton.py",
+          "results": [
+            {
+              "size": {
+                "N": 67108864
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 9.5367431640625e-07,
+              "max_rel_err": 0.7089167510952238,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 9.5367431640625e-07,
+                  "max_rel_err": 0.7089167510952238
+                }
+              ],
+              "cuda_ms": 0.48084991455078124,
+              "backend_ms": 0.46850048065185546,
+              "speedup_vs_cuda": 1.0263594903504543
+            }
+          ]
+        },
+        {
+          "implementation": "backward",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/silu/backward.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "N": 67108864
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 1.430511474609375e-06,
+              "max_rel_err": 1.9614613209682745,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 1.430511474609375e-06,
+                  "max_rel_err": 1.9614613209682745
+                }
+              ],
+              "cuda_ms": 0.48123905181884763,
+              "backend_ms": 0.5629542541503906,
+              "speedup_vs_cuda": 0.8548457503800777
+            }
+          ]
+        },
+        {
+          "implementation": "backward2",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/silu/backward2.triton.py",
+          "results": [
+            {
+              "size": {
+                "N": 67108864
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 0.0,
+                  "max_rel_err": 0.0
+                }
+              ],
+              "cuda_ms": 0.48091136932373046,
+              "backend_ms": 0.4692377471923828,
+              "speedup_vs_cuda": 1.0248778411395825
+            }
+          ]
+        },
+        {
+          "implementation": "backward2",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/silu/backward2.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "N": 67108864
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 1.430511474609375e-06,
+              "max_rel_err": 0.438623953819081,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 1.430511474609375e-06,
+                  "max_rel_err": 0.438623953819081
+                }
+              ],
+              "cuda_ms": 0.48056320190429686,
+              "backend_ms": 0.5601689529418945,
+              "speedup_vs_cuda": 0.8578897480491836
+            }
+          ]
+        },
+        {
+          "implementation": "backward3",
+          "backend": "triton",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/silu/backward3.triton.py",
+          "results": [
+            {
+              "size": {
+                "N": 67108864
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 0.0,
+              "max_rel_err": 0.0,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 0.0,
+                  "max_rel_err": 0.0
+                }
+              ],
+              "cuda_ms": 0.4717158508300781,
+              "backend_ms": 0.4736819076538086,
+              "speedup_vs_cuda": 0.9958494154157829
+            }
+          ]
+        },
+        {
+          "implementation": "backward3",
+          "backend": "tilelang",
+          "status": "ok",
+          "artifact": "/data/qizhan/tilelift/bench/silu/backward3.tilelang.py",
+          "results": [
+            {
+              "size": {
+                "N": 67108864
+              },
+              "status": "ok",
+              "correct": true,
+              "max_abs_err": 1.1920928955078125e-06,
+              "max_rel_err": 0.43862400832534604,
+              "outputs": [
+                {
+                  "name": "out",
+                  "correct": true,
+                  "max_abs_err": 1.1920928955078125e-06,
+                  "max_rel_err": 0.43862400832534604
+                }
+              ],
+              "cuda_ms": 0.4692172622680664,
+              "backend_ms": 0.4696268844604492,
+              "speedup_vs_cuda": 0.9991277709902545
             }
           ]
         }
@@ -6855,7 +6849,7 @@
     }
   ],
   "summary": {
-    "num_cases": 65,
+    "num_cases": 64,
     "num_implementations": 120,
     "backends": [
       "triton",
