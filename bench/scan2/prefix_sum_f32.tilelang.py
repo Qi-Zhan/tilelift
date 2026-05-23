@@ -180,3 +180,4 @@ def run(*args):
     args = tuple(arg.reshape(-1) if hasattr(arg, "dim") and arg.dim() > 1 else arg for arg in args)
     args = tuple(arg.view(torch.int64) if hasattr(arg, "dtype") and arg.dtype == torch.uint64 else arg for arg in args)
     return _compiled_launch_hecbench_master_scan2_prefix_sum_f32(*args)
+

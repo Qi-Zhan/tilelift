@@ -71,7 +71,7 @@ def launch_hecbench_master_convolution_separable_rows_f32(arg0: T.Tensor((D0_0,)
                 v60 = arg2[v58]
                 # v61 = ptr(v21, _58)
                 for i0 in T.Parallel(64):
-                    v57[i0] = (v57[i0] + ((v60) * (v21[(((((0 + i0) & (15)) + (((0 + i0) >> (4)) * (160))) + (v56)) + (v54))])))
+                    v57[i0] = (v57[i0] + ((v60) * (v21[(((((0 + i0) & (15)) + (((0 + i0) >> (4)) * (160))) + (v54)) + (v56))])))
             for i0 in T.Parallel(64):
                 arg0[(((((v54) + ((0 + i0) & (15))) + (v41)) + ((((0 + i0) >> (4)) + (v44)) * (v45))) + (-16))] = v57[i0]
 

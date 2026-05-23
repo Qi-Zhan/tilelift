@@ -36,3 +36,4 @@ def launch_hecbench_master_scan2_block_addition_f32(arg0, arg1, arg2, arg3):
     v2 = int(v1)
     grid = (v2,)
     launch_hecbench_master_scan2_block_addition_f32_kernel[grid](arg0, arg1, arg2, arg3, BLOCK=128)
+

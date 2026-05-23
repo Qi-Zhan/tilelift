@@ -130,3 +130,4 @@ def launch_hecbench_master_softmax_online2_f32(arg0, arg1, arg2, arg3):
     v6 = int(v5)
     grid = (v6,)
     launch_hecbench_master_softmax_online2_f32_kernel[grid](arg0, arg1, arg2, arg3, BLOCK=128)
+

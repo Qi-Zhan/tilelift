@@ -70,3 +70,4 @@ def launch_hecbench_master_attention_kernel2_block_reduce_f32(arg0, arg1, arg2, 
     v0 = int(arg5)
     grid = (v0,)
     launch_hecbench_master_attention_kernel2_block_reduce_f32_kernel[grid](arg0, arg1, arg2, arg3, arg4, arg5, BLOCK=128)
+
