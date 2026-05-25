@@ -30,7 +30,7 @@ def launch_hecbench_master_convolution1d_conv1d_f32(arg0: T.Tensor((D0_0,), T.fl
             v15[i0] = (0.0)
         for v14 in T.serial(0, v12):
             v16 = v8 * v4
-            v17 = v9 + v11
+            v17 = v11 + v9
             v18 = v11 * v3
             # v19 = ptr(arg0, _28)
             # v20 = ptr(arg2, v14)

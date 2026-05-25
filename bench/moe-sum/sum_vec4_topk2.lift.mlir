@@ -11,8 +11,8 @@ module {
   func.func @launch_hecbench_master_moe_sum_vec4_topk2_f32_block(%arg0: !tt.ptr<f32>, %arg1: !tt.ptr<f32>, %arg2: i32, %arg3: i32) attributes {llvm.linkage = #llvm.linkage<external>, tile.block_shape = array<i64: 1024>, tile.block_threads = 1024 : i64, tile.extracted_block, tile.source_func = @launch_hecbench_master_moe_sum_vec4_topk2_f32} {
     %c2 = arith.constant 2 : index
     %c24576 = arith.constant 24576 : index
-    %c4096 = arith.constant 4096 : index
     %c12288 = arith.constant 12288 : index
+    %c4096 = arith.constant 4096 : index
     %c4 = arith.constant 4 : index
     %cst = arith.constant 0.000000e+00 : f32
     %0 = tt.get_program_id x : i32
@@ -21,10 +21,10 @@ module {
     affine.for %arg4 = 0 to 3 {
       %3 = tt.splat %c4 : index -> tensor<1024xindex>
       %4 = arith.muli %2, %3 : tensor<1024xindex>
-      %5 = arith.muli %1, %c12288 : index
+      %5 = arith.muli %arg4, %c4096 : index
       %6 = tt.splat %5 : index -> tensor<1024xindex>
       %7 = arith.addi %4, %6 : tensor<1024xindex>
-      %8 = arith.muli %arg4, %c4096 : index
+      %8 = arith.muli %1, %c12288 : index
       %9 = tt.splat %8 : index -> tensor<1024xindex>
       %10 = arith.addi %7, %9 : tensor<1024xindex>
       %11 = tt.expand_dims %2, 1 : tensor<1024xindex> -> tensor<1024x1xindex>

@@ -14,15 +14,15 @@ def launch_hecbench_master_moe_sum_vec4_topk2_f32(arg0: T.Tensor((D0_0,), T.floa
     with T.Kernel(v0, threads=1024) as block_x:
         v1 = 2
         v2 = 24576
-        v3 = 4096
-        v4 = 12288
+        v3 = 12288
+        v4 = 4096
         v5 = 4
         v6 = 0.0
         v7 = block_x
         v8 = T.cast(v7, T.int32)
         for v9 in T.serial(0, 3):
-            v11 = v8 * v4
-            v12 = v9 * v3
+            v11 = v9 * v4
+            v12 = v8 * v3
             # v17 = ptr(arg1, _33)
             v20 = T.alloc_fragment((1024, 4, 4), T.float32)
             for i0, i1, i2 in T.Parallel(1024, 4, 4):

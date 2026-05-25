@@ -72,19 +72,18 @@ module attributes {dlti.dl_spec = #dlti.dl_spec<#dlti.dl_entry<i32, dense<32> : 
     tt.store %44, %45 : tensor<512x!tt.ptr<f32>>, tensor<512xf32>
     affine.for %arg5 = 0 to 512 step 64 {
       affine.for %arg6 = 0 to 16 {
-        %57 = arith.muli %arg5, %c128 : index
+        %57 = arith.muli %arg6, %c512 : index
         %58 = tt.splat %57 : index -> tensor<512xindex>
         %59 = arith.addi %29, %58 : tensor<512xindex>
-        %60 = arith.muli %arg6, %c512 : index
+        %60 = arith.muli %arg5, %c128 : index
         %61 = tt.splat %60 : index -> tensor<512xindex>
         %62 = arith.addi %59, %61 : tensor<512xindex>
         %63 = tt.addptr %arg1, %62 : !tt.ptr<f32>, tensor<512xindex> -> tensor<512x!tt.ptr<f32>>
         %64 = tt.load %63 : tensor<512x!tt.ptr<f32>> -> tensor<512xf32>
-        %65 = arith.addi %29, %61 : tensor<512xindex>
-        %66 = tt.splat %c2048 : index -> tensor<512xindex>
-        %67 = arith.addi %65, %66 : tensor<512xindex>
-        %68 = tt.addptr %2, %67 : !tt.ptr<f32>, tensor<512xindex> -> tensor<512x!tt.ptr<f32>>
-        tt.store %68, %64 : tensor<512x!tt.ptr<f32>>, tensor<512xf32>
+        %65 = tt.splat %c2048 : index -> tensor<512xindex>
+        %66 = arith.addi %59, %65 : tensor<512xindex>
+        %67 = tt.addptr %2, %66 : !tt.ptr<f32>, tensor<512xindex> -> tensor<512x!tt.ptr<f32>>
+        tt.store %67, %64 : tensor<512x!tt.ptr<f32>>, tensor<512xf32>
       }
       affine.for %arg6 = 0 to 64 {
         %57 = tt.load %44 : tensor<512x!tt.ptr<f32>> -> tensor<512xf32>

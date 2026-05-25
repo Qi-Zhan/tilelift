@@ -17,8 +17,8 @@ from triton.language.extra import libdevice
 def launch_hecbench_master_moe_sum_vec4_topk2_f32_kernel(arg0, arg1, arg2, arg3, BLOCK: tl.constexpr):
     v0 = 2
     v1 = 24576
-    v2 = 4096
-    v3 = 12288
+    v2 = 12288
+    v3 = 4096
     v4 = 4
     v5 = 0.0
     v6 = tl.program_id(0)
@@ -27,10 +27,10 @@ def launch_hecbench_master_moe_sum_vec4_topk2_f32_kernel(arg0, arg1, arg2, arg3,
     for v9 in range(0, 3):
         v10 = tl.full((1024,), v4, tl.int32)
         v11 = v8 * v10
-        v12 = v7 * v3
+        v12 = v9 * v3
         v13 = tl.full((1024,), v12, tl.int32)
         v14 = v11 + v13
-        v15 = v9 * v2
+        v15 = v7 * v2
         v16 = tl.full((1024,), v15, tl.int32)
         v17 = v14 + v16
         v18 = tl.expand_dims(v8, 1)
@@ -45,7 +45,7 @@ def launch_hecbench_master_moe_sum_vec4_topk2_f32_kernel(arg0, arg1, arg2, arg3,
         v27 = v22 + v26
         v28 = tl.expand_dims(v24, 1)
         v29 = tl.broadcast_to(v28, (1024, 4, 4))
-        v30 = tl.full((1024, 4, 4), v3, tl.int32)
+        v30 = tl.full((1024, 4, 4), v2, tl.int32)
         v31 = v29 * v30
         v32 = v27 + v31
         v33 = tl.full((1024, 4, 4), v7, tl.int32)
@@ -53,7 +53,7 @@ def launch_hecbench_master_moe_sum_vec4_topk2_f32_kernel(arg0, arg1, arg2, arg3,
         v35 = v33 * v34
         v36 = v32 + v35
         v37 = tl.full((1024, 4, 4), v9, tl.int32)
-        v38 = tl.full((1024, 4, 4), v2, tl.int32)
+        v38 = tl.full((1024, 4, 4), v3, tl.int32)
         v39 = v37 * v38
         v40 = v36 + v39
         v41 = arg1 + v40

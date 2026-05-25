@@ -36,7 +36,7 @@ def launch_hecbench_master_convolution1d_conv1d_f32_kernel(arg0, arg1, arg2, arg
         v18 = v16 + v17
         v19 = tl.full((1024,), v8, tl.int32)
         v20 = v19 <= v18
-        v21 = v6 + v8
+        v21 = v8 + v6
         v22 = tl.full((1024,), v21, tl.int32)
         v23 = v18 < v22
         v24 = v20 & v23

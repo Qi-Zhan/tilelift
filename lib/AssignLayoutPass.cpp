@@ -325,8 +325,11 @@ private:
       std::optional<LinearForm> Sum = addForms(Coeffs, RhsCoeffs);
       if (!Sum)
         return std::nullopt;
-      Value Base = combineBase(Add.getOperation(), Lhs->Base, Rhs->Base);
-      return LinearDecomposition{Sum->Coeffs, Base};
+      std::optional<Value> Base =
+          combineBase(Add.getOperation(), Lhs->Base, Rhs->Base);
+      if (!Base)
+        return std::nullopt;
+      return LinearDecomposition{Sum->Coeffs, *Base};
     }
 
     if (auto Sub = V.getDefiningOp<arith::SubIOp>()) {
@@ -399,9 +402,12 @@ private:
     return LinearDecomposition{Form->Coeffs, Value()};
   }
 
-  Value combineBase(Operation *Op, Value Lhs, Value Rhs) {
-    if (Lhs && Rhs)
-      return isUniformExpr(Op->getResult(0)) ? Op->getResult(0) : Value();
+  std::optional<Value> combineBase(Operation *Op, Value Lhs, Value Rhs) {
+    if (Lhs && Rhs) {
+      if (isUniformExpr(Op->getResult(0)))
+        return Op->getResult(0);
+      return std::nullopt;
+    }
     return Lhs ? Lhs : Rhs;
   }
 
