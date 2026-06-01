@@ -4,6 +4,14 @@
 #include <hip/hip_fp8.h>
 #include <hip/hip_bf16.h>
 
+using hip_bfloat16 = __hip_bfloat16;
+using __nv_fp8_interpretation_t = __hip_fp8_interpretation_t;
+using __nv_fp8_storage_t = __hip_fp8_storage_t;
+
+#define __NV_E4M3 __HIP_E4M3
+#define __NV_SATFINITE __HIP_SATFINITE
+#define __nv_cvt_float_to_fp8 __hip_cvt_float_to_fp8
+
 #define GPU_CHECK(call) \
     do { \
         hipError_t err = call; \

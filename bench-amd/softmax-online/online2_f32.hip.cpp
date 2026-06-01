@@ -29,8 +29,8 @@ __global__ void softmax_forward_online_kernel2(
   float offsetMaxval, offsetSumval;
   for (int offset = warpSize / 2; offset > 0; offset >>= 1) {
     __syncwarp();
-    offsetMaxval = __shfl_down_sync(0xFFFFFFFF, maxval, offset);
-    offsetSumval = __shfl_down_sync(0xFFFFFFFF, sumval, offset);
+    offsetMaxval = __shfl_down_sync(0xFFFFFFFFFFFFFFFFull, maxval, offset);
+    offsetSumval = __shfl_down_sync(0xFFFFFFFFFFFFFFFFull, sumval, offset);
     if (offsetMaxval > maxval) {
       sumval *= expf(maxval - offsetMaxval);
       maxval = offsetMaxval;
@@ -40,8 +40,8 @@ __global__ void softmax_forward_online_kernel2(
     sumval += offsetSumval;
   }
 
-  maxval = __shfl_sync(0xFFFFFFFF, maxval, 0);
-  sumval = __shfl_sync(0xFFFFFFFF, sumval, 0);
+  maxval = __shfl_sync(0xFFFFFFFFFFFFFFFFull, maxval, 0);
+  sumval = __shfl_sync(0xFFFFFFFFFFFFFFFFull, sumval, 0);
 
   for (int i = laneId; i < C; i += warpSize) {
     y[i] = expf(x[i] - maxval) / sumval;

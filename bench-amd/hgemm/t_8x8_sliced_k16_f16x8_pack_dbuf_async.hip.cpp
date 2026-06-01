@@ -5,9 +5,9 @@
 #define HALF2(value) (reinterpret_cast<half2 *>(&(value))[0])
 #define LDST64BITS(value) (reinterpret_cast<float2 *>(&(value))[0])
 #define LDST128BITS(value) (reinterpret_cast<float4 *>(&(value))[0])
-#define CP_ASYNC_COMMIT_GROUP() asm volatile("cp.async.commit_group;\n" ::)
-#define CP_ASYNC_WAIT_ALL() asm volatile("cp.async.wait_all;\n" ::)
-#define CP_ASYNC_WAIT_GROUP(n) asm volatile("cp.async.wait_group %0;\n" ::"n"(n))
+#define CP_ASYNC_COMMIT_GROUP()
+#define CP_ASYNC_WAIT_ALL()
+#define CP_ASYNC_WAIT_GROUP(n)
 #define CP_ASYNC_CA(dst, src, bytes) \
   asm volatile("cp.async.ca.shared.global.L2::128B [%0], [%1], %2;\n" ::"r"(dst), "l"(src), "n"(bytes))
 #define CP_ASYNC_CG(dst, src, bytes) \
@@ -47,9 +47,8 @@ hgemm_t_8x8_sliced_k16_f16x8_pack_dbuf_async_kernel(half *a, half *b, half *c,
     int load_gmem_b_k = load_smem_b_k; // global row of b
     int load_gmem_b_addr = load_gmem_b_k * N + load_gmem_b_n;
 
-    uint32_t load_smem_b_ptr =
-        __cvta_generic_to_shared(&s_b[0][load_smem_b_k][load_smem_b_n]);
-    CP_ASYNC_CG(load_smem_b_ptr, &b[load_gmem_b_addr], 16);
+    LDST128BITS(s_b[0][load_smem_b_k][load_smem_b_n]) =
+        LDST128BITS(b[load_gmem_b_addr]);
     CP_ASYNC_COMMIT_GROUP();
 
     // load 8 half in 1 memory issue.
@@ -71,9 +70,8 @@ hgemm_t_8x8_sliced_k16_f16x8_pack_dbuf_async_kernel(half *a, half *b, half *c,
     int load_gmem_b_k = bk * BK + load_smem_b_k; // global row of b
     int load_gmem_b_addr = load_gmem_b_k * N + load_gmem_b_n;
 
-    uint32_t load_smem_b_ptr = __cvta_generic_to_shared(
-        &s_b[smem_sel_next][load_smem_b_k][load_smem_b_n]);
-    CP_ASYNC_CG(load_smem_b_ptr, &b[load_gmem_b_addr], 16);
+    LDST128BITS(s_b[smem_sel_next][load_smem_b_k][load_smem_b_n]) =
+        LDST128BITS(b[load_gmem_b_addr]);
     CP_ASYNC_COMMIT_GROUP();
 
 #pragma unroll

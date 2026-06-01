@@ -1,6 +1,6 @@
 
 #include <hip/hip_runtime.h>
-#include "src/cuda/dcn_v2_im2col_cuda.cu"
+#include "src/cuda/dcn_v2_im2col_cuda.hip.cpp"
 
 extern "C" void launch_hecbench_master_deformable_im2col_f32(
     int n,

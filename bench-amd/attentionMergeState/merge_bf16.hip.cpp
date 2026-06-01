@@ -3,6 +3,8 @@
 #include <math.h>
 #include <stdint.h>
 
+using hip_bfloat16 = __hip_bfloat16;
+
 inline __device__ float to_float(hip_bfloat16 u) {
   return __bfloat162float(u);
 }

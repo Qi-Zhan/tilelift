@@ -1,4 +1,12 @@
 #include "hip/hip_runtime.h"
+#include <hip/hip_bf16.h>
+
+using hip_bfloat16 = __hip_bfloat16;
+using __nv_bfloat162 = __hip_bfloat162;
+
+inline __host__ __device__ __hip_bfloat162 __float2bfloat162_rn(float a) {
+  return __float22bfloat162_rn(make_float2(a, a));
+}
 /*
  * Copyright (c) 2019-2021, NVIDIA CORPORATION.  All rights reserved.
  *
@@ -216,7 +224,7 @@ __inline__ __device__ T warpReduceSum(T val)
 {
 #pragma unroll
     for (int mask = 16; mask > 0; mask >>= 1)
-        val = add(val, __shfl_xor_sync(0xFFFFFFFF, val, mask, 32));
+        val = add(val, __shfl_xor_sync(0xFFFFFFFFFFFFFFFFull, val, mask, 32));
     return val;
 }
 

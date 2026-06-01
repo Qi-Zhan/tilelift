@@ -14,7 +14,7 @@ __global__ void attention_kernel2_blockReduce(
     float score = __expf(dot_product[i]) / exp_sum[0];
     sum += score * value[i * d + j];
   }
-  using BlockReduce = cub::BlockReduce<float, 256>;
+  using BlockReduce = hipcub::BlockReduce<float, 256>;
   __shared__ typename BlockReduce::TempStorage temp_storage;
   sum = BlockReduce(temp_storage).Sum(sum);
   if (threadIdx.x == 0)
