@@ -1,0 +1,30 @@
+{
+  "case": {
+    "name": "hecbench_new_topk",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 16,
+      "hidden_size": 131072,
+      "topk": 2048
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "topk_radix_f32",
+      "kernel": "radix_topk_one_block_kernel",
+      "diagnosis": "Unsupported: the preserved upstream radix TopK path depends on CUB BlockLoad/BlockStore/BlockScan/BlockReduce helpers, radix workspace reinterpretation, and templated helper-object state. cgeist crashes before producing usable frontend MLIR, so this is outside the current migration scope."
+    }
+  ]
+}

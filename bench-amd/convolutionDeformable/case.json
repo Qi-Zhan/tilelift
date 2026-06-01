@@ -1,0 +1,170 @@
+{
+  "case": {
+    "name": "hecbench_new_convolutionDeformable",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 1,
+      "num_channels": 64,
+      "height": 56,
+      "width": 56,
+      "kernel_h": 3,
+      "kernel_w": 3,
+      "pad_h": 1,
+      "pad_w": 1,
+      "stride_h": 1,
+      "stride_w": 1,
+      "dilation_h": 1,
+      "dilation_w": 1,
+      "deformable_group": 1,
+      "channel_per_deformable_group": 64,
+      "height_col": 56,
+      "width_col": 56,
+      "n": 200704
+    }
+  ],
+  "implementations": [
+    {
+      "name": "im2col_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "im2col_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_deformable_im2col_f32",
+      "cuda_signature": [
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "data_im",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * num_channels * height * width"
+          ]
+        },
+        {
+          "name": "data_offset",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * deformable_group * 2 * kernel_h * kernel_w * height_col * width_col"
+          ]
+        },
+        {
+          "name": "data_mask",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * deformable_group * kernel_h * kernel_w * height_col * width_col"
+          ]
+        },
+        {
+          "name": "height",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "width",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "kernel_h",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "kernel_w",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "pad_h",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "pad_w",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "stride_h",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "stride_w",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "dilation_h",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "dilation_w",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "channel_per_deformable_group",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_channels",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "deformable_group",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "height_col",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "width_col",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "data_col",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "num_channels * kernel_h * kernel_w * batch_size * height_col * width_col"
+          ]
+        }
+      ],
+      "source_platform": "hip",
+      "source": "im2col_f32.hip.cpp"
+    }
+  ]
+}

@@ -1,0 +1,224 @@
+{
+  "case": {
+    "name": "hecbench_new_silu",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "N": 67108864
+    }
+  ],
+  "implementations": [
+    {
+      "name": "forward",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_silu_forward",
+      "cuda_signature": [
+        {
+          "name": "x",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "numel",
+          "tensor": "x",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "forward.hip.cpp"
+    },
+    {
+      "name": "forward2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_silu_forward2",
+      "cuda_signature": [
+        {
+          "name": "x",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "numel",
+          "tensor": "x",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "forward2.hip.cpp"
+    },
+    {
+      "name": "backward",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "backward.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_silu_backward",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "numel",
+          "tensor": "a",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "backward.hip.cpp"
+    },
+    {
+      "name": "backward2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "backward2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_silu_backward2",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "numel",
+          "tensor": "a",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "backward2.hip.cpp"
+    },
+    {
+      "name": "backward3",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "backward3.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_silu_backward3",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "numel",
+          "tensor": "a",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "backward3.hip.cpp"
+    }
+  ]
+}

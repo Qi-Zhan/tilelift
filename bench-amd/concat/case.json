@@ -1,0 +1,83 @@
+{
+  "case": {
+    "name": "hecbench_new_concat",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "sz0": 3072,
+      "sz2": 128,
+      "sz1_1": 412,
+      "sz1_2": 612
+    }
+  ],
+  "implementations": [
+    {
+      "name": "concat",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "concat.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_concat_f32",
+      "cuda_signature": [
+        {
+          "name": "inp1",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "sz0 * sz1_1 * sz2"
+          ]
+        },
+        {
+          "name": "inp2",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "sz0 * sz1_2 * sz2"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "sz0 * (sz1_1 + sz1_2) * sz2"
+          ]
+        },
+        {
+          "name": "sz0",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "sz2",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "sz1_1",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "sz1_2",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "concat.hip.cpp"
+    }
+  ]
+}

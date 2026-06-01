@@ -1,0 +1,28 @@
+{
+  "case": {
+    "name": "hecbench_new_f16max",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "size": 268435456
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "hmax_half2",
+      "kernel": "hmax<half2>",
+      "diagnosis": "Unsupported: the upstream half2 max path depends on __hsub2, sign-bit extraction through reinterpret_cast, __byte_perm selection, and half2 stores. Supporting this faithfully would require __byte_perm half2 lowering plus byte-level reinterpret-cast / GEP support."
+    }
+  ]
+}

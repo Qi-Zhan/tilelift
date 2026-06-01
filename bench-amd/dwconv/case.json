@@ -1,0 +1,162 @@
+{
+  "case": {
+    "name": "hecbench_new_dwconv",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "n": 128,
+      "input_channels": 16,
+      "H": 224,
+      "W": 224,
+      "m": 1,
+      "k": 3
+    }
+  ],
+  "implementations": [
+    {
+      "name": "k3_rawptr",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "k3_rawptr.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dwconv_k3_rawptr_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n * input_channels * H * W"
+          ]
+        },
+        {
+          "name": "weight",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "input_channels * k * k"
+          ]
+        },
+        {
+          "name": "bias",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "input_channels"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "n * input_channels * H * W"
+          ]
+        },
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "input_channels",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "k3_rawptr.hip.cpp"
+    },
+    {
+      "name": "k3_packed",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "k3_packed.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dwconv_k3_packed_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n * input_channels * H * W"
+          ]
+        },
+        {
+          "name": "weight",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "input_channels * k * k"
+          ]
+        },
+        {
+          "name": "bias",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "input_channels"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "n * input_channels * H * W"
+          ]
+        },
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "input_channels",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "k3_packed.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": []
+}

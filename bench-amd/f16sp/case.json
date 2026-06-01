@@ -1,0 +1,29 @@
+{
+  "case": {
+    "name": "hecbench_new_f16sp",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "size": 134217728,
+      "grid": 1048576
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "native_fp32",
+      "kernel": "scalarProductKernel_native_fp32",
+      "diagnosis": "Unsupported: the preserved upstream half2 scalar-product path requires half2 input ABI support, shared float2 reduction lowering, and atomic scalar-result handling. This is outside the current migration scope and is no longer considered a TileLift backlog item."
+    }
+  ]
+}

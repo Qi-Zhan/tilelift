@@ -1,0 +1,105 @@
+{
+  "case": {
+    "name": "hecbench_new_pool",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 128,
+      "channels": 48,
+      "input_height": 224,
+      "input_width": 224,
+      "output_height": 54,
+      "output_width": 54,
+      "repeat": 100
+    }
+  ],
+  "implementations": [
+    {
+      "name": "avgpool2d_grad_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "avgpool2d_grad_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_pool_avgpool2d_grad_f32",
+      "cuda_signature": [
+        {
+          "name": "input_data",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * channels * input_height * input_width"
+          ]
+        },
+        {
+          "name": "output_data",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * channels * output_height * output_width"
+          ]
+        },
+        {
+          "name": "output_grad",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * channels * output_height * output_width"
+          ]
+        },
+        {
+          "name": "input_grad",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "batch_size * channels * input_height * input_width"
+          ]
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "channels",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "input_height",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "input_width",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "output_height",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "output_width",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "avgpool2d_grad_f32.hip.cpp"
+    }
+  ]
+}

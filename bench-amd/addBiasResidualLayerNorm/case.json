@@ -1,0 +1,89 @@
+{
+  "case": {
+    "name": "hecbench_new_addBiasResidualLayerNorm",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "m": 4096,
+      "n": 8192
+    }
+  ],
+  "implementations": [
+    {
+      "name": "post_ln_v1_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "post_ln_v1_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_add_bias_residual_layernorm_v1_f32",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "m * n"
+          ]
+        },
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "m * n"
+          ]
+        },
+        {
+          "name": "bias",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "gamma",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "beta",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "n"
+          ]
+        },
+        {
+          "name": "m",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "n",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "post_ln_v1_f32.hip.cpp"
+    }
+  ]
+}

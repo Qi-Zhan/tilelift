@@ -1,0 +1,113 @@
+{
+  "case": {
+    "name": "hecbench_new_softmax_online",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "N": 8192,
+      "C": 50257
+    }
+  ],
+  "implementations": [
+    {
+      "name": "online2_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "online2_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_softmax_online2_f32",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "inp",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "online2_f32.hip.cpp"
+    },
+    {
+      "name": "online3_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "online3_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_softmax_online3_f32",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "inp",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "online3_f32.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "online1_f32",
+      "kernel": "softmax_forward_online_kernel",
+      "diagnosis": "Unsupported: the upstream online softmax kernel uses cooperative_groups warp-level collectives. cgeist currently crashes before emitting MLIR for this frontend path, so this is treated as an external frontend hard block."
+    },
+    {
+      "name": "baseline_f32",
+      "kernel": "softmax_forward_baseline_kernel",
+      "diagnosis": "Unsupported: the upstream baseline softmax kernel depends on CUB WarpReduce. cgeist currently fails before emitting MLIR for this frontend path, so this is treated as an external frontend hard block."
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "case": {
+    "name": "hecbench_new_layout",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0,
+    "rtol": 0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "tree_num": 4096,
+      "tree_size": 4096,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "aos",
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "aos.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_layout_aos_i32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "tree_num * tree_size"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "tree_num"
+          ]
+        },
+        {
+          "name": "tree_num",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "tree_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "repeat",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "aos.hip.cpp"
+    },
+    {
+      "name": "soa",
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "soa.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_layout_soa_i32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "tree_num * tree_size"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "tree_num"
+          ]
+        },
+        {
+          "name": "tree_num",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "tree_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "repeat",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "soa.hip.cpp"
+    }
+  ]
+}

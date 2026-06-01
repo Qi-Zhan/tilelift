@@ -1,0 +1,234 @@
+{
+  "case": {
+    "name": "hecbench_new_convolution3d",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "N": 32,
+      "C": 96,
+      "M": 256,
+      "Win": 26,
+      "Hin": 26,
+      "K": 5,
+      "Hout": 22,
+      "Wout": 22
+    }
+  ],
+  "implementations": [
+    {
+      "name": "conv3d_s1",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv3d_s1.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_convolution3d_s1_f32",
+      "cuda_signature": [
+        {
+          "name": "X",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C * Hin * Win"
+          ]
+        },
+        {
+          "name": "W",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "M * C * K * K"
+          ]
+        },
+        {
+          "name": "Y",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * M * Hout * Wout"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Win",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Hin",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "conv3d_s1.hip.cpp"
+    },
+    {
+      "name": "conv3d_s2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv3d_s2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_convolution3d_s2_f32",
+      "cuda_signature": [
+        {
+          "name": "X",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C * Hin * Win"
+          ]
+        },
+        {
+          "name": "W",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "M * C * K * K"
+          ]
+        },
+        {
+          "name": "Y",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * M * Hout * Wout"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Win",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Hin",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "conv3d_s2.hip.cpp"
+    },
+    {
+      "name": "conv3d_s3",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "conv3d_s3.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_convolution3d_s3_f32",
+      "cuda_signature": [
+        {
+          "name": "X",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "N * C * Hin * Win"
+          ]
+        },
+        {
+          "name": "W",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "M * C * K * K"
+          ]
+        },
+        {
+          "name": "Y",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "N * M * Hout * Wout"
+          ]
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Win",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "Hin",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "conv3d_s3.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": []
+}

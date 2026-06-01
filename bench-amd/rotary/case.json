@@ -1,0 +1,93 @@
+{
+  "case": {
+    "name": "hecbench_new_rotary",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "numel": 5120000,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "rotary_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "rotary_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_rotary_f32",
+      "cuda_signature": [
+        {
+          "name": "out1",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "numel"
+          ]
+        },
+        {
+          "name": "out2",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "numel"
+          ]
+        },
+        {
+          "name": "x1",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "numel"
+          ]
+        },
+        {
+          "name": "x2",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "numel"
+          ]
+        },
+        {
+          "name": "cos",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "numel"
+          ]
+        },
+        {
+          "name": "sin",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "numel"
+          ]
+        },
+        {
+          "name": "numel",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "rotary_f32.hip.cpp"
+    }
+  ]
+}

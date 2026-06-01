@@ -1,0 +1,222 @@
+{
+  "case": {
+    "name": "hecbench_new_upsample",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "B": 32,
+      "C": 64,
+      "H": 64,
+      "W": 64,
+      "repeat": 100
+    }
+  ],
+  "implementations": [
+    {
+      "name": "forward1",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward1.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_upsample_forward1",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * H * W * 4"
+          ]
+        },
+        {
+          "name": "x",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * H * W"
+          ]
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "forward1.hip.cpp"
+    },
+    {
+      "name": "backward1",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "backward1.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_upsample_backward1",
+      "cuda_signature": [
+        {
+          "name": "dx",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * H * W"
+          ]
+        },
+        {
+          "name": "dout",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * H * W * 4"
+          ]
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "backward1.hip.cpp"
+    },
+    {
+      "name": "forward2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "forward2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_upsample_forward2",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * H * W * 4"
+          ]
+        },
+        {
+          "name": "x",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * H * W"
+          ]
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "forward2.hip.cpp"
+    },
+    {
+      "name": "backward2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "backward2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_upsample_backward2",
+      "cuda_signature": [
+        {
+          "name": "dx",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "B * C * H * W"
+          ]
+        },
+        {
+          "name": "dout",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "B * C * H * W * 4"
+          ]
+        },
+        {
+          "name": "B",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "C",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "H",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "W",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "backward2.hip.cpp"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "case": {
+    "name": "hecbench_new_softmax",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "numSlice": 100000,
+      "sliceSize": 784
+    }
+  ],
+  "implementations": [
+    {
+      "name": "naive_f32",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "naive_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_softmax_naive_f32",
+      "cuda_signature": [
+        {
+          "name": "numSlice",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "sliceSize",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "src",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "numSlice * sliceSize"
+          ]
+        },
+        {
+          "name": "dest",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "numSlice * sliceSize"
+          ]
+        }
+      ],
+      "source_platform": "hip",
+      "source": "naive_f32.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "optimized_softmax2_f32",
+      "kernel": "softMax2",
+      "diagnosis": "Unsupported: the upstream optimized softmax kernel uses cooperative_groups warp-level collectives. cgeist currently crashes before emitting MLIR for this frontend path, so this is treated as an external frontend hard block."
+    }
+  ]
+}

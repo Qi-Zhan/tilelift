@@ -1,0 +1,156 @@
+{
+  "case": {
+    "name": "hecbench_new_attention_paged",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "num_seqs": 8,
+      "num_heads": 32,
+      "num_kv_heads": 32,
+      "head_size": 128,
+      "block_size": 16,
+      "max_seq_len": 4096,
+      "max_num_blocks_per_seq": 256,
+      "num_blocks": 131072,
+      "scale": 1.0,
+      "q_stride": 4096,
+      "kv_block_stride": 65536,
+      "kv_head_stride": 2048
+    }
+  ],
+  "implementations": [
+    {
+      "name": "paged_v1_f32_h128",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "paged_v1_f32_h128.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_attention_paged_v1_f32_h128",
+      "cuda_signature": [
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "num_seqs * num_heads * head_size"
+          ]
+        },
+        {
+          "name": "query",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_seqs * num_heads * head_size"
+          ]
+        },
+        {
+          "name": "key_cache",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_blocks * num_kv_heads * block_size * head_size"
+          ]
+        },
+        {
+          "name": "value_cache",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_blocks * num_kv_heads * block_size * head_size"
+          ]
+        },
+        {
+          "name": "num_kv_heads",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "scale",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "block_tables",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "num_seqs * max_num_blocks_per_seq"
+          ],
+          "random_min": 0,
+          "random_max": "num_blocks - 1"
+        },
+        {
+          "name": "seq_lens",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "num_seqs"
+          ],
+          "random_min": 1,
+          "random_max": "max_seq_len"
+        },
+        {
+          "name": "alibi_slopes",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_heads"
+          ]
+        },
+        {
+          "name": "num_seqs",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_heads",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "max_seq_len",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "max_num_blocks_per_seq",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "q_stride",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "kv_block_stride",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "kv_head_stride",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "paged_v1_f32_h128.hip.cpp"
+    }
+  ]
+}

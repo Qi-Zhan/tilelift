@@ -1,0 +1,137 @@
+{
+  "case": {
+    "name": "hecbench_new_quant_vllm",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "num_tokens": 4096,
+      "hidden_size": 5137,
+      "scale": 0.1
+    }
+  ],
+  "implementations": [
+    {
+      "name": "static_scaled_f32",
+      "dtype": "float32",
+      "output_dtype": "int8",
+      "cuda": "static_scaled_f32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_quant_vllm_static_scaled_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_tokens * hidden_size"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "int8",
+          "c_type": "int8_t*",
+          "shape": [
+            "num_tokens * hidden_size"
+          ]
+        },
+        {
+          "name": "hidden_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_tokens",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "scale",
+          "kind": "scalar",
+          "c_type": "float"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "static_scaled_f32.hip.cpp"
+    },
+    {
+      "name": "static_scaled_azp",
+      "dtype": "float32",
+      "output_dtype": "int8",
+      "cuda": "static_scaled_azp.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_quant_vllm_static_scaled_azp_f32",
+      "sizes": [
+        {
+          "num_tokens": 4096,
+          "hidden_size": 5137,
+          "scale": 0.1,
+          "azp": 54
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "num_tokens * hidden_size"
+          ]
+        },
+        {
+          "name": "out",
+          "kind": "tensor",
+          "dtype": "int8",
+          "c_type": "int8_t*",
+          "shape": [
+            "num_tokens * hidden_size"
+          ]
+        },
+        {
+          "name": "hidden_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "num_tokens",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "scale",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "azp",
+          "kind": "scalar",
+          "c_type": "int32_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "static_scaled_azp.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": [
+    {
+      "name": "dynamic_scaled",
+      "kernel": "dynamic_scaled_int8_quant_kernel",
+      "diagnosis": "Unsupported: the preserved upstream dynamic-scale CUB BlockReduce path fails in cgeist before usable frontend MLIR is emitted."
+    },
+    {
+      "name": "dynamic_scaled_azp",
+      "kernel": "dynamic_scaled_int8_azp_quant_kernel",
+      "diagnosis": "Unsupported: the preserved upstream dynamic-scale AZP CUB BlockReduce path fails in cgeist before usable frontend MLIR is emitted."
+    }
+  ]
+}

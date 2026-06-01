@@ -1,0 +1,200 @@
+{
+  "case": {
+    "name": "hecbench_new_dropout",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nelems": 16777216,
+      "total_elements": 16777216,
+      "p": 0.5,
+      "seed": 123,
+      "offset": 0
+    }
+  ],
+  "implementations": [
+    {
+      "name": "fused_vec1",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "fused_vec1.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dropout_fused_vec1_f32",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "uint8",
+          "c_type": "uint8_t*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "total_elements",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "p",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "seed",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "offset",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "fused_vec1.hip.cpp"
+    },
+    {
+      "name": "fused_vec2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "fused_vec2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dropout_fused_vec2_f32",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "uint8",
+          "c_type": "uint8_t*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "total_elements",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "p",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "seed",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "offset",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "fused_vec2.hip.cpp"
+    },
+    {
+      "name": "fused_vec4",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "fused_vec4.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dropout_fused_vec4_f32",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "uint8",
+          "c_type": "uint8_t*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "total_elements",
+          "kind": "scalar",
+          "c_type": "unsigned int"
+        },
+        {
+          "name": "p",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "seed",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "offset",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "fused_vec4.hip.cpp"
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "case": {
+    "name": "hecbench_new_gelu",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 8,
+      "seq_len": 4096,
+      "hidden_dim": 5184
+    }
+  ],
+  "implementations": [
+    {
+      "name": "base_half_type_repaired",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "base_half.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_gelu_base_half",
+      "cuda_signature": [
+        {
+          "name": "src",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "batch_size * seq_len * hidden_dim"
+          ]
+        },
+        {
+          "name": "bias",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "hidden_dim"
+          ]
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "seq_len",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "hidden_dim",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "base_half.hip.cpp"
+    },
+    {
+      "name": "optimized_half2",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "optimized_half2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_gelu_optimized_half2",
+      "cuda_signature": [
+        {
+          "name": "src",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "batch_size * seq_len * hidden_dim"
+          ]
+        },
+        {
+          "name": "bias",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "hidden_dim"
+          ]
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "seq_len",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "hidden_dim",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "optimized_half2.hip.cpp"
+    }
+  ]
+}

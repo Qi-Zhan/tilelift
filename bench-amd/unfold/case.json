@@ -1,0 +1,73 @@
+{
+  "case": {
+    "name": "hecbench_new_unfold",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0,
+    "rtol": 0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nelems": 10000000,
+      "grad_in_dim_size": 10000000,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "backward_i32",
+      "dtype": "int32",
+      "output_dtype": "int32",
+      "cuda": "backward_i32.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_unfold_backward_i32",
+      "cuda_signature": [
+        {
+          "name": "grad_out",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "int*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "grad_in",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "nelems"
+          ]
+        },
+        {
+          "name": "idx_dim",
+          "kind": "tensor",
+          "dtype": "int64",
+          "c_type": "const int64_t*",
+          "shape": [
+            1
+          ],
+          "init": {
+            "type": "values",
+            "values": [
+              0
+            ]
+          }
+        },
+        {
+          "name": "grad_in_dim_size",
+          "kind": "scalar",
+          "c_type": "int64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "backward_i32.hip.cpp"
+    }
+  ]
+}

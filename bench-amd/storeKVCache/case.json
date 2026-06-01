@@ -1,0 +1,386 @@
+{
+  "case": {
+    "name": "hecbench_new_storeKVCache",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0,
+    "rtol": 0.0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 65536,
+      "cache_size": 262144,
+      "kv_cache_stride": 32,
+      "kv_input_stride": 32,
+      "num_items": 1
+    }
+  ],
+  "implementations": [
+    {
+      "name": "store_256x1",
+      "dtype": "uint64",
+      "output_dtype": "uint64",
+      "triton_autotune": false,
+      "triton_num_warps": 8,
+      "triton_num_stages": 3,
+      "cuda": "store_256x1.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_store_kv_cache_256x1_u64_i32",
+      "cuda_signature": [
+        {
+          "name": "k_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "v_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "out_loc",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int32_t*",
+          "shape": [
+            "batch_size"
+          ],
+          "init": {
+            "type": "permutation_prefix",
+            "limit": "cache_size"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "k",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "v",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "kv_cache_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "kv_input_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "num_items",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "store_256x1.hip.cpp"
+    },
+    {
+      "name": "store_128x2",
+      "dtype": "uint64",
+      "output_dtype": "uint64",
+      "triton_autotune": false,
+      "triton_num_warps": 8,
+      "triton_num_stages": 3,
+      "cuda": "store_128x2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_store_kv_cache_128x2_u64_i32",
+      "sizes": [
+        {
+          "batch_size": 65536,
+          "cache_size": 262144,
+          "kv_cache_stride": 32,
+          "kv_input_stride": 32,
+          "num_items": 2
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "k_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "v_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "out_loc",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int32_t*",
+          "shape": [
+            "batch_size"
+          ],
+          "init": {
+            "type": "permutation_prefix",
+            "limit": "cache_size"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "k",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "v",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "kv_cache_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "kv_input_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "num_items",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "store_128x2.hip.cpp"
+    },
+    {
+      "name": "store_256x1_v2",
+      "dtype": "uint64",
+      "output_dtype": "uint64",
+      "triton_autotune": false,
+      "triton_num_warps": 8,
+      "triton_num_stages": 3,
+      "cuda": "store_256x1_v2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_store_kv_cache_256x1_v2_u64_i32",
+      "sizes": [
+        {
+          "batch_size": 65536,
+          "cache_size": 262144,
+          "kv_cache_stride": 64,
+          "kv_input_stride": 64,
+          "num_items": 1
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "k_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "v_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "out_loc",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int32_t*",
+          "shape": [
+            "batch_size"
+          ],
+          "init": {
+            "type": "permutation_prefix",
+            "limit": "cache_size"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "k",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "v",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "kv_cache_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "kv_input_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "num_items",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "store_256x1_v2.hip.cpp"
+    },
+    {
+      "name": "store_256x1_v4",
+      "dtype": "uint64",
+      "output_dtype": "uint64",
+      "triton_autotune": false,
+      "triton_num_warps": 8,
+      "triton_num_stages": 3,
+      "cuda": "store_256x1_v4.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_store_kv_cache_256x1_v4_u64_i32",
+      "sizes": [
+        {
+          "batch_size": 65536,
+          "cache_size": 262144,
+          "kv_cache_stride": 128,
+          "kv_input_stride": 128,
+          "num_items": 1
+        }
+      ],
+      "cuda_signature": [
+        {
+          "name": "k_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "v_cache",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "uint64_t*",
+          "shape": [
+            "cache_size * kv_cache_stride"
+          ]
+        },
+        {
+          "name": "out_loc",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int32_t*",
+          "shape": [
+            "batch_size"
+          ],
+          "init": {
+            "type": "permutation_prefix",
+            "limit": "cache_size"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "k",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "v",
+          "kind": "tensor",
+          "dtype": "uint64",
+          "c_type": "const uint64_t*",
+          "shape": [
+            "batch_size * kv_input_stride"
+          ]
+        },
+        {
+          "name": "kv_cache_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "kv_input_stride",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        },
+        {
+          "name": "num_items",
+          "kind": "scalar",
+          "c_type": "uint64_t"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "store_256x1_v4.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": []
+}

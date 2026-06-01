@@ -1,0 +1,770 @@
+{
+  "artifact": {
+    "source": "LEETCUDA",
+    "source_dir": "legacy leetcuda hgemm"
+  },
+  "case": {
+    "name": "leetcuda_hgemm",
+    "category": "LEETCUDA",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.5,
+    "rtol": 0.01
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 100
+  },
+  "sizes": [
+    {
+      "M": 4096,
+      "N": 4096,
+      "K": 4096
+    }
+  ],
+  "implementations": [
+    {
+      "name": "naive_f16",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "naive_f16.hip.cpp",
+      "launch_symbol": "launch_hgemm_naive_f16",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "naive_f16.hip.cpp"
+    },
+    {
+      "name": "sliced_k_f16",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "sliced_k_f16.hip.cpp",
+      "launch_symbol": "launch_hgemm_sliced_k_f16",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "sliced_k_f16.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k_f16x8_pack_bcf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k_f16x8_pack_bcf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k_f16x8_pack_bcf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k_f16x8_pack_bcf.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k_f16x4",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k_f16x4.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k_f16x4",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k_f16x4.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k_f16x4_bcf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k_f16x4_bcf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k_f16x4_bcf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k_f16x4_bcf.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k_f16x4_pack",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k_f16x4_pack.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k_f16x4_pack",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k_f16x4_pack.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k_f16x4_pack_bcf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k_f16x4_pack_bcf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k_f16x4_pack_bcf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k_f16x4_pack_bcf.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k_f16x8_pack_bcf_dbuf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k_f16x8_pack_bcf_dbuf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k_f16x8_pack_bcf_dbuf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k_f16x8_pack_bcf_dbuf.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k16_f16x8_pack_dbuf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k16_f16x8_pack_dbuf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k16_f16x8_pack_dbuf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k16_f16x8_pack_dbuf.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k16_f16x8_pack_dbuf_async",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k16_f16x8_pack_dbuf_async.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k16_f16x8_pack_dbuf_async",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k16_f16x8_pack_dbuf_async.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k32_f16x8_pack_dbuf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k32_f16x8_pack_dbuf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k32_f16x8_pack_dbuf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k32_f16x8_pack_dbuf.hip.cpp"
+    },
+    {
+      "name": "t_8x8_sliced_k32_f16x8_pack_dbuf_async",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_8x8_sliced_k32_f16x8_pack_dbuf_async.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_8x8_sliced_k32_f16x8_pack_dbuf_async",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_8x8_sliced_k32_f16x8_pack_dbuf_async.hip.cpp"
+    },
+    {
+      "name": "t_16x8_sliced_k32_f16x8_pack_dbuf",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_16x8_sliced_k32_f16x8_pack_dbuf.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_16x8_sliced_k32_f16x8_pack_dbuf",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_16x8_sliced_k32_f16x8_pack_dbuf.hip.cpp"
+    },
+    {
+      "name": "t_16x8_sliced_k32_f16x8_pack_dbuf_async",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "t_16x8_sliced_k32_f16x8_pack_dbuf_async.hip.cpp",
+      "launch_symbol": "launch_hgemm_t_16x8_sliced_k32_f16x8_pack_dbuf_async",
+      "cuda_signature": [
+        {
+          "name": "a",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "M * K"
+          ]
+        },
+        {
+          "name": "b",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "K * N"
+          ]
+        },
+        {
+          "name": "c",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "M * N"
+          ]
+        },
+        {
+          "name": "M",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "N",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "K",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "t_16x8_sliced_k32_f16x8_pack_dbuf_async.hip.cpp"
+    }
+  ]
+}

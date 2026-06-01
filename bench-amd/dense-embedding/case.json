@@ -1,0 +1,215 @@
+{
+  "case": {
+    "name": "hecbench_new_dense_embedding",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nrows": 100000,
+      "batch_size": 256,
+      "embedding_dim": 12288,
+      "repeat": 1000
+    }
+  ],
+  "implementations": [
+    {
+      "name": "dense_esuhm",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "dense_esuhm.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dense_embedding_esuhm_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "dense",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * embedding_dim"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "embedding_dim",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "offset",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "batch_size + 1"
+          ],
+          "init": {
+            "type": "monotonic_prefix",
+            "min_step": "embedding_dim",
+            "max_step": "batch_size * embedding_dim",
+            "multiple": "embedding_dim"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "dense_esuhm.hip.cpp"
+    },
+    {
+      "name": "dense_esuhm2",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "dense_esuhm2.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dense_embedding_esuhm2_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "dense",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * embedding_dim"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "embedding_dim",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "offset",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "batch_size + 1"
+          ],
+          "init": {
+            "type": "monotonic_prefix",
+            "min_step": "embedding_dim",
+            "max_step": "batch_size * embedding_dim",
+            "multiple": "embedding_dim"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "dense_esuhm2.hip.cpp"
+    },
+    {
+      "name": "dense_esuhm3",
+      "dtype": "float32",
+      "output_dtype": "float32",
+      "cuda": "dense_esuhm3.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_dense_embedding_esuhm3_f32",
+      "cuda_signature": [
+        {
+          "name": "input",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "dense",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "const float*",
+          "shape": [
+            "batch_size * embedding_dim"
+          ]
+        },
+        {
+          "name": "output",
+          "kind": "tensor",
+          "dtype": "float32",
+          "c_type": "float*",
+          "shape": [
+            "nrows * embedding_dim"
+          ]
+        },
+        {
+          "name": "embedding_dim",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "offset",
+          "kind": "tensor",
+          "dtype": "int32",
+          "c_type": "const int*",
+          "shape": [
+            "batch_size + 1"
+          ],
+          "init": {
+            "type": "monotonic_prefix",
+            "min_step": "embedding_dim",
+            "max_step": "batch_size * embedding_dim",
+            "multiple": "embedding_dim"
+          }
+        },
+        {
+          "name": "batch_size",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "dense_esuhm3.hip.cpp"
+    }
+  ],
+  "unsupported_implementations": []
+}

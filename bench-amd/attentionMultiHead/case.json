@@ -1,0 +1,31 @@
+{
+  "case": {
+    "name": "hecbench_new_attentionMultiHead",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "beamsize": 4,
+      "nhead": 16,
+      "dim_feature": 4096,
+      "n_steps": 9
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "mha_f32",
+      "kernel": "mha",
+      "diagnosis": "Unsupported: cgeist crashes in PolygeistMem2Reg while lowering the CUB BlockReduce temporary path before usable frontend MLIR is emitted, both with and without `-raise-scf-to-affine`."
+    }
+  ]
+}

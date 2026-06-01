@@ -1,0 +1,29 @@
+{
+  "case": {
+    "name": "hecbench_new_quantAQLM",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "prob_m": 12288,
+      "prob_k": 4096
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "code1x16_matvec",
+      "kernel": "Code1x16MatVec",
+      "diagnosis": "Unsupported: the extracted wrapper preserves the upstream AQLM Code1x16MatVec kernel, including int4 codebook lookup, uint16 code indices, shared int4 staging, half2 reinterpret casts, __hfma2 accumulation, and warp shuffle reduction, but this quantized half2 warp path crashes cgeist before usable frontend MLIR is emitted."
+    }
+  ]
+}

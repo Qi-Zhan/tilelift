@@ -1,0 +1,33 @@
+{
+  "case": {
+    "name": "hecbench_new_addBiasQKV",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batch_size": 8,
+      "seq_len": 1024,
+      "valid_word_num": 8192,
+      "hidden_units": 768,
+      "head_num": 12,
+      "size_per_head": 64
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "add_bias_qkv_fp8_bf16",
+      "kernel": "FP8TrtAddQKVBiasKernel",
+      "diagnosis": "Unsupported: the upstream FP8 E4M3 + BF16 bias path depends on frontend/cgeist handling that does not produce a usable TileLift input without external toolchain work or changing the benchmark semantics."
+    }
+  ]
+}

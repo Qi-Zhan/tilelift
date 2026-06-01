@@ -1,0 +1,97 @@
+{
+  "case": {
+    "name": "hecbench_new_softmax_fused",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.001,
+    "rtol": 0.001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "batches": 16,
+      "attn_heads": 12,
+      "query_seq_len": 1024,
+      "key_seq_len": 1024,
+      "pad_batches": 1,
+      "scale": 1.0
+    }
+  ],
+  "implementations": [
+    {
+      "name": "half_log2_10",
+      "dtype": "float16",
+      "output_dtype": "float16",
+      "cuda": "half_log2_10.hip.cpp",
+      "launch_symbol": "launch_hecbench_master_softmax_fused_half_log2_10",
+      "cuda_signature": [
+        {
+          "name": "dst",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "half*",
+          "shape": [
+            "batches * attn_heads * query_seq_len * key_seq_len"
+          ]
+        },
+        {
+          "name": "src",
+          "kind": "tensor",
+          "dtype": "float16",
+          "c_type": "const half*",
+          "shape": [
+            "batches * attn_heads * query_seq_len * key_seq_len"
+          ]
+        },
+        {
+          "name": "mask",
+          "kind": "tensor",
+          "dtype": "uint8",
+          "c_type": "const uint8_t*",
+          "shape": [
+            "batches * attn_heads * query_seq_len * key_seq_len"
+          ],
+          "random_min": 0,
+          "random_max": 1
+        },
+        {
+          "name": "scale",
+          "kind": "scalar",
+          "c_type": "float"
+        },
+        {
+          "name": "query_seq_len",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "key_seq_len",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "batches",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "attn_heads",
+          "kind": "scalar",
+          "c_type": "int"
+        },
+        {
+          "name": "pad_batches",
+          "kind": "scalar",
+          "c_type": "int"
+        }
+      ],
+      "source_platform": "hip",
+      "source": "half_log2_10.hip.cpp"
+    }
+  ]
+}

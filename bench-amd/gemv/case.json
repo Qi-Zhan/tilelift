@@ -1,0 +1,46 @@
+{
+  "case": {
+    "name": "hecbench_new_gemv",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 0.0001,
+    "rtol": 0.0001
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "size": 16384,
+      "block_dim_x": 512,
+      "block_dim_y": 2,
+      "scale": 0.0625,
+      "zero_point": 0.01
+    },
+    {
+      "size": 16384,
+      "block_dim_x": 128,
+      "block_dim_y": 8,
+      "scale": 0.0625,
+      "zero_point": 0.01
+    },
+    {
+      "size": 16384,
+      "block_dim_x": 32,
+      "block_dim_y": 32,
+      "scale": 0.0625,
+      "zero_point": 0.01
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "gemv_int8_quantized",
+      "kernel": "gemv_quantized_int8",
+      "diagnosis": "Unsupported: the copied wrapper preserves the existing extracted int8 quantized GEMV kernel body, but it hardcodes a 32x4 launch while upstream runs size=16384 with 512x2, 128x8, and 32x32 launch configurations. A faithful path also depends on vectorized __half4/int8_2 reinterpret lowering that crashes cgeist before usable frontend MLIR is emitted."
+    }
+  ]
+}

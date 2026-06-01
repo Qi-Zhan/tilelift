@@ -1,0 +1,33 @@
+{
+  "case": {
+    "name": "hecbench_new_f8cast",
+    "category": "hecbench-new",
+    "source_platform": "hip"
+  },
+  "correctness": {
+    "atol": 1,
+    "rtol": 0
+  },
+  "perf": {
+    "warmup": 10,
+    "iters": 50
+  },
+  "sizes": [
+    {
+      "nelems": 268435456
+    }
+  ],
+  "implementations": [],
+  "unsupported_implementations": [
+    {
+      "name": "intrinsic_e4m3",
+      "kernel": "fp32_cvt_e4m3",
+      "diagnosis": "Unsupported: the upstream kernel depends on CUDA FP8 intrinsic lowering for __nv_cvt_float_to_fp8(..., __NV_E4M3). The previous Triton file was a hand-written artifact rather than a CUDA -> MLIR -> TileLift generated path, and this target also lacks reliable native e4m3 runtime support in the current backend stack."
+    },
+    {
+      "name": "intrinsic_e5m2",
+      "kernel": "fp32_cvt_e5m2",
+      "diagnosis": "Unsupported: the upstream kernel depends on CUDA FP8 intrinsic lowering for __nv_cvt_float_to_fp8(..., __NV_E5M2). The previous Triton file was a hand-written artifact rather than a CUDA -> MLIR -> TileLift generated path."
+    }
+  ]
+}
