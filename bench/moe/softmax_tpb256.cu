@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the CUDA benchmark (2026-05-18). See THIRD_PARTY.md.
 #include "kernels.h"
 
 extern "C" void launch_hecbench_master_moe_softmax_tpb256(

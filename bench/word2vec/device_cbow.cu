@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the CUDA benchmark (2026-05-18). See THIRD_PARTY.md.
 #include "cbow.h"
 #include <cuda.h>
 

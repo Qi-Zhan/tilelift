@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the HIP benchmark (2026-06-01). See THIRD_PARTY.md.
 /*
  * Copyright (c) 2019-2023, NVIDIA CORPORATION.  All rights reserved.
  *

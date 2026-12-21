@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from LeetCUDA by TileLift contributors (2026-05-21). See LICENSES/GPL-3.0.txt.
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 

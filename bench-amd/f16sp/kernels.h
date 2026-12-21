@@ -1,3 +1,6 @@
+// Copyright 2015 NVIDIA Corporation. All rights reserved.
+// This software contains source code provided by NVIDIA Corporation.
+// Adapted for TileLift. See THIRD_PARTY.md and the original NVIDIA notices.
 #include "hip/hip_runtime.h"
 #define NUM_OF_BLOCKS (1024 * 1024)
 #define NUM_OF_THREADS 128

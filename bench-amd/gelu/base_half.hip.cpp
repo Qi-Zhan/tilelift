@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the HIP benchmark (2026-06-01). See THIRD_PARTY.md.
 #undef __CUDA_NO_HALF_OPERATORS__
 #undef __CUDA_NO_HALF_CONVERSIONS__
 #undef __CUDA_NO_HALF2_OPERATORS__

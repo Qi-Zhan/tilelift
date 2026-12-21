@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the CUDA benchmark (2026-05-20). See THIRD_PARTY.md.
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cmath>

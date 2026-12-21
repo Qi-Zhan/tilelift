@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the HIP benchmark (2026-06-01). See THIRD_PARTY.md.
 /*
  * Adapted from
  * https://github.com/NVIDIA/FasterTransformer/blob/release/v5.3_tag/src/fastertransformer/kernels/decoder_masked_multihead_attention/decoder_masked_multihead_attention_template.hpp

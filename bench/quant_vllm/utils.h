@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the CUDA benchmark (2026-05-18). See THIRD_PARTY.md.
 // https://en.cppreference.com/w/cpp/algorithm/clamp
 template<class T>
 inline __host__ __device__ 

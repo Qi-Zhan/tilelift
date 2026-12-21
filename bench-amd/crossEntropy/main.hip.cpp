@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the HIP benchmark (2026-06-01). See THIRD_PARTY.md.
 /*  Copyright (c) 2021-2022 Intel Corporation
 
    Licensed under the Apache License, Version 2.0 (the "License");

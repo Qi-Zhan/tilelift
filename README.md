@@ -5,6 +5,10 @@ programs and emits Triton and TileLang implementations. This repository contains
 the lifting implementation, checked-in generated artifacts, and benchmark
 runners for reproducing correctness and performance results.
 
+The TileLift compiler and tools use the [MIT License](LICENSE).
+Benchmark sources and their derivatives have [separate terms](THIRD_PARTY.md),
+including GPLv3 for the LeetCUDA GEMM cases.
+
 ## Repository Layout
 
 - `bench/`: NVIDIA benchmark suite. Each case contains `case.json`, CUDA
@@ -41,10 +45,11 @@ baseline.
 - A CUDA-capable NVIDIA GPU.
 - CUDA toolkit and host compiler support for building PyTorch CUDA extensions.
 - A CUDA-enabled PyTorch environment.
-- Python dependencies from this repository:
+- The NVIDIA environment used Python 3.11, PyTorch 2.10.0 (CUDA 12.8),
+  Triton 3.7.0, TileLang 0.1.9 and apache-tvm-ffi 0.1.10.
 
 ```bash
-uv sync
+uv sync --frozen
 ```
 
 Run a fuller measurement and save a JSON report:
@@ -63,22 +68,15 @@ uv run python scripts/run_bench.py bench/moe-sum \
 
 ### AMD MI300X Requirements
 
-- An AMD GPU supported by ROCm.
-- A ROCm-enabled PyTorch environment.
-- HIP compiler support for building PyTorch HIP extensions.
-- Python dependencies from this repository:
+Use a separate ROCm environment with HIP, PyTorch for ROCm, Triton, TileLang
+and Ninja. The repository lockfile selects CUDA packages on Linux x86-64.
+Point `ROCM_ENV` at the ROCm environment and run without syncing that lockfile:
 
 ```bash
-uv sync
-```
-
-Run a fuller AMD measurement and save a JSON report:
-
-```bash
-uv run python scripts/run_bench_amd.py bench-amd \
+uv run --no-project --python "$ROCM_ENV/bin/python" python -c 'import torch; assert torch.version.hip and torch.cuda.is_available()'
+uv run --no-project --python "$ROCM_ENV/bin/python" python scripts/run_bench_amd.py bench-amd \
   --backend all --repeat 3 --json --report amd-report.json
 ```
-
 
 ### Reading Speed Results
 
@@ -107,54 +105,37 @@ the checked-in `*.mlir` inputs. This workflow is only needed when reviewing the
 lifting implementation or checking that generated artifacts match the committed
 files.
 
-### Lifting Requirements
+### Build from the checked-in MLIR
 
-- Python dependencies and development tools from this repository:
-
-```bash
-uv sync --group dev
-```
-
-- A C++17 compiler.
-- Z3 headers and library visible to CMake.
-- A compatible Polygeist/LLVM/MLIR build.
-
-By default, `CMakeLists.txt` expects:
-
-```text
-.cache/polygeist/Polygeist
-.cache/polygeist/llvm-build-main
-```
-
-If Polygeist and LLVM live elsewhere, pass explicit paths during CMake
-configuration.
-
-### Configure and Build TileLift
-
-Use the CMake installed in the project virtual environment.
+Use Linux, a C++17 compiler, Git, uv and the Z3 development package
+(`libz3-dev` on Ubuntu). The build uses Polygeist `77c04bb` and its
+LLVM/MLIR submodule `26eb428` (LLVM 18.0.0git). The host-only build below
+is sufficient for the supplied MLIR inputs. Run from the repository root.
 
 ```bash
-.venv/bin/cmake -S . -B build \
-  -DLLVM_DIR="$PWD/.cache/polygeist/llvm-build-main/lib/cmake/llvm" \
-  -DMLIR_DIR="$PWD/.cache/polygeist/llvm-build-main/lib/cmake/mlir"
+uv sync --frozen --group dev
+export PATH="$PWD/.venv/bin:$PATH"
+P="$PWD/.cache/polygeist/Polygeist"
+L="$PWD/.cache/polygeist/llvm-build-main"
+git clone https://github.com/llvm/Polygeist.git "$P"
+git -C "$P" checkout --detach 77c04bb2a7a2406ca9480bcc9e729b07d2c8d077
+git -C "$P" submodule update --init --depth 1 llvm-project
 
-.venv/bin/cmake --build build -j"$(nproc)"
+cmake -S "$P/llvm-project/llvm" -B "$L" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON \
+  -DLLVM_ENABLE_PROJECTS="clang;mlir" -DLLVM_TARGETS_TO_BUILD=host \
+  -DLLVM_EXTERNAL_PROJECTS=polygeist -DLLVM_EXTERNAL_POLYGEIST_SOURCE_DIR="$P"
+cmake --build "$L" --target cgeist FileCheck -j 4
+
+cmake -S . -B build -G Ninja \
+  -DLLVM_DIR="$L/lib/cmake/llvm" -DMLIR_DIR="$L/lib/cmake/mlir"
+cmake --build build --target tilelift-opt -j 4
+build/tilelift-opt --version
 ```
 
-With a non-default Polygeist location:
-
-```bash
-.venv/bin/cmake -S . -B build \
-  -DPOLYGEIST_ROOT_DIR=/path/to/polygeist-root \
-  -DLLVM_DIR=/path/to/llvm-build-main/lib/cmake/llvm \
-  -DMLIR_DIR=/path/to/llvm-build-main/lib/cmake/mlir
-```
-
-The main binary is:
-
-```bash
-build/tilelift-opt
-```
+If you already have this Polygeist build, set `L` to its LLVM build directory
+and start at `cmake -S .`. For a different directory layout, also pass
+`-DPOLYGEIST_SOURCE_DIR="$P" -DPOLYGEIST_BUILD_DIR="$L"` to that command.
 
 ### Regenerate Artifacts
 

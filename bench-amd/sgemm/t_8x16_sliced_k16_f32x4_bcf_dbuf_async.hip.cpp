@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from LeetCUDA by TileLift contributors (2026-06-01). See LICENSES/GPL-3.0.txt.
 #include <hip/hip_runtime.h>
 
 #define FLOAT4(value) (reinterpret_cast<float4 *>(&(value))[0])

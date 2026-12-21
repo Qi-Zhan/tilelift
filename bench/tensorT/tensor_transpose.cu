@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+// Adapted from HeCBench tensorT by TileLift contributors (2026-05-18). See LICENSES/LGPL-3.0.txt.
 #include <cuda.h>
 
 #define TILE_SIZE 5900

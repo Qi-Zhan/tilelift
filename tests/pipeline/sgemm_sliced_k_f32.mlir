@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Adapted from LeetCUDA by TileLift contributors (2026-05-14). See LICENSES/GPL-3.0.txt.
 // RUN: %tilelift-opt %s --pass-pipeline='builtin.module(tilelift-pipeline)' | %FileCheck %s --implicit-check-not=memref.alloca --implicit-check-not=memref.load --implicit-check-not=memref.store
 
 // CHECK-LABEL: func.func @launch_sgemm_sliced_k_f32_block

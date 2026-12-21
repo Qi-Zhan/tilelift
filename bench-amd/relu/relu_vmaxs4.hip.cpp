@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the HIP benchmark (2026-06-01). See THIRD_PARTY.md.
 #include <hip/hip_runtime.h>
 
 __device__ __forceinline__ int relu_i8_lane(int input, int shift) {

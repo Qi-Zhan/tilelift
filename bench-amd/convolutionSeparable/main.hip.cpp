@@ -1,3 +1,5 @@
+// This software contains source code provided by NVIDIA Corporation.
+// Adapted for TileLift. See THIRD_PARTY.md and the original NVIDIA notices.
 /*
  * Copyright 1993-2010 NVIDIA Corporation.  All rights reserved.
  *

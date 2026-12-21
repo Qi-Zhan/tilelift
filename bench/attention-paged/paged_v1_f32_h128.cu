@@ -1,3 +1,4 @@
+// Modified by TileLift contributors for the CUDA benchmark (2026-05-18). See THIRD_PARTY.md.
 #include "attention_kernels.cuh"
 
 extern "C" void launch_hecbench_master_attention_paged_v1_f32_h128(
